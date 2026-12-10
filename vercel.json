@@ -1,0 +1,15 @@
+{
+  "functions": {
+    "api/*.ts": {
+      "includeFiles": "node_modules/mupdf/dist/**",
+      "maxDuration": 30,
+      "memory": 1024
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/((?!api/).*)",
+      "destination": "/index.html"
+    }
+  ]
+}

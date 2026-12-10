@@ -42,6 +42,7 @@ import {
   handleFirestoreError,
   OperationType,
 } from '../lib/firebase';
+import { renderLocalPdfPreviewInBrowser } from '../lib/localPdfPreview';
 import { SAMPLE_NOTES } from '../data/sampleNotes';
 import {
   ALL_GRADES,
@@ -249,19 +250,30 @@ export function SellerDashboard({
         },
         body: JSON.stringify({
           driveUrl: rawUrl.trim(),
-          watermarkText: settingsForm.storeName || 'مكتبة المذكرات',
+          watermarkText: settingsForm.storeName || 'متجر أستاذ أسامة إبراهيم',
         }),
       });
-      const data = (await res.json()) as {
+
+      const rawText = await res.text();
+      let data: {
         error?: string;
         driveFileId?: string;
         totalPages?: number;
         pages?: string[];
         coverDataUrl?: string;
-      };
+      } = {};
+      try {
+        data = JSON.parse(rawText);
+      } catch {
+        data = {};
+      }
 
       if (!res.ok || !data.pages?.length) {
-        const errText = data.error || 'تعذر استخراج الصفحات من Google Drive.';
+        const errText =
+          data.error ||
+          (res.status === 404
+            ? 'خدمة استخراج Google Drive غير مفعّلة على الخادم الحالي. تأكد من رفع التحديث الأخير إلى Vercel أو استخدم زر «رفع PDF محلي».'
+            : `تعذر استخراج الصفحات من Google Drive (رمز ${res.status}).`);
         setExtractError(errText);
         setFormError(errText);
         return null;
@@ -303,10 +315,26 @@ export function SellerDashboard({
     setFormError('');
     setExtracting(true);
     try {
+      const watermark = settingsForm.storeName || 'متجر أستاذ أسامة إبراهيم';
+      // Primary: render directly in browser (bypasses Vercel 4.5MB upload limit and works for large PDFs)
+      try {
+        const localResult = await renderLocalPdfPreviewInBrowser(file, watermark);
+        const resolvedCover =
+          localResult.coverDataUrl || (await compressImageSourceToCover(localResult.pages[0]));
+        setExtractedPages(localResult.pages);
+        setCoverUrl((prev) =>
+          !prev || prev.startsWith('/src/assets/images/cover_') ? resolvedCover : prev
+        );
+        if (localResult.totalPages) setPageCount(String(localResult.totalPages));
+        return;
+      } catch {
+        // Fallback to server endpoint if browser PDF rendering encounters an unsupported font/feature
+      }
+
       const idToken = await user.getIdToken();
       const formData = new FormData();
       formData.append('pdf', file);
-      formData.append('watermarkText', settingsForm.storeName || 'مكتبة المذكرات');
+      formData.append('watermarkText', watermark);
 
       const res = await fetch('/api/extract-upload-preview', {
         method: 'POST',
@@ -315,12 +343,18 @@ export function SellerDashboard({
         },
         body: formData,
       });
-      const data = (await res.json()) as {
+      const rawText = await res.text();
+      let data: {
         error?: string;
         totalPages?: number;
         pages?: string[];
         coverDataUrl?: string;
-      };
+      } = {};
+      try {
+        data = JSON.parse(rawText);
+      } catch {
+        data = {};
+      }
 
       if (!res.ok || !data.pages?.length) {
         const msg = data.error || 'تعذر معالجة ملف PDF المرفوع.';
