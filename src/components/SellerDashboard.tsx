@@ -42,7 +42,10 @@ import {
   handleFirestoreError,
   OperationType,
 } from '../lib/firebase';
-import { renderLocalPdfPreviewInBrowser } from '../lib/localPdfPreview';
+import {
+  renderBase64PdfPreviewInBrowser,
+  renderLocalPdfPreviewInBrowser,
+} from '../lib/localPdfPreview';
 import { SAMPLE_NOTES } from '../data/sampleNotes';
 import {
   ALL_GRADES,
@@ -261,11 +264,31 @@ export function SellerDashboard({
         totalPages?: number;
         pages?: string[];
         coverDataUrl?: string;
+        fallbackPdfBase64?: string;
       } = {};
       try {
         data = JSON.parse(rawText);
       } catch {
         data = {};
+      }
+
+      if (res.ok && data.fallbackPdfBase64) {
+        const watermark = settingsForm.storeName || 'متجر أستاذ أسامة إبراهيم';
+        const localResult = await renderBase64PdfPreviewInBrowser(data.fallbackPdfBase64, watermark);
+        const resolvedCover =
+          localResult.coverDataUrl || (await compressImageSourceToCover(localResult.pages[0]));
+        setExtractedPages(localResult.pages);
+        setCoverUrl((prev) =>
+          !prev || prev.startsWith('/src/assets/images/cover_') ? resolvedCover : prev
+        );
+        if (localResult.totalPages) setPageCount(String(localResult.totalPages));
+        if (data.driveFileId) setDriveFileId(data.driveFileId);
+        return {
+          pages: localResult.pages,
+          totalPages: localResult.totalPages || localResult.pages.length,
+          driveFileId: data.driveFileId || '',
+          coverDataUrl: resolvedCover,
+        };
       }
 
       if (!res.ok || !data.pages?.length) {

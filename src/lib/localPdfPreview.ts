@@ -23,12 +23,11 @@ function canvasToBoundedJpeg(canvas: HTMLCanvasElement, maxBytes: number): strin
   return canvas.toDataURL('image/jpeg', 0.36);
 }
 
-export async function renderLocalPdfPreviewInBrowser(
-  file: File,
+export async function renderPdfBytesPreviewInBrowser(
+  pdfBytes: Uint8Array,
   watermarkText: string
 ): Promise<LocalPdfPreviewResult> {
-  const arrayBuffer = await file.arrayBuffer();
-  const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(arrayBuffer) });
+  const loadingTask = pdfjsLib.getDocument({ data: pdfBytes });
   const pdf = await loadingTask.promise;
 
   const totalPages = pdf.numPages;
@@ -62,7 +61,6 @@ export async function renderLocalPdfPreviewInBrowser(
 
       await page.render({ canvasContext: ctx, viewport, canvas }).promise;
 
-      // Capture clean Page 1 cover before adding the preview watermark bar
       if (i === 1) {
         const coverCanvas = document.createElement('canvas');
         const coverW = Math.min(500, canvas.width);
@@ -78,7 +76,6 @@ export async function renderLocalPdfPreviewInBrowser(
         }
       }
 
-      // Draw diagonal watermark & bottom protection footer
       const w = canvas.width;
       const h = canvas.height;
       ctx.save();
@@ -123,4 +120,24 @@ export async function renderLocalPdfPreviewInBrowser(
   } finally {
     await loadingTask.destroy();
   }
+}
+
+export async function renderLocalPdfPreviewInBrowser(
+  file: File,
+  watermarkText: string
+): Promise<LocalPdfPreviewResult> {
+  const arrayBuffer = await file.arrayBuffer();
+  return renderPdfBytesPreviewInBrowser(new Uint8Array(arrayBuffer), watermarkText);
+}
+
+export async function renderBase64PdfPreviewInBrowser(
+  base64: string,
+  watermarkText: string
+): Promise<LocalPdfPreviewResult> {
+  const binaryString = atob(base64);
+  const bytes = new Uint8Array(binaryString.length);
+  for (let i = 0; i < binaryString.length; i++) {
+    bytes[i] = binaryString.charCodeAt(i);
+  }
+  return renderPdfBytesPreviewInBrowser(bytes, watermarkText);
 }

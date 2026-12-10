@@ -9,7 +9,7 @@ import {
   MAX_PDF_BYTES,
   renderProtectedPreviewPages,
   verifyBearerToken,
-} from './api/_shared.ts';
+} from './api/_shared.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);

@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { sendNodeJson } from './_shared';
 
 export default function handler(_req: IncomingMessage, res: ServerResponse) {
-  sendNodeJson(res, 200, { ok: true });
+  res.statusCode = 200;
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.end(JSON.stringify({ ok: true }));
 }

@@ -1,8 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import * as mupdf from 'mupdf';
-import sharp from 'sharp';
 import {
   getApp as getAdminApp,
   getApps as getAdminApps,
@@ -24,9 +23,10 @@ export function loadFirebaseProjectId(): string {
     return process.env.FIREBASE_PROJECT_ID;
   }
 
+  const currentDir = path.dirname(fileURLToPath(import.meta.url));
   const candidates = [
     path.resolve(process.cwd(), 'firebase-applet-config.json'),
-    path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', 'firebase-applet-config.json'),
+    path.resolve(currentDir, '..', 'firebase-applet-config.json'),
   ];
 
   for (const cfgPath of candidates) {
@@ -236,6 +236,10 @@ export async function renderProtectedPreviewPages(
   pdfBuffer: Buffer,
   watermarkText: string
 ): Promise<{ totalPages: number; previewCount: number; pages: string[]; coverDataUrl: string }> {
+  const mupdf = await import('mupdf');
+  const sharpMod = await import('sharp');
+  const sharp = sharpMod.default;
+
   const doc = mupdf.Document.openDocument(pdfBuffer, 'application/pdf');
   const pages: string[] = [];
   let coverDataUrl = '';
@@ -322,7 +326,6 @@ export async function renderProtectedPreviewPages(
           .jpeg({ quality: 70, mozjpeg: true })
           .toBuffer();
 
-        // Keep total 7-page payload safely under Vercel's 4.5MB response cap
         if (jpegBuffer.length > 260_000) {
           jpegBuffer = await sharp(jpegBuffer)
             .resize({ width: 660, withoutEnlargement: true })
