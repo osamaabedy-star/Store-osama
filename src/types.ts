@@ -107,6 +107,7 @@ export interface StudyNote {
   coverUrl: string;
   isPublished: boolean;
   hasDriveSource: boolean;
+  freeDownloadUrl?: string;
   ownerUid: string;
   isSample?: boolean;
   samplePages?: string[];

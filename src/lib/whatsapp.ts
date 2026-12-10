@@ -43,3 +43,40 @@ export function buildDirectWhatsAppUrl(settings: StoreSettings): string {
   const cleanPhone = normalizeWhatsAppInternational(settings.whatsappNumber);
   return `https://wa.me/${cleanPhone}`;
 }
+
+export function toDirectDownloadUrl(rawUrl?: string): string {
+  if (!rawUrl || !rawUrl.trim()) return '';
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl.trim());
+  } catch {
+    return '';
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    return '';
+  }
+
+  const host = parsed.hostname.toLowerCase();
+  if (host === 'drive.google.com') {
+    const fileMatch = parsed.pathname.match(/\/file\/d\/([a-zA-Z0-9_-]{10,})/);
+    if (fileMatch) {
+      return `https://drive.google.com/uc?export=download&id=${encodeURIComponent(fileMatch[1])}`;
+    }
+    const idParam = parsed.searchParams.get('id');
+    if (idParam && /^[a-zA-Z0-9_-]{10,}$/.test(idParam)) {
+      return `https://drive.google.com/uc?export=download&id=${encodeURIComponent(idParam)}`;
+    }
+  } else if (host === 'docs.google.com') {
+    const docsMatch = parsed.pathname.match(/\/document\/d\/([a-zA-Z0-9_-]{10,})/);
+    if (docsMatch) {
+      return `https://docs.google.com/document/d/${encodeURIComponent(docsMatch[1])}/export?format=pdf`;
+    }
+    const slidesMatch = parsed.pathname.match(/\/presentation\/d\/([a-zA-Z0-9_-]{10,})/);
+    if (slidesMatch) {
+      return `https://docs.google.com/presentation/d/${encodeURIComponent(slidesMatch[1])}/export/pdf`;
+    }
+  }
+
+  return parsed.toString();
+}
+

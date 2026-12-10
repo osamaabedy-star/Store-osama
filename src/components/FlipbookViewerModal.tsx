@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
+  Download,
   Lock,
   MessageCircle,
   ShieldCheck,
@@ -9,7 +10,7 @@ import {
 } from 'lucide-react';
 import { collection, getDocs, limit, orderBy, query } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
-import { buildWhatsAppUrl } from '../lib/whatsapp';
+import { buildWhatsAppUrl, toDirectDownloadUrl } from '../lib/whatsapp';
 import type { PreviewPageItem, StoreSettings, StudyNote } from '../types';
 
 interface FlipbookViewerModalProps {
@@ -30,6 +31,8 @@ export function FlipbookViewerModal({
   const touchStartX = useRef<number | null>(null);
 
   const waUrl = buildWhatsAppUrl(note, settings);
+  const isFree = note.price === 0;
+  const freeDownloadUrl = isFree ? toDirectDownloadUrl(note.freeDownloadUrl) : '';
 
   useEffect(() => {
     let active = true;
@@ -72,8 +75,9 @@ export function FlipbookViewerModal({
     };
   }, [note]);
 
-  const totalSlides = pages.length + 1;
-  const isLockedSlide = currentIndex >= pages.length;
+  const remainingPages = Math.max(0, note.pageCount - pages.length);
+  const totalSlides = isFree ? Math.max(1, pages.length) : pages.length + 1;
+  const isLockedSlide = !isFree && currentIndex >= pages.length;
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
@@ -108,7 +112,7 @@ export function FlipbookViewerModal({
               <span>{note.subject}</span>
               <span aria-hidden="true">·</span>
               <span className="font-mono-num">
-                {note.price} {settings.currency}
+                {isFree ? 'مجانية' : `${note.price} ${settings.currency}`}
               </span>
             </div>
             <h2 className="text-sm sm:text-base font-bold text-[#141413] truncate mt-0.5">
@@ -117,15 +121,27 @@ export function FlipbookViewerModal({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <a
-              href={waUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
-            >
-              <MessageCircle className="w-4 h-4" />
-              <span>شراء واتساب</span>
-            </a>
+            {isFree && freeDownloadUrl ? (
+              <a
+                href={freeDownloadUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
+              >
+                <Download className="w-4 h-4" />
+                <span>تحميل الملف مجاناً</span>
+              </a>
+            ) : !isFree ? (
+              <a
+                href={waUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
+              >
+                <MessageCircle className="w-4 h-4" />
+                <span>شراء واتساب</span>
+              </a>
+            ) : null}
             <button
               type="button"
               onClick={onClose}
@@ -209,9 +225,12 @@ export function FlipbookViewerModal({
                 <button
                   type="button"
                   onClick={() => setCurrentIndex((prev) => Math.min(totalSlides - 1, prev + 1))}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#141413] text-white rounded-lg text-xs font-semibold hover:bg-[#2A2926] transition-colors whitespace-nowrap shrink-0"
+                  disabled={isFree && currentIndex === pages.length - 1}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#141413] text-white rounded-lg text-xs font-semibold hover:bg-[#2A2926] disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0"
                 >
-                  <span>{currentIndex === pages.length - 1 ? 'متابعة' : 'التالية'}</span>
+                  <span>
+                    {currentIndex === pages.length - 1 && !isFree ? 'متابعة' : 'التالية'}
+                  </span>
                   <ChevronLeft className="w-4 h-4" />
                 </button>
               </div>
@@ -269,23 +288,37 @@ export function FlipbookViewerModal({
                   {idx + 1}
                 </button>
               ))}
-              <button
-                type="button"
-                onClick={() => setCurrentIndex(pages.length)}
-                className={`px-2.5 h-8 rounded-md text-xs font-semibold inline-flex items-center gap-1 transition-colors shrink-0 ${
-                  isLockedSlide
-                    ? 'bg-[#141413] text-white'
-                    : 'bg-[#F2EFE9] text-[#5C5A54] hover:text-[#141413]'
-                }`}
-              >
-                <Lock className="w-3 h-3" />
-                <span className="font-mono-num">+{Math.max(note.pageCount - pages.length, 1)}</span>
-              </button>
+              {isFree && freeDownloadUrl ? (
+                <a
+                  href={freeDownloadUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-3 h-8 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 bg-[#0F5C4D] hover:bg-[#0A4237] text-white transition-colors shrink-0"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>تحميل PDF</span>
+                </a>
+              ) : !isFree ? (
+                <button
+                  type="button"
+                  onClick={() => setCurrentIndex(pages.length)}
+                  className={`px-2.5 h-8 rounded-md text-xs font-semibold inline-flex items-center gap-1 transition-colors shrink-0 ${
+                    isLockedSlide
+                      ? 'bg-[#141413] text-white'
+                      : 'bg-[#F2EFE9] text-[#5C5A54] hover:text-[#141413]'
+                  }`}
+                >
+                  <Lock className="w-3 h-3" />
+                  <span className="font-mono-num">
+                    {remainingPages > 0 ? `+${remainingPages}` : 'النسخة الكاملة'}
+                  </span>
+                </button>
+              ) : null}
             </div>
 
             <div className="flex items-center gap-1.5 text-xs text-[#5C5A54]">
               <ShieldCheck className="w-4 h-4 text-[#0F5C4D] shrink-0" />
-              <span>معاينة محمية</span>
+              <span>{isFree ? 'مذكرة مجانية' : 'معاينة محمية'}</span>
             </div>
           </div>
         )}

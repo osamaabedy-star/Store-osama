@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Download,
   Eye,
   Lock,
   MessageCircle,
@@ -20,6 +21,7 @@ import {
   buildDirectWhatsAppUrl,
   buildWhatsAppUrl,
   formatWhatsAppDisplay,
+  toDirectDownloadUrl,
 } from './lib/whatsapp';
 import { SAMPLE_NOTES } from './data/sampleNotes';
 import {
@@ -509,9 +511,15 @@ function StorefrontApp() {
 
                         <div className="pt-2 border-t border-[#E5E3DC] space-y-2">
                           <div className="flex items-baseline justify-between gap-1">
-                            <span className="text-sm font-extrabold text-[#141413] font-mono-num">
-                              {note.price} {settings.currency}
-                            </span>
+                            {note.price === 0 ? (
+                              <span className="text-sm font-extrabold text-[#0F5C4D]">
+                                مجانية
+                              </span>
+                            ) : (
+                              <span className="text-sm font-extrabold text-[#141413] font-mono-num">
+                                {note.price} {settings.currency}
+                              </span>
+                            )}
                             <span className="text-[10px] text-[#5C5A54] font-mono-num">
                               {note.pageCount} ص
                             </span>
@@ -527,15 +535,36 @@ function StorefrontApp() {
                               <span>معاينة</span>
                             </button>
 
-                            <a
-                              href={noteWaUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center justify-center gap-1 px-1.5 py-1.5 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap"
-                            >
-                              <MessageCircle className="w-3 h-3 shrink-0" />
-                              <span>شراء</span>
-                            </a>
+                            {note.price === 0 && toDirectDownloadUrl(note.freeDownloadUrl) ? (
+                              <a
+                                href={toDirectDownloadUrl(note.freeDownloadUrl)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center justify-center gap-1 px-1.5 py-1.5 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap"
+                              >
+                                <Download className="w-3 h-3 shrink-0" />
+                                <span>تحميل</span>
+                              </a>
+                            ) : note.price === 0 ? (
+                              <button
+                                type="button"
+                                onClick={() => setPreviewNote(note)}
+                                className="inline-flex items-center justify-center gap-1 px-1.5 py-1.5 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap"
+                              >
+                                <Eye className="w-3 h-3 shrink-0" />
+                                <span>فتح</span>
+                              </button>
+                            ) : (
+                              <a
+                                href={noteWaUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center justify-center gap-1 px-1.5 py-1.5 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap"
+                              >
+                                <MessageCircle className="w-3 h-3 shrink-0" />
+                                <span>شراء</span>
+                              </a>
+                            )}
                           </div>
                         </div>
                       </div>

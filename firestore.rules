@@ -69,7 +69,8 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'title', 'grade', 'subject', 'description', 'price',
           'originalPrice', 'pageCount', 'previewCount', 'coverUrl',
-          'isPublished', 'hasDriveSource', 'ownerUid', 'createdAt', 'updatedAt'
+          'isPublished', 'hasDriveSource', 'freeDownloadUrl',
+          'ownerUid', 'createdAt', 'updatedAt'
         ])
         && data.title is string && data.title.size() >= 2 && data.title.size() <= 120
         && data.grade is string && data.grade.size() >= 2 && data.grade.size() <= 60
@@ -82,6 +83,7 @@ service cloud.firestore {
         && (!('coverUrl' in data) || (data.coverUrl is string && data.coverUrl.size() <= 120000))
         && data.isPublished is bool
         && data.hasDriveSource is bool
+        && (!('freeDownloadUrl' in data) || (data.freeDownloadUrl is string && data.freeDownloadUrl.size() <= 1000 && (data.freeDownloadUrl == '' || data.price == 0)))
         && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
         && data.createdAt is timestamp
         && data.updatedAt is timestamp
@@ -139,7 +141,7 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'title', 'grade', 'subject', 'description', 'price',
           'originalPrice', 'pageCount', 'previewCount', 'coverUrl',
-          'isPublished', 'hasDriveSource', 'updatedAt'
+          'isPublished', 'hasDriveSource', 'freeDownloadUrl', 'updatedAt'
         ]);
       allow delete: if isValidId(noteId) && isAdmin();
 

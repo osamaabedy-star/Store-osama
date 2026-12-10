@@ -527,18 +527,32 @@ export function SellerDashboard({
       activeCoverUrl = await compressImageSourceToCover(activePages[0]);
     }
 
+    if (numPrice === 0 && !cleanDriveUrl) {
+      setFormError('للمذكرات المجانية (السعر 0)، يرجى وضع رابط Google Drive ليتمكن الطلاب من تحميل الملف.');
+      return;
+    }
+
     setSavingNote(true);
 
     const noteId = editingNoteId || `note_${Date.now()}`;
+    // If paid and total pages <= 7, only expose half the pages in preview so the full file stays protected
+    const maxAllowedPreview =
+      numPrice === 0
+        ? FIELD_LIMITS.maxPreviewPages
+        : numPages <= FIELD_LIMITS.maxPreviewPages
+        ? Math.max(1, Math.floor(numPages / 2))
+        : FIELD_LIMITS.maxPreviewPages;
+
     const previewCount =
       activePages.length > 0
-        ? Math.min(activePages.length, FIELD_LIMITS.maxPreviewPages)
+        ? Math.min(activePages.length, maxAllowedPreview)
         : Math.min(
-            adminNotes.find((n) => n.id === noteId)?.previewCount || 7,
-            FIELD_LIMITS.maxPreviewPages
+            adminNotes.find((n) => n.id === noteId)?.previewCount || maxAllowedPreview,
+            maxAllowedPreview
           );
 
     const finalCoverUrl = (activeCoverUrl || COVER_PRESETS[0].url).trim().slice(0, FIELD_LIMITS.coverUrlMax);
+    const freeDownloadUrl = numPrice === 0 ? cleanDriveUrl : '';
 
     try {
       const batch = writeBatch(db);
@@ -555,6 +569,7 @@ export function SellerDashboard({
         coverUrl: finalCoverUrl,
         isPublished,
         hasDriveSource: Boolean(cleanDriveUrl),
+        freeDownloadUrl,
         updatedAt: serverTimestamp(),
       };
 
@@ -569,7 +584,8 @@ export function SellerDashboard({
       }
 
       if (activePages.length > 0) {
-        activePages.slice(0, 7).forEach((imgDataUrl, idx) => {
+        const pagesToSave = activePages.slice(0, previewCount);
+        pagesToSave.forEach((imgDataUrl, idx) => {
           const pageRef = doc(db, 'notes', noteId, 'previewPages', `page_${idx + 1}`);
           batch.set(pageRef, {
             pageNumber: idx + 1,
@@ -577,6 +593,9 @@ export function SellerDashboard({
             updatedAt: serverTimestamp(),
           });
         });
+        for (let extra = pagesToSave.length + 1; extra <= 7; extra++) {
+          batch.delete(doc(db, 'notes', noteId, 'previewPages', `page_${extra}`));
+        }
       }
 
       const secretRef = doc(db, 'noteSecrets', noteId);
@@ -602,6 +621,7 @@ export function SellerDashboard({
         coverUrl: finalCoverUrl,
         isPublished,
         hasDriveSource: Boolean(cleanDriveUrl),
+        freeDownloadUrl,
         ownerUid: user.uid,
       };
 
@@ -1117,6 +1137,16 @@ export function SellerDashboard({
                   />
                 </label>
               </div>
+
+              {Number(price) === 0 ? (
+                <p className="text-[11px] text-[#0F5C4D] bg-[#0F5C4D]/10 rounded-lg px-3 py-2 font-medium">
+                  مذكرة مجانية: سيفتح زر تحميل الملف مباشرة للطلاب من رابط Google Drive.
+                </p>
+              ) : Number(pageCount) > 0 && Number(pageCount) <= 7 ? (
+                <p className="text-[11px] text-[#5C5A54] bg-[#FAF9F6] border border-[#E5E3DC] rounded-lg px-3 py-2">
+                  حماية الملفات القصيرة: لأن عدد الصفحات {Number(pageCount)} (أقل من أو يساوي 7)، ستُعرض {Math.max(1, Math.floor(Number(pageCount) / 2))} صفحات فقط في المعاينة لحماية بقية المذكرة.
+                </p>
+              ) : null}
 
               <div className="bg-[#FAF9F6] border border-[#E5E3DC] rounded-lg p-3.5 space-y-2.5">
                 <span className="block text-xs font-semibold text-[#141413]">
