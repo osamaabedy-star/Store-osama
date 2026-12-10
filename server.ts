@@ -4,12 +4,15 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import multer from 'multer';
 import {
+  consumeDownloadCodeInFirestore,
   extractDriveSource,
   fetchLimitedBuffer,
+  incrementNoteDownloadCountInFirestore,
   MAX_PDF_BYTES,
   renderProtectedPreviewPages,
   verifyBearerToken,
   verifyDownloadCodeFromFirestore,
+  verifyFreeNoteFromFirestore,
 } from './api/_shared.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -40,27 +43,86 @@ async function startServer() {
       return;
     }
 
+    let pdfBuffer: Buffer | null = null;
     try {
-      const pdfBuffer = await fetchLimitedBuffer(check.downloadUrl);
-      const encodedTitle = encodeURIComponent(check.noteTitle);
-      res.status(200);
-      res.setHeader('Content-Type', 'application/pdf');
-      res.setHeader(
-        'Content-Disposition',
-        `attachment; filename="study-note.pdf"; filename*=UTF-8''${encodedTitle}.pdf`
-      );
-      res.setHeader('Cache-Control', 'no-store');
-      res.setHeader('X-Note-Id', check.noteId);
-      res.setHeader('X-Note-Title', encodedTitle);
-      res.send(pdfBuffer);
+      pdfBuffer = await fetchLimitedBuffer(check.downloadUrl);
     } catch {
+      pdfBuffer = null;
+    }
+
+    const consumed = await consumeDownloadCodeInFirestore(check);
+    if (!consumed) {
+      res.status(409).json({
+        error: 'تم استخدام هذا الكود بالفعل. تواصل مع أستاذ أسامة لإعادة تفعيله عند الحاجة.',
+      });
+      return;
+    }
+
+    await incrementNoteDownloadCountInFirestore(check.noteId);
+
+    if (!pdfBuffer) {
       res.json({
         mode: 'redirect',
         noteId: check.noteId,
         noteTitle: check.noteTitle,
         downloadUrl: check.downloadUrl,
       });
+      return;
     }
+
+    const encodedTitle = encodeURIComponent(check.noteTitle);
+    res.status(200);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="study-note.pdf"; filename*=UTF-8''${encodedTitle}.pdf`
+    );
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Note-Id', check.noteId);
+    res.setHeader('X-Note-Title', encodedTitle);
+    res.send(pdfBuffer);
+  });
+
+  app.post('/api/free-download', async (req: Request, res: Response) => {
+    const body = req.body as { noteId?: unknown };
+    const noteId = typeof body?.noteId === 'string' ? body.noteId : '';
+
+    const check = await verifyFreeNoteFromFirestore(noteId, req.headers.authorization);
+    if (!check.ok) {
+      res.status(check.status).json({ error: check.error });
+      return;
+    }
+
+    let pdfBuffer: Buffer | null = null;
+    try {
+      pdfBuffer = await fetchLimitedBuffer(check.downloadUrl);
+    } catch {
+      pdfBuffer = null;
+    }
+
+    await incrementNoteDownloadCountInFirestore(check.noteId);
+
+    if (!pdfBuffer) {
+      res.json({
+        mode: 'redirect',
+        noteId: check.noteId,
+        noteTitle: check.noteTitle,
+        downloadUrl: check.downloadUrl,
+      });
+      return;
+    }
+
+    const encodedTitle = encodeURIComponent(check.noteTitle);
+    res.status(200);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="study-note.pdf"; filename*=UTF-8''${encodedTitle}.pdf`
+    );
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Note-Id', check.noteId);
+    res.setHeader('X-Note-Title', encodedTitle);
+    res.send(pdfBuffer);
   });
 
   app.post('/api/extract-drive-preview', async (req: Request, res: Response) => {

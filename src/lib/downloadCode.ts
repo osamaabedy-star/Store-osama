@@ -1,5 +1,5 @@
-import { doc, getDoc, Timestamp } from 'firebase/firestore';
-import { db } from './firebase';
+import { doc, getDoc, increment, serverTimestamp, setDoc, Timestamp, updateDoc } from 'firebase/firestore';
+import { auth, db } from './firebase';
 import { toDirectDownloadUrl } from './whatsapp';
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -54,7 +54,7 @@ export async function redeemDownloadCode(
     throw new Error('يرجى إدخال كود تحميل صحيح مكوّن من 8 أحرف وأرقام.');
   }
 
-  // Primary: validate & stream through /api/redeem-download so the raw Drive URL stays hidden when possible
+  // Primary: validate, consume, and stream through /api/redeem-download so the raw Drive URL stays hidden when possible
   try {
     const res = await fetch('/api/redeem-download', {
       method: 'POST',
@@ -111,9 +111,10 @@ export async function redeemDownloadCode(
     }
   }
 
-  // Fallback: direct Firestore document verification (still enforced by Firestore rules)
+  // Fallback: direct Firestore document verification + single-use consumption (enforced by Firestore rules)
   try {
-    const snap = await getDoc(doc(db, 'downloadCodes', code));
+    const codeRef = doc(db, 'downloadCodes', code);
+    const snap = await getDoc(codeRef);
     if (!snap.exists()) {
       throw new Error('كود التحميل غير صحيح أو منتهي الصلاحية.');
     }
@@ -122,10 +123,11 @@ export async function redeemDownloadCode(
       noteTitle?: string;
       driveUrl?: string;
       isRevoked?: boolean;
+      usedCount?: number;
       expiresAt?: Timestamp;
     };
     if (data.isRevoked) {
-      throw new Error('تم إيقاف هذا الكود من الإدارة.');
+      throw new Error('تم إيقاف هذا الكود أو استخدامه مسبقاً.');
     }
     const expiresMs = data.expiresAt?.toMillis ? data.expiresAt.toMillis() : 0;
     if (expiresMs && expiresMs <= Date.now()) {
@@ -138,8 +140,25 @@ export async function redeemDownloadCode(
     if (!directUrl) {
       throw new Error('رابط التحميل غير متاح لهذا الكود.');
     }
+
+    const nextUsed = (typeof data.usedCount === 'number' ? data.usedCount : 0) + 1;
+    await updateDoc(codeRef, {
+      isRevoked: true,
+      usedCount: nextUsed,
+      updatedAt: serverTimestamp(),
+    });
+
+    const targetNoteId = data.noteId || expectedNoteId || '';
+    if (targetNoteId) {
+      await setDoc(
+        doc(db, 'noteStats', targetNoteId),
+        { downloadCount: increment(1), updatedAt: serverTimestamp() },
+        { merge: true }
+      ).catch(() => {});
+    }
+
     return {
-      noteId: data.noteId || expectedNoteId || '',
+      noteId: targetNoteId,
       noteTitle: data.noteTitle || 'المذكرة',
       downloadUrl: directUrl,
       downloadedDirectly: false,
@@ -150,4 +169,61 @@ export async function redeemDownloadCode(
     }
     throw new Error('كود التحميل غير صحيح أو منتهي الصلاحية.');
   }
+}
+
+export async function downloadFreeNote(
+  noteId: string,
+  fallbackTitle?: string
+): Promise<RedeemResult> {
+  const cleanId = noteId.trim();
+  if (!cleanId) {
+    throw new Error('معرّف المذكرة غير صالح.');
+  }
+
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  const idToken = await auth.currentUser?.getIdToken().catch(() => '');
+  if (idToken) {
+    headers.Authorization = `Bearer ${idToken}`;
+  }
+
+  const res = await fetch('/api/free-download', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ noteId: cleanId }),
+  });
+
+  const contentType = res.headers.get('content-type') || '';
+  if (res.ok && contentType.includes('application/pdf')) {
+    const blob = await res.blob();
+    const rawTitle = res.headers.get('x-note-title');
+    const noteTitle = rawTitle ? decodeURIComponent(rawTitle) : fallbackTitle || 'study-note';
+    const resolvedId = res.headers.get('x-note-id') || cleanId;
+    const safeName = `${noteTitle.replace(/[/\\?%*:|"<>]/g, '-')}.pdf`;
+    triggerBlobDownload(blob, safeName);
+    return {
+      noteId: resolvedId,
+      noteTitle,
+      downloadedDirectly: true,
+    };
+  }
+
+  if (res.ok && contentType.includes('application/json')) {
+    const data = (await res.json()) as {
+      mode?: string;
+      downloadUrl?: string;
+      noteId?: string;
+      noteTitle?: string;
+    };
+    if (data.downloadUrl) {
+      return {
+        noteId: data.noteId || cleanId,
+        noteTitle: data.noteTitle || fallbackTitle || 'المذكرة',
+        downloadUrl: data.downloadUrl,
+        downloadedDirectly: false,
+      };
+    }
+  }
+
+  const errData = (await res.json().catch(() => ({}))) as { error?: string };
+  throw new Error(errData.error || 'تعذر تحميل المذكرة حالياً. حاول مرة أخرى.');
 }

@@ -1,6 +1,8 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
+  consumeDownloadCodeInFirestore,
   fetchLimitedBuffer,
+  incrementNoteDownloadCountInFirestore,
   readNodeJsonBody,
   sendNodeJson,
   verifyDownloadCodeFromFirestore,
@@ -25,36 +27,43 @@ export default async function handler(
     return;
   }
 
+  let pdfBuffer: Buffer | null = null;
   try {
-    const pdfBuffer = await fetchLimitedBuffer(check.downloadUrl);
-    // Keep below Vercel's 4.5MB serverless HTTP response limit; fall back cleanly to direct link if larger
-    if (process.env.VERCEL === '1' && pdfBuffer.length > 4_000_000) {
-      sendNodeJson(res, 200, {
-        mode: 'redirect',
-        noteId: check.noteId,
-        noteTitle: check.noteTitle,
-        downloadUrl: check.downloadUrl,
-      });
-      return;
-    }
-
-    const encodedTitle = encodeURIComponent(check.noteTitle);
-    res.statusCode = 200;
-    res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader(
-      'Content-Disposition',
-      `attachment; filename="study-note.pdf"; filename*=UTF-8''${encodedTitle}.pdf`
-    );
-    res.setHeader('Cache-Control', 'no-store');
-    res.setHeader('X-Note-Id', check.noteId);
-    res.setHeader('X-Note-Title', encodedTitle);
-    res.end(pdfBuffer);
+    pdfBuffer = await fetchLimitedBuffer(check.downloadUrl);
   } catch {
+    pdfBuffer = null;
+  }
+
+  const consumed = await consumeDownloadCodeInFirestore(check);
+  if (!consumed) {
+    sendNodeJson(res, 409, {
+      error: 'تم استخدام هذا الكود بالفعل. تواصل مع أستاذ أسامة لإعادة تفعيله عند الحاجة.',
+    });
+    return;
+  }
+
+  await incrementNoteDownloadCountInFirestore(check.noteId);
+
+  // Keep below Vercel's 4.5MB serverless HTTP response limit; fall back cleanly to direct link if larger
+  if (!pdfBuffer || (process.env.VERCEL === '1' && pdfBuffer.length > 4_000_000)) {
     sendNodeJson(res, 200, {
       mode: 'redirect',
       noteId: check.noteId,
       noteTitle: check.noteTitle,
       downloadUrl: check.downloadUrl,
     });
+    return;
   }
+
+  const encodedTitle = encodeURIComponent(check.noteTitle);
+  res.statusCode = 200;
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader(
+    'Content-Disposition',
+    `attachment; filename="study-note.pdf"; filename*=UTF-8''${encodedTitle}.pdf`
+  );
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Note-Id', check.noteId);
+  res.setHeader('X-Note-Title', encodedTitle);
+  res.end(pdfBuffer);
 }

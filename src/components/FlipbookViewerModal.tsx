@@ -13,9 +13,9 @@ import {
 } from 'lucide-react';
 import { collection, getDocs, limit, orderBy, query } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
-import { redeemDownloadCode, type RedeemResult } from '../lib/downloadCode';
-import { buildWhatsAppUrl, toDirectDownloadUrl } from '../lib/whatsapp';
-import type { PreviewPageItem, StoreSettings, StudyNote } from '../types';
+import { downloadFreeNote, redeemDownloadCode, type RedeemResult } from '../lib/downloadCode';
+import { buildWhatsAppUrl } from '../lib/whatsapp';
+import { FIELD_LIMITS, type PreviewPageItem, type StoreSettings, type StudyNote } from '../types';
 
 interface FlipbookViewerModalProps {
   note: StudyNote;
@@ -28,7 +28,15 @@ export function FlipbookViewerModal({
   settings,
   onClose,
 }: FlipbookViewerModalProps) {
-  const [pages, setPages] = useState<string[]>(note.samplePages || []);
+  const isFree = note.price === 0;
+  const canDownloadFree = isFree && Boolean(note.freeDownloadUrl || note.hasDriveSource);
+  const maxVisiblePages = isFree
+    ? FIELD_LIMITS.maxPreviewPages
+    : note.pageCount < 14
+    ? Math.max(1, Math.floor(note.pageCount / 2))
+    : FIELD_LIMITS.maxPreviewPages;
+
+  const [pages, setPages] = useState<string[]>((note.samplePages || []).slice(0, maxVisiblePages));
   const [loading, setLoading] = useState(!note.samplePages?.length);
   const [loadError, setLoadError] = useState('');
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -40,16 +48,21 @@ export function FlipbookViewerModal({
   const [codeError, setCodeError] = useState('');
   const [unlockedResult, setUnlockedResult] = useState<RedeemResult | null>(null);
 
+  const [downloadingFree, setDownloadingFree] = useState(false);
+  const [freeDownloadNotice, setFreeDownloadNotice] = useState<{
+    message?: string;
+    error?: string;
+    fallbackUrl?: string;
+  } | null>(null);
+
   const waUrl = buildWhatsAppUrl(note, settings);
-  const isFree = note.price === 0;
-  const freeDownloadUrl = isFree ? toDirectDownloadUrl(note.freeDownloadUrl) : '';
 
   useEffect(() => {
     let active = true;
 
     async function fetchPreviewPages() {
       if (note.samplePages && note.samplePages.length > 0) {
-        setPages(note.samplePages.slice(0, 7));
+        setPages(note.samplePages.slice(0, maxVisiblePages));
         setLoading(false);
         return;
       }
@@ -61,7 +74,7 @@ export function FlipbookViewerModal({
         const q = query(
           collection(db, 'notes', note.id, 'previewPages'),
           orderBy('pageNumber', 'asc'),
-          limit(7)
+          limit(maxVisiblePages)
         );
         const snap = await getDocs(q);
         if (!active) return;
@@ -69,7 +82,7 @@ export function FlipbookViewerModal({
           .map((d) => d.data() as PreviewPageItem)
           .sort((a, b) => a.pageNumber - b.pageNumber)
           .map((item) => item.imageDataUrl);
-        setPages(loaded.slice(0, 7));
+        setPages(loaded.slice(0, maxVisiblePages));
       } catch (err) {
         if (!active) return;
         setLoadError('تعذر تحميل صفحات المعاينة حالياً.');
@@ -83,7 +96,7 @@ export function FlipbookViewerModal({
     return () => {
       active = false;
     };
-  }, [note]);
+  }, [note, maxVisiblePages]);
 
   const remainingPages = Math.max(0, note.pageCount - pages.length);
   const totalSlides = isFree ? Math.max(1, pages.length) : pages.length + 1;
@@ -122,6 +135,29 @@ export function FlipbookViewerModal({
     }
   };
 
+  const handleFreeDownloadClick = async () => {
+    if (downloadingFree) return;
+    setDownloadingFree(true);
+    setFreeDownloadNotice(null);
+    try {
+      const result = await downloadFreeNote(note.id, note.title);
+      if (result.downloadedDirectly) {
+        setFreeDownloadNotice({ message: 'تم تنزيل ملف PDF على جهازك بنجاح.' });
+      } else if (result.downloadUrl) {
+        setFreeDownloadNotice({
+          message: 'تم تجهيز الملف، اضغط الزر أدناه للتنزيل:',
+          fallbackUrl: result.downloadUrl,
+        });
+      }
+    } catch (err) {
+      setFreeDownloadNotice({
+        error: err instanceof Error ? err.message : 'تعذر تحميل المذكرة حالياً.',
+      });
+    } finally {
+      setDownloadingFree(false);
+    }
+  };
+
   return (
     <div
       className="fixed inset-0 z-50 bg-[#141413]/85 backdrop-blur-sm flex items-center justify-center p-2 sm:p-5 protected-reader-surface"
@@ -150,16 +186,20 @@ export function FlipbookViewerModal({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            {isFree && freeDownloadUrl ? (
-              <a
-                href={freeDownloadUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
+            {canDownloadFree ? (
+              <button
+                type="button"
+                onClick={handleFreeDownloadClick}
+                disabled={downloadingFree}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#0F5C4D] hover:bg-[#0A4237] disabled:opacity-60 text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
               >
-                <Download className="w-4 h-4" />
-                <span>تحميل الملف مجاناً</span>
-              </a>
+                {downloadingFree ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Download className="w-4 h-4" />
+                )}
+                <span>{downloadingFree ? 'جارٍ التحميل...' : 'تحميل الملف مجاناً'}</span>
+              </button>
             ) : !isFree ? (
               <>
                 {!note.isSample && (
@@ -300,10 +340,10 @@ export function FlipbookViewerModal({
                 <div className="space-y-3 mb-4">
                   <div className="bg-[#0F5C4D]/10 border border-[#0F5C4D]/20 rounded-lg p-3 text-xs font-semibold text-[#0F5C4D]">
                     {unlockedResult.downloadedDirectly
-                      ? 'تم تنزيل ملف PDF على جهازك بنجاح.'
-                      : 'الكود صحيح! اضغط الزر أدناه لبدء تحميل الملف.'}
+                      ? 'تم تنزيل ملف PDF على جهازك بنجاح، وتوقف الكود تلقائياً.'
+                      : 'تم التحقق وتوقف الكود تلقائياً. اضغط الزر أدناه لبدء تحميل الملف.'}
                   </div>
-                  {unlockedResult.downloadUrl ? (
+                  {unlockedResult.downloadUrl && (
                     <a
                       href={unlockedResult.downloadUrl}
                       target="_blank"
@@ -313,16 +353,6 @@ export function FlipbookViewerModal({
                       <Download className="w-4 h-4" />
                       <span>تحميل ملف PDF الآن</span>
                     </a>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={(e) => handleRedeemCode(e)}
-                      disabled={redeeming}
-                      className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-sm font-semibold rounded-lg transition-colors"
-                    >
-                      <Download className="w-4 h-4" />
-                      <span>تحميل الملف مرة أخرى</span>
-                    </button>
                   )}
                 </div>
               ) : (
@@ -400,6 +430,30 @@ export function FlipbookViewerModal({
           )}
         </div>
 
+        {/* Free Download Inline Notice / Large-File Fallback */}
+        {freeDownloadNotice && (
+          <div
+            className={`px-4 sm:px-6 py-2 text-xs flex flex-wrap items-center justify-between gap-2 border-t ${
+              freeDownloadNotice.error
+                ? 'bg-red-50 border-red-200 text-red-700'
+                : 'bg-[#0F5C4D]/10 border-[#0F5C4D]/20 text-[#0F5C4D] font-semibold'
+            }`}
+          >
+            <span>{freeDownloadNotice.error || freeDownloadNotice.message}</span>
+            {freeDownloadNotice.fallbackUrl && (
+              <a
+                href={freeDownloadNotice.fallbackUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 px-3 py-1 bg-[#0F5C4D] hover:bg-[#0A4237] text-white rounded-md text-xs font-semibold"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>تنزيل PDF الآن</span>
+              </a>
+            )}
+          </div>
+        )}
+
         {/* Bottom Page Selector Strip */}
         {!loading && pages.length > 0 && (
           <div className="px-4 sm:px-6 py-2.5 bg-white border-t border-[#E5E3DC] flex flex-wrap items-center justify-between gap-3">
@@ -418,16 +472,20 @@ export function FlipbookViewerModal({
                   {idx + 1}
                 </button>
               ))}
-              {isFree && freeDownloadUrl ? (
-                <a
-                  href={freeDownloadUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="px-3 h-8 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 bg-[#0F5C4D] hover:bg-[#0A4237] text-white transition-colors shrink-0"
+              {canDownloadFree ? (
+                <button
+                  type="button"
+                  onClick={handleFreeDownloadClick}
+                  disabled={downloadingFree}
+                  className="px-3 h-8 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 bg-[#0F5C4D] hover:bg-[#0A4237] disabled:opacity-60 text-white transition-colors shrink-0"
                 >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>تحميل PDF</span>
-                </a>
+                  {downloadingFree ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Download className="w-3.5 h-3.5" />
+                  )}
+                  <span>{downloadingFree ? 'جارٍ التحميل...' : 'تحميل PDF'}</span>
+                </button>
               ) : !isFree ? (
                 <>
                   <button

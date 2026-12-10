@@ -125,6 +125,7 @@ export interface DownloadCodeItem {
   buyerLabel?: string;
   driveUrl: string;
   isRevoked: boolean;
+  usedCount: number;
   expiresAtMs: number;
   ownerUid: string;
 }

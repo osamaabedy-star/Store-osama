@@ -155,13 +155,14 @@ service cloud.firestore {
           ])
           && data.keys().hasOnly([
             'noteId', 'noteTitle', 'buyerLabel', 'driveUrl', 'isRevoked',
-            'expiresAt', 'ownerUid', 'createdAt', 'updatedAt'
+            'usedCount', 'expiresAt', 'ownerUid', 'createdAt', 'updatedAt'
           ])
           && data.noteId is string && data.noteId.size() >= 1 && data.noteId.size() <= 128
           && data.noteTitle is string && data.noteTitle.size() >= 2 && data.noteTitle.size() <= 120
           && (!('buyerLabel' in data) || (data.buyerLabel is string && data.buyerLabel.size() <= 80))
           && data.driveUrl is string && data.driveUrl.size() >= 10 && data.driveUrl.size() <= 1000
           && data.isRevoked is bool
+          && (!('usedCount' in data) || (data.usedCount is number && data.usedCount >= 0 && data.usedCount <= 10000))
           && data.expiresAt is timestamp
           && data.ownerUid is string && data.ownerUid.size() <= 128
           && data.createdAt is timestamp
@@ -177,18 +178,66 @@ service cloud.firestore {
         && isValidDownloadCode(request.resource.data)
         && request.resource.data.ownerUid == request.auth.uid
         && request.resource.data.createdAt == request.time
+        && (!('usedCount' in request.resource.data) || request.resource.data.usedCount == 0)
         && isAdmin();
       allow update: if isValidId(codeId)
         && codeId.size() >= 8
         && isValidDownloadCode(request.resource.data)
-        && isAdmin()
-        && request.resource.data.ownerUid == resource.data.ownerUid
-        && request.resource.data.createdAt == resource.data.createdAt
-        && request.resource.data.noteId == resource.data.noteId
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'noteTitle', 'buyerLabel', 'driveUrl', 'isRevoked', 'expiresAt', 'updatedAt'
-        ]);
+        && (
+          (isAdmin()
+            && request.resource.data.ownerUid == resource.data.ownerUid
+            && request.resource.data.createdAt == resource.data.createdAt
+            && request.resource.data.noteId == resource.data.noteId
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'noteTitle', 'buyerLabel', 'driveUrl', 'isRevoked', 'usedCount', 'expiresAt', 'updatedAt'
+            ]))
+          ||
+          (resource != null
+            && resource.data.isRevoked == false
+            && resource.data.expiresAt > request.time
+            && request.resource.data.isRevoked == true
+            && (('usedCount' in resource.data && request.resource.data.usedCount == resource.data.usedCount + 1)
+              || (!('usedCount' in resource.data) && request.resource.data.usedCount == 1))
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'isRevoked', 'usedCount', 'updatedAt'
+            ]))
+        );
       allow delete: if isValidId(codeId) && isAdmin();
+    }
+
+    match /noteStats/{noteId} {
+      function isValidNoteStats(data) {
+        return data.keys().hasAll(['downloadCount', 'updatedAt'])
+          && data.keys().hasOnly(['downloadCount', 'updatedAt'])
+          && data.downloadCount is number
+          && data.downloadCount >= 0
+          && data.downloadCount <= 100000000
+          && data.updatedAt == request.time;
+      }
+
+      allow get: if isValidId(noteId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(noteId)
+        && isValidNoteStats(request.resource.data)
+        && (
+          (isAdmin() && request.resource.data.downloadCount == 0)
+          ||
+          (request.resource.data.downloadCount == 1
+            && exists(/databases/$(database)/documents/notes/$(noteId))
+            && get(/databases/$(database)/documents/notes/$(noteId)).data.isPublished == true)
+        );
+      allow update: if isValidId(noteId)
+        && isValidNoteStats(request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['downloadCount', 'updatedAt'])
+        && (
+          isAdmin()
+          ||
+          (resource != null
+            && exists(/databases/$(database)/documents/notes/$(noteId))
+            && get(/databases/$(database)/documents/notes/$(noteId)).data.isPublished == true
+            && request.resource.data.downloadCount == resource.data.downloadCount + 1)
+        );
+      allow delete: if isValidId(noteId) && isAdmin();
     }
 
     match /admins/{uid} {

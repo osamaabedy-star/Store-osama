@@ -16,5 +16,7 @@ export const dirtyDozenCases = [
   { name: 'Invalid WhatsApp format in storeSettings', path: '/storeSettings/main', operation: 'update', expected: 'PERMISSION_DENIED' },
   { name: 'Non-admin modifying storeSettings', path: '/storeSettings/main', operation: 'update', expected: 'PERMISSION_DENIED' },
   { name: 'Non-admin list of downloadCodes', path: '/downloadCodes', operation: 'list', expected: 'PERMISSION_DENIED' },
-  { name: 'Public get of short or revoked downloadCode', path: '/downloadCodes/ABC123', operation: 'get', expected: 'PERMISSION_DENIED' }
+  { name: 'Public get of short or revoked downloadCode', path: '/downloadCodes/ABC123', operation: 'get', expected: 'PERMISSION_DENIED' },
+  { name: 'Non-admin read/list of noteStats', path: '/noteStats/note_1', operation: 'get', expected: 'PERMISSION_DENIED' },
+  { name: 'Forged downloadCount jump (+100) on noteStats', path: '/noteStats/note_1', operation: 'update', expected: 'PERMISSION_DENIED' }
 ] as const;

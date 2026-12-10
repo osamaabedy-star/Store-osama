@@ -21,12 +21,11 @@ import {
   where,
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType, testConnection } from './lib/firebase';
-import { redeemDownloadCode, type RedeemResult } from './lib/downloadCode';
+import { downloadFreeNote, redeemDownloadCode, type RedeemResult } from './lib/downloadCode';
 import {
   buildDirectWhatsAppUrl,
   buildWhatsAppUrl,
   formatWhatsAppDisplay,
-  toDirectDownloadUrl,
 } from './lib/whatsapp';
 import { SAMPLE_NOTES } from './data/sampleNotes';
 import {
@@ -79,6 +78,13 @@ function StorefrontApp() {
   const [redeemingStoreCode, setRedeemingStoreCode] = useState(false);
   const [storeCodeError, setStoreCodeError] = useState('');
   const [storeUnlocked, setStoreUnlocked] = useState<RedeemResult | null>(null);
+
+  const [downloadingNoteId, setDownloadingNoteId] = useState<string | null>(null);
+  const [freeDownloadModal, setFreeDownloadModal] = useState<{
+    noteTitle: string;
+    downloadUrl?: string;
+    error?: string;
+  } | null>(null);
 
   const secretTapRef = useRef<{ count: number; lastAt: number }>({ count: 0, lastAt: 0 });
 
@@ -269,6 +275,28 @@ function StorefrontApp() {
         secretTapRef.current = { count: 0, lastAt: 0 };
         openHiddenAdmin();
       }
+    }
+  };
+
+  const handleFreeDownload = async (note: StudyNote) => {
+    if (downloadingNoteId) return;
+    setDownloadingNoteId(note.id);
+    setFreeDownloadModal(null);
+    try {
+      const result = await downloadFreeNote(note.id, note.title);
+      if (result.downloadUrl) {
+        setFreeDownloadModal({
+          noteTitle: result.noteTitle,
+          downloadUrl: result.downloadUrl,
+        });
+      }
+    } catch (err) {
+      setFreeDownloadModal({
+        noteTitle: note.title,
+        error: err instanceof Error ? err.message : 'تعذر تحميل المذكرة حالياً.',
+      });
+    } finally {
+      setDownloadingNoteId(null);
     }
   };
 
@@ -560,16 +588,20 @@ function StorefrontApp() {
                               <span>معاينة</span>
                             </button>
 
-                            {note.price === 0 && toDirectDownloadUrl(note.freeDownloadUrl) ? (
-                              <a
-                                href={toDirectDownloadUrl(note.freeDownloadUrl)}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center justify-center gap-1 px-1.5 py-1.5 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap"
+                            {note.price === 0 && (note.freeDownloadUrl || note.hasDriveSource) ? (
+                              <button
+                                type="button"
+                                onClick={() => handleFreeDownload(note)}
+                                disabled={downloadingNoteId === note.id}
+                                className="inline-flex items-center justify-center gap-1 px-1.5 py-1.5 bg-[#0F5C4D] hover:bg-[#0A4237] disabled:opacity-60 text-white text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap"
                               >
-                                <Download className="w-3 h-3 shrink-0" />
-                                <span>تحميل</span>
-                              </a>
+                                {downloadingNoteId === note.id ? (
+                                  <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                                ) : (
+                                  <Download className="w-3 h-3 shrink-0" />
+                                )}
+                                <span>{downloadingNoteId === note.id ? 'جارٍ التحميل' : 'تحميل'}</span>
+                              </button>
                             ) : note.price === 0 ? (
                               <button
                                 type="button"
@@ -667,8 +699,8 @@ function StorefrontApp() {
               <div className="space-y-3">
                 <div className="bg-[#0F5C4D]/10 border border-[#0F5C4D]/20 rounded-lg p-3 text-xs font-semibold text-[#0F5C4D] text-center">
                   {storeUnlocked.downloadedDirectly
-                    ? 'تم تنزيل ملف PDF على جهازك بنجاح.'
-                    : 'الكود صحيح! اضغط الزر أدناه لبدء تحميل الملف.'}
+                    ? 'تم تنزيل ملف PDF على جهازك بنجاح، وتوقف الكود تلقائياً.'
+                    : 'تم التحقق وتوقف الكود تلقائياً. اضغط الزر أدناه لبدء تحميل الملف.'}
                 </div>
                 {storeUnlocked.downloadUrl && (
                   <a
@@ -745,6 +777,57 @@ function StorefrontApp() {
                 </button>
               </form>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Large Free PDF Fallback / Error Modal */}
+      {freeDownloadModal && (
+        <div
+          className="fixed inset-0 z-50 bg-[#141413]/75 backdrop-blur-sm flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="تحميل المذكرة المجانية"
+        >
+          <div className="bg-white border border-[#E5E3DC] rounded-xl w-full max-w-sm p-6 shadow-xl relative text-center">
+            <button
+              type="button"
+              onClick={() => setFreeDownloadModal(null)}
+              aria-label="إغلاق"
+              className="absolute left-4 top-4 p-1.5 text-[#5C5A54] hover:text-[#141413] hover:bg-[#F2EFE9] rounded-lg"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-11 h-11 rounded-full bg-[#0F5C4D]/10 text-[#0F5C4D] flex items-center justify-center mx-auto mb-3">
+              <Download className="w-5 h-5" />
+            </div>
+
+            <h2 className="text-base font-bold text-[#141413] mb-1">
+              {freeDownloadModal.noteTitle}
+            </h2>
+
+            {freeDownloadModal.error ? (
+              <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg p-3 mt-3">
+                {freeDownloadModal.error}
+              </p>
+            ) : freeDownloadModal.downloadUrl ? (
+              <div className="space-y-3 mt-3">
+                <p className="text-xs text-[#5C5A54]">
+                  تم تجهيز الملف، اضغط الزر أدناه لتنزيل PDF على جهازك:
+                </p>
+                <a
+                  href={freeDownloadModal.downloadUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => setFreeDownloadModal(null)}
+                  className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-semibold rounded-lg transition-colors"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>تنزيل PDF الآن</span>
+                </a>
+              </div>
+            ) : null}
           </div>
         </div>
       )}

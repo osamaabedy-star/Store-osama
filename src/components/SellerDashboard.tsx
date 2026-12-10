@@ -3,6 +3,7 @@ import {
   Ban,
   Check,
   Copy,
+  Download,
   Eye,
   EyeOff,
   FileUp,
@@ -17,6 +18,7 @@ import {
   LogOut,
   Pencil,
   Plus,
+  RotateCcw,
   Save,
   Settings,
   ShieldCheck,
@@ -138,6 +140,7 @@ export function SellerDashboard({
 }: SellerDashboardProps) {
   const [activeTab, setActiveTab] = useState<'notes' | 'codes' | 'stages' | 'settings'>('notes');
   const [adminNotes, setAdminNotes] = useState<StudyNote[]>([]);
+  const [noteDownloadCounts, setNoteDownloadCounts] = useState<Record<string, number>>({});
   const [loadingNotes, setLoadingNotes] = useState(false);
   const [authError, setAuthError] = useState('');
 
@@ -200,6 +203,20 @@ export function SellerDashboard({
         ...(d.data() as Omit<StudyNote, 'id'>),
       }));
       setAdminNotes(list);
+
+      try {
+        const statsSnap = await getDocs(query(collection(db, 'noteStats'), limit(100)));
+        const counts: Record<string, number> = {};
+        statsSnap.docs.forEach((d) => {
+          const val = (d.data() as { downloadCount?: unknown }).downloadCount;
+          if (typeof val === 'number' && Number.isFinite(val)) {
+            counts[d.id] = val;
+          }
+        });
+        setNoteDownloadCounts(counts);
+      } catch {
+        // Admin stats optional until first download
+      }
     } catch (err) {
       handleFirestoreError(err, OperationType.LIST, 'notes');
     } finally {
@@ -220,6 +237,7 @@ export function SellerDashboard({
           buyerLabel?: string;
           driveUrl: string;
           isRevoked: boolean;
+          usedCount?: number;
           expiresAt?: Timestamp;
           ownerUid: string;
         };
@@ -230,6 +248,7 @@ export function SellerDashboard({
           buyerLabel: data.buyerLabel || '',
           driveUrl: data.driveUrl,
           isRevoked: Boolean(data.isRevoked),
+          usedCount: typeof data.usedCount === 'number' ? data.usedCount : 0,
           expiresAtMs: data.expiresAt?.toMillis ? data.expiresAt.toMillis() : 0,
           ownerUid: data.ownerUid,
         };
@@ -600,11 +619,11 @@ export function SellerDashboard({
     setSavingNote(true);
 
     const noteId = editingNoteId || `note_${Date.now()}`;
-    // If paid and total pages <= 7, only expose half the pages in preview so the full file stays protected
+    // If paid and total pages < 14, only expose half the pages in preview so at least half stays protected
     const maxAllowedPreview =
       numPrice === 0
         ? FIELD_LIMITS.maxPreviewPages
-        : numPages <= FIELD_LIMITS.maxPreviewPages
+        : numPages < 14
         ? Math.max(1, Math.floor(numPages / 2))
         : FIELD_LIMITS.maxPreviewPages;
 
@@ -658,9 +677,10 @@ export function SellerDashboard({
             updatedAt: serverTimestamp(),
           });
         });
-        for (let extra = pagesToSave.length + 1; extra <= 7; extra++) {
-          batch.delete(doc(db, 'notes', noteId, 'previewPages', `page_${extra}`));
-        }
+      }
+
+      for (let extra = previewCount + 1; extra <= FIELD_LIMITS.maxPreviewPages; extra++) {
+        batch.delete(doc(db, 'notes', noteId, 'previewPages', `page_${extra}`));
       }
 
       const secretRef = doc(db, 'noteSecrets', noteId);
@@ -670,6 +690,13 @@ export function SellerDashboard({
         ownerUid: user.uid,
         updatedAt: serverTimestamp(),
       });
+
+      if (!editingNoteId) {
+        batch.set(doc(db, 'noteStats', noteId), {
+          downloadCount: 0,
+          updatedAt: serverTimestamp(),
+        });
+      }
 
       await batch.commit();
 
@@ -729,6 +756,7 @@ export function SellerDashboard({
         batch.delete(doc(db, 'notes', note.id, 'previewPages', `page_${i}`));
       }
       batch.delete(doc(db, 'noteSecrets', note.id));
+      batch.delete(doc(db, 'noteStats', note.id));
       batch.delete(doc(db, 'notes', note.id));
       await batch.commit();
       if (editingNoteId === note.id) resetNoteForm();
@@ -926,6 +954,7 @@ export function SellerDashboard({
         ...(cleanBuyer ? { buyerLabel: cleanBuyer } : {}),
         driveUrl: resolvedDriveUrl.slice(0, FIELD_LIMITS.driveUrlMax),
         isRevoked: false,
+        usedCount: 0,
         expiresAt: Timestamp.fromMillis(expiresAtMs),
         ownerUid: user.uid,
         createdAt: serverTimestamp(),
@@ -939,6 +968,7 @@ export function SellerDashboard({
         buyerLabel: cleanBuyer,
         driveUrl: resolvedDriveUrl,
         isRevoked: false,
+        usedCount: 0,
         expiresAtMs,
         ownerUid: user.uid,
       };
@@ -955,10 +985,16 @@ export function SellerDashboard({
 
   const handleToggleCodeRevoke = async (item: DownloadCodeItem) => {
     try {
-      await updateDoc(doc(db, 'downloadCodes', item.code), {
-        isRevoked: !item.isRevoked,
+      const nextRevoked = !item.isRevoked;
+      const updatePayload: Record<string, unknown> = {
+        isRevoked: nextRevoked,
         updatedAt: serverTimestamp(),
-      });
+      };
+      // If re-enabling an expired or near-expiry code, extend validity by 24 hours automatically
+      if (!nextRevoked && item.expiresAtMs <= Date.now() + 60 * 60 * 1000) {
+        updatePayload.expiresAt = Timestamp.fromMillis(Date.now() + 24 * 60 * 60 * 1000);
+      }
+      await updateDoc(doc(db, 'downloadCodes', item.code), updatePayload);
       await loadDownloadCodes();
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `downloadCodes/${item.code}`);
@@ -1320,12 +1356,23 @@ export function SellerDashboard({
 
               {Number(price) === 0 ? (
                 <p className="text-[11px] text-[#0F5C4D] bg-[#0F5C4D]/10 rounded-lg px-3 py-2 font-medium">
-                  مذكرة مجانية: سيفتح زر تحميل الملف مباشرة للطلاب من رابط Google Drive.
+                  مذكرة مجانية: تُعرض صفحات المعاينة (حتى 7 صفحات) ويُحمَّل ملف PDF مباشرةً للطلاب بدون الدخول إلى Google Drive، مع احتساب التحميلات في عداد الإدارة فقط.
                 </p>
-              ) : Number(pageCount) > 0 && Number(pageCount) <= 7 ? (
-                <p className="text-[11px] text-[#5C5A54] bg-[#FAF9F6] border border-[#E5E3DC] rounded-lg px-3 py-2">
-                  حماية الملفات القصيرة: لأن عدد الصفحات {Number(pageCount)} (أقل من أو يساوي 7)، ستُعرض {Math.max(1, Math.floor(Number(pageCount) / 2))} صفحات فقط في المعاينة لحماية بقية المذكرة.
-                </p>
+              ) : Number(pageCount) > 0 && Number(pageCount) < 14 ? (
+                (() => {
+                  const halfPreview = Math.max(1, Math.floor(Number(pageCount) / 2));
+                  const countLabel =
+                    halfPreview === 1
+                      ? 'صفحة واحدة'
+                      : halfPreview === 2
+                      ? 'صفحتان'
+                      : `${halfPreview} صفحات`;
+                  return (
+                    <p className="text-[11px] text-[#5C5A54] bg-[#FAF9F6] border border-[#E5E3DC] rounded-lg px-3 py-2">
+                      حماية الملفات الأقل من 14 صفحة: لأن عدد الصفحات {Number(pageCount)}، ستُعرض {countLabel} فقط في المعاينة (نصف العدد) لحماية بقية المذكرة.
+                    </p>
+                  );
+                })()
               ) : null}
 
               <div className="bg-[#FAF9F6] border border-[#E5E3DC] rounded-lg p-3.5 space-y-2.5">
@@ -1413,7 +1460,7 @@ export function SellerDashboard({
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-semibold rounded-md transition-colors"
                     >
                       <Eye className="w-3.5 h-3.5" />
-                      <span>فتح ومعاينة الـ 7 صفحات الآن</span>
+                      <span>فتح ومعاينة المذكرة الآن</span>
                     </button>
                     <button
                       type="button"
@@ -1453,25 +1500,50 @@ export function SellerDashboard({
 
           {/* Existing Notes List */}
           <div className="lg:col-span-7 space-y-4">
-            <div className="flex items-center justify-between gap-4">
-              <h2 className="text-base font-bold text-[#141413]">
-                المذكرات المحفوظة ({adminNotes.length})
-              </h2>
-              {adminNotes.length === 0 && !loadingNotes && (
-                <button
-                  type="button"
-                  onClick={handleSeedSamplesToDb}
-                  disabled={seedingSamples}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#0F5C4D]/10 text-[#0F5C4D] hover:bg-[#0F5C4D]/15 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
-                >
-                  {seedingSamples ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <Plus className="w-3.5 h-3.5" />
-                  )}
-                  <span>استيراد المذكرات النموذجية</span>
-                </button>
-              )}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h2 className="text-base font-bold text-[#141413]">
+                  المذكرات المحفوظة ({adminNotes.length})
+                </h2>
+                {adminNotes.length > 0 && (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#0F5C4D]/10 text-[#0F5C4D] text-xs font-bold font-mono-num">
+                    <Download className="w-3.5 h-3.5" />
+                    <span>
+                      إجمالي التحميلات:{' '}
+                      {adminNotes.reduce((sum, n) => sum + (noteDownloadCounts[n.id] || 0), 0)}
+                    </span>
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                {adminNotes.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={loadAdminNotes}
+                    disabled={loadingNotes}
+                    title="تحديث عداد التحميلات"
+                    className="inline-flex items-center gap-1 px-3 py-1.5 bg-white border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#5C5A54] hover:text-[#141413] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <RotateCcw className={`w-3.5 h-3.5 ${loadingNotes ? 'animate-spin' : ''}`} />
+                    <span>تحديث العداد</span>
+                  </button>
+                )}
+                {adminNotes.length === 0 && !loadingNotes && (
+                  <button
+                    type="button"
+                    onClick={handleSeedSamplesToDb}
+                    disabled={seedingSamples}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#0F5C4D]/10 text-[#0F5C4D] hover:bg-[#0F5C4D]/15 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
+                  >
+                    {seedingSamples ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Plus className="w-3.5 h-3.5" />
+                    )}
+                    <span>استيراد المذكرات النموذجية</span>
+                  </button>
+                )}
+              </div>
             </div>
 
             {loadingNotes ? (
@@ -1490,6 +1562,7 @@ export function SellerDashboard({
               <div className="space-y-3">
                 {adminNotes.map((note) => {
                   const gradeCurrentlyOpen = isGradeOpen(note.grade, settings);
+                  const downloadCount = noteDownloadCounts[note.id] || 0;
                   return (
                     <div
                       key={note.id}
@@ -1509,7 +1582,7 @@ export function SellerDashboard({
                             <span>{note.subject}</span>
                             <span aria-hidden="true">·</span>
                             <span className="font-mono-num">
-                              {note.price} {settingsForm.currency}
+                              {note.price === 0 ? 'مجانية' : `${note.price} ${settingsForm.currency}`}
                             </span>
                             <span aria-hidden="true">·</span>
                             <span>
@@ -1518,6 +1591,11 @@ export function SellerDashboard({
                                 : gradeCurrentlyOpen
                                 ? 'منشورة ومفتوحة'
                                 : 'المرحلة مغلقة'}
+                            </span>
+                            <span aria-hidden="true">·</span>
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#0F5C4D]/10 text-[#0F5C4D] font-bold font-mono-num">
+                              <Download className="w-3 h-3" />
+                              <span>{downloadCount} تحميل</span>
                             </span>
                           </div>
                           <h3 className="text-sm font-bold text-[#141413] truncate mt-0.5">
@@ -1538,7 +1616,7 @@ export function SellerDashboard({
                         <button
                           type="button"
                           onClick={() => onPreviewNote(note)}
-                          title="معاينة 7 صفحات"
+                          title="معاينة المذكرة"
                           className="p-2 text-[#5C5A54] hover:text-[#141413] hover:bg-[#F2EFE9] rounded-lg transition-colors"
                         >
                           <Eye className="w-4 h-4" />
@@ -1729,11 +1807,15 @@ export function SellerDashboard({
               <div className="space-y-2.5">
                 {downloadCodes.map((item) => {
                   const expired = item.expiresAtMs > 0 && item.expiresAtMs <= Date.now();
-                  const statusLabel = item.isRevoked
+                  const isStoppedAfterDownload = item.isRevoked && item.usedCount > 0;
+                  const statusLabel = isStoppedAfterDownload
+                    ? `تم التحميل (${item.usedCount}) · متوقف`
+                    : item.isRevoked
                     ? 'موقوف'
                     : expired
-                    ? 'منتهي'
-                    : 'نشط';
+                    ? 'منتهي الصلاحية'
+                    : 'نشط · متاح للتحميل';
+                  const isActiveNow = !item.isRevoked && !expired;
                   const formatted = formatDownloadCodeDisplay(item.code);
 
                   return (
@@ -1751,8 +1833,10 @@ export function SellerDashboard({
                           </span>
                           <span
                             className={`text-[11px] font-semibold px-2 py-0.5 rounded ${
-                              statusLabel === 'نشط'
+                              isActiveNow
                                 ? 'bg-[#0F5C4D]/10 text-[#0F5C4D]'
+                                : isStoppedAfterDownload
+                                ? 'bg-amber-50 text-amber-800 border border-amber-200/70'
                                 : 'bg-[#F2EFE9] text-[#5C5A54]'
                             }`}
                           >
@@ -1780,11 +1864,24 @@ export function SellerDashboard({
                         <button
                           type="button"
                           onClick={() => handleToggleCodeRevoke(item)}
-                          title={item.isRevoked ? 'إعادة تفعيل الكود' : 'إيقاف الكود'}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-xs font-semibold text-[#5C5A54] hover:text-[#141413] rounded-md"
+                          title={item.isRevoked ? 'تشغيل الكود مرة أخرى' : 'إيقاف الكود'}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1.5 border text-xs font-semibold rounded-md transition-colors ${
+                            item.isRevoked
+                              ? 'bg-[#0F5C4D] border-[#0F5C4D] hover:bg-[#0A4237] text-white'
+                              : 'bg-[#FAF9F6] border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#5C5A54] hover:text-[#141413]'
+                          }`}
                         >
-                          <Ban className="w-3.5 h-3.5" />
-                          <span>{item.isRevoked ? 'تفعيل' : 'إيقاف'}</span>
+                          {item.isRevoked ? (
+                            <>
+                              <RotateCcw className="w-3.5 h-3.5" />
+                              <span>تشغيل مرة أخرى</span>
+                            </>
+                          ) : (
+                            <>
+                              <Ban className="w-3.5 h-3.5" />
+                              <span>إيقاف</span>
+                            </>
+                          )}
                         </button>
                         <button
                           type="button"

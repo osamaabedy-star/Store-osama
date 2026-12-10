@@ -396,22 +396,33 @@ export async function readNodeJsonBody(
 }
 
 interface FirestoreRestDoc {
+  name?: string;
+  updateTime?: string;
   fields?: {
     noteId?: { stringValue?: string };
     noteTitle?: { stringValue?: string };
     driveUrl?: { stringValue?: string };
     isRevoked?: { booleanValue?: boolean };
+    usedCount?: { integerValue?: string; doubleValue?: number };
     expiresAt?: { timestampValue?: string };
   };
+}
+
+export interface VerifiedDownloadCodeRecord {
+  ok: true;
+  code: string;
+  docName: string;
+  updateTime: string;
+  usedCount: number;
+  noteId: string;
+  noteTitle: string;
+  downloadUrl: string;
 }
 
 export async function verifyDownloadCodeFromFirestore(
   rawCode: string,
   expectedNoteId?: string
-): Promise<
-  | { ok: true; noteId: string; noteTitle: string; downloadUrl: string }
-  | { ok: false; status: number; error: string }
-> {
+): Promise<VerifiedDownloadCodeRecord | { ok: false; status: number; error: string }> {
   const code = rawCode.replace(/[\s-]+/g, '').toUpperCase();
   if (!/^[A-Z0-9]{8,32}$/.test(code)) {
     return { ok: false, status: 400, error: 'كود التحميل غير صالح.' };
@@ -446,7 +457,7 @@ export async function verifyDownloadCodeFromFirestore(
 
     const docData = (await response.json()) as FirestoreRestDoc;
     const fields = docData.fields;
-    if (!fields) {
+    if (!fields || !docData.name || !docData.updateTime) {
       return { ok: false, status: 404, error: 'كود التحميل غير صحيح.' };
     }
 
@@ -454,12 +465,19 @@ export async function verifyDownloadCodeFromFirestore(
     const noteTitle = fields.noteTitle?.stringValue || 'المذكرة';
     const driveUrl = fields.driveUrl?.stringValue || '';
     const isRevoked = Boolean(fields.isRevoked?.booleanValue);
+    const rawUsed =
+      fields.usedCount?.integerValue !== undefined
+        ? Number(fields.usedCount.integerValue)
+        : fields.usedCount?.doubleValue !== undefined
+        ? Number(fields.usedCount.doubleValue)
+        : 0;
+    const usedCount = Number.isFinite(rawUsed) && rawUsed >= 0 ? Math.floor(rawUsed) : 0;
     const expiresAtMs = fields.expiresAt?.timestampValue
       ? Date.parse(fields.expiresAt.timestampValue)
       : 0;
 
     if (isRevoked) {
-      return { ok: false, status: 403, error: 'تم إيقاف هذا الكود من الإدارة.' };
+      return { ok: false, status: 403, error: 'تم إيقاف هذا الكود أو استخدامه مسبقاً.' };
     }
     if (!expiresAtMs || expiresAtMs <= Date.now()) {
       return { ok: false, status: 403, error: 'انتهت صلاحية هذا الكود.' };
@@ -479,6 +497,10 @@ export async function verifyDownloadCodeFromFirestore(
 
     return {
       ok: true,
+      code,
+      docName: docData.name,
+      updateTime: docData.updateTime,
+      usedCount,
       noteId,
       noteTitle,
       downloadUrl: source.downloadUrl,
@@ -490,3 +512,200 @@ export async function verifyDownloadCodeFromFirestore(
   }
 }
 
+export async function consumeDownloadCodeInFirestore(
+  record: VerifiedDownloadCodeRecord
+): Promise<boolean> {
+  const cfg = loadFirebaseClientConfig();
+  if (!cfg.projectId || !cfg.apiKey) return false;
+
+  const commitUrl =
+    `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(cfg.projectId)}` +
+    `/databases/${encodeURIComponent(cfg.firestoreDatabaseId)}` +
+    `/documents:commit?key=${encodeURIComponent(cfg.apiKey)}`;
+
+  const nextUsedCount = record.usedCount + 1;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 10000);
+  try {
+    const response = await fetch(commitUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
+      body: JSON.stringify({
+        writes: [
+          {
+            update: {
+              name: record.docName,
+              fields: {
+                isRevoked: { booleanValue: true },
+                usedCount: { integerValue: String(nextUsedCount) },
+              },
+            },
+            updateMask: {
+              fieldPaths: ['isRevoked', 'usedCount', 'updatedAt'],
+            },
+            updateTransforms: [
+              {
+                fieldPath: 'updatedAt',
+                setToServerValue: 'REQUEST_TIME',
+              },
+            ],
+            currentDocument: {
+              updateTime: record.updateTime,
+            },
+          },
+        ],
+      }),
+    });
+
+    return response.ok;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+export interface VerifiedFreeNoteRecord {
+  ok: true;
+  noteId: string;
+  noteTitle: string;
+  downloadUrl: string;
+}
+
+export async function verifyFreeNoteFromFirestore(
+  rawNoteId: string,
+  authHeader?: string | string[]
+): Promise<VerifiedFreeNoteRecord | { ok: false; status: number; error: string }> {
+  const noteId = rawNoteId.trim();
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(noteId)) {
+    return { ok: false, status: 400, error: 'معرّف المذكرة غير صالح.' };
+  }
+
+  const cfg = loadFirebaseClientConfig();
+  if (!cfg.projectId || !cfg.apiKey) {
+    return { ok: false, status: 500, error: 'إعدادات قاعدة البيانات غير مكتملة.' };
+  }
+
+  const url =
+    `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(cfg.projectId)}` +
+    `/databases/${encodeURIComponent(cfg.firestoreDatabaseId)}` +
+    `/documents/notes/${encodeURIComponent(noteId)}` +
+    `?key=${encodeURIComponent(cfg.apiKey)}`;
+
+  const rawAuth = Array.isArray(authHeader) ? authHeader[0] : authHeader;
+  const headers: Record<string, string> = {};
+  if (rawAuth && rawAuth.startsWith('Bearer ')) {
+    headers.Authorization = rawAuth;
+  }
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 10000);
+  try {
+    const response = await fetch(url, {
+      method: 'GET',
+      headers,
+      signal: controller.signal,
+    });
+
+    if (!response.ok) {
+      return {
+        ok: false,
+        status: response.status === 403 ? 403 : 404,
+        error: 'المذكرة غير متاحة للتحميل حالياً.',
+      };
+    }
+
+    const docData = (await response.json()) as {
+      fields?: {
+        title?: { stringValue?: string };
+        price?: { integerValue?: string; doubleValue?: number };
+        freeDownloadUrl?: { stringValue?: string };
+      };
+    };
+
+    const fields = docData.fields;
+    if (!fields) {
+      return { ok: false, status: 404, error: 'تعذر العثور على المذكرة.' };
+    }
+
+    const price =
+      fields.price?.integerValue !== undefined
+        ? Number(fields.price.integerValue)
+        : fields.price?.doubleValue !== undefined
+        ? Number(fields.price.doubleValue)
+        : -1;
+
+    if (price !== 0) {
+      return { ok: false, status: 403, error: 'هذه المذكرة مدفوعة وتتطلب كود تحميل.' };
+    }
+
+    const freeUrl = fields.freeDownloadUrl?.stringValue || '';
+    const source = extractDriveSource(freeUrl);
+    if (!source) {
+      return { ok: false, status: 400, error: 'رابط تحميل هذه المذكرة غير متاح حالياً.' };
+    }
+
+    return {
+      ok: true,
+      noteId,
+      noteTitle: fields.title?.stringValue || 'المذكرة',
+      downloadUrl: source.downloadUrl,
+    };
+  } catch {
+    return { ok: false, status: 500, error: 'تعذر تجهيز تحميل المذكرة حالياً.' };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+export async function incrementNoteDownloadCountInFirestore(noteId: string): Promise<boolean> {
+  const cleanId = noteId.trim();
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(cleanId)) return false;
+
+  const cfg = loadFirebaseClientConfig();
+  if (!cfg.projectId || !cfg.apiKey) return false;
+
+  const commitUrl =
+    `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(cfg.projectId)}` +
+    `/databases/${encodeURIComponent(cfg.firestoreDatabaseId)}` +
+    `/documents:commit?key=${encodeURIComponent(cfg.apiKey)}`;
+
+  const docPath =
+    `projects/${cfg.projectId}/databases/${cfg.firestoreDatabaseId}/documents/noteStats/${cleanId}`;
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8000);
+  try {
+    const response = await fetch(commitUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
+      body: JSON.stringify({
+        writes: [
+          {
+            transform: {
+              document: docPath,
+              fieldTransforms: [
+                {
+                  fieldPath: 'downloadCount',
+                  increment: { integerValue: '1' },
+                },
+                {
+                  fieldPath: 'updatedAt',
+                  setToServerValue: 'REQUEST_TIME',
+                },
+              ],
+            },
+          },
+        ],
+      }),
+    });
+
+    return response.ok;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
