@@ -214,7 +214,15 @@ export function SellerDashboard({
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'تعذر تسجيل الدخول عبر Google.');
+      const msg = err instanceof Error ? err.message : '';
+      if (msg.includes('auth/unauthorized-domain')) {
+        const host = typeof window !== 'undefined' ? window.location.hostname : '';
+        setAuthError(
+          `هذا النطاق (${host}) غير مضاف بعد في Firebase Authorized domains. أضف النطاق في لوحة Firebase ضمن Authentication → Settings → Authorized domains، أو سجّل الدخول من رابط AI Studio لإدارة المذكرات.`
+        );
+      } else {
+        setAuthError(msg || 'تعذر تسجيل الدخول عبر Google.');
+      }
     }
   };
 
