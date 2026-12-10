@@ -7,6 +7,7 @@
 4. **Immutable Ownership & Creation Time**: `ownerUid` and `createdAt` on `notes` cannot be mutated after creation; `createdAt` and `updatedAt` must equal `request.time`.
 5. **Verified Admin Identity**: Admin recognition requires `request.auth != null` and `request.auth.token.email_verified == true` for the primary admin email, or a trusted `admins/{uid}` record.
 6. **Strict Field Allowlists & Size Bounds**: Every `create` and `update` enforces `hasAll`, `hasOnly`, `affectedKeys().hasOnly()`, string lengths, and `isValidId()` path validation.
+7. **Unguessable Temporary Download Codes**: `/downloadCodes/{codeId}` forbids public `list` (`isAdmin()` only), requires `codeId.size() >= 8`, validates `https://drive.google.com` or `https://docs.google.com` URLs, and restricts unauthenticated `get` strictly to unrevoked, unexpired (`expiresAt > request.time`) documents.
 
 ## 2. The "Dirty Dozen" Attack Payloads
 1. Unauthenticated read of `/noteSecrets/note_1` -> `PERMISSION_DENIED`
@@ -20,4 +21,4 @@
 9. Mutating `ownerUid` or `createdAt` during update -> `PERMISSION_DENIED`
 10. Preview page exceeding 7 pages (`pageNumber: 8`) -> `PERMISSION_DENIED`
 11. Invalid WhatsApp format (`whatsappNumber: "javascript:alert(1)"`) -> `PERMISSION_DENIED`
-12. Non-admin modifying `/storeSettings/main` -> `PERMISSION_DENIED`
+12. Non-admin modifying `/storeSettings/main` or listing `/downloadCodes` -> `PERMISSION_DENIED`

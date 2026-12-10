@@ -118,6 +118,17 @@ export interface PreviewPageItem {
   imageDataUrl: string;
 }
 
+export interface DownloadCodeItem {
+  code: string;
+  noteId: string;
+  noteTitle: string;
+  buyerLabel?: string;
+  driveUrl: string;
+  isRevoked: boolean;
+  expiresAtMs: number;
+  ownerUid: string;
+}
+
 export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   storeName: 'متجر أستاذ أسامة إبراهيم',
   tagline: 'مذكرات وملخصات',

@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Download,
+  KeyRound,
+  Loader2,
   Lock,
   MessageCircle,
   ShieldCheck,
@@ -10,6 +13,7 @@ import {
 } from 'lucide-react';
 import { collection, getDocs, limit, orderBy, query } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { redeemDownloadCode, type RedeemResult } from '../lib/downloadCode';
 import { buildWhatsAppUrl, toDirectDownloadUrl } from '../lib/whatsapp';
 import type { PreviewPageItem, StoreSettings, StudyNote } from '../types';
 
@@ -29,6 +33,12 @@ export function FlipbookViewerModal({
   const [loadError, setLoadError] = useState('');
   const [currentIndex, setCurrentIndex] = useState(0);
   const touchStartX = useRef<number | null>(null);
+
+  const [showCodeBox, setShowCodeBox] = useState(false);
+  const [codeInput, setCodeInput] = useState('');
+  const [redeeming, setRedeeming] = useState(false);
+  const [codeError, setCodeError] = useState('');
+  const [unlockedResult, setUnlockedResult] = useState<RedeemResult | null>(null);
 
   const waUrl = buildWhatsAppUrl(note, settings);
   const isFree = note.price === 0;
@@ -93,6 +103,25 @@ export function FlipbookViewerModal({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [onClose, totalSlides]);
 
+  const handleRedeemCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCodeError('');
+    setRedeeming(true);
+    try {
+      const result = await redeemDownloadCode(codeInput, note.id);
+      setUnlockedResult(result);
+      if (result.downloadUrl) {
+        window.open(result.downloadUrl, '_blank', 'noopener,noreferrer');
+      }
+    } catch (err) {
+      setCodeError(
+        err instanceof Error ? err.message : 'تعذر التحقق من الكود. تأكد من كتابته بشكل صحيح.'
+      );
+    } finally {
+      setRedeeming(false);
+    }
+  };
+
   return (
     <div
       className="fixed inset-0 z-50 bg-[#141413]/85 backdrop-blur-sm flex items-center justify-center p-2 sm:p-5 protected-reader-surface"
@@ -132,15 +161,30 @@ export function FlipbookViewerModal({
                 <span>تحميل الملف مجاناً</span>
               </a>
             ) : !isFree ? (
-              <a
-                href={waUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
-              >
-                <MessageCircle className="w-4 h-4" />
-                <span>شراء واتساب</span>
-              </a>
+              <>
+                {!note.isSample && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowCodeBox(true);
+                      setCurrentIndex(pages.length);
+                    }}
+                    className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <KeyRound className="w-3.5 h-3.5 text-[#0F5C4D]" />
+                    <span>لدي كود تحميل</span>
+                  </button>
+                )}
+                <a
+                  href={waUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  <span>شراء واتساب</span>
+                </a>
+              </>
             ) : null}
             <button
               type="button"
@@ -236,36 +280,122 @@ export function FlipbookViewerModal({
               </div>
             </div>
           ) : (
-            /* Page 8 Locked Paywall Slide -> Direct WhatsApp */
-            <div className="w-full max-w-md mx-auto bg-white border border-[#E5E3DC] rounded-xl p-6 sm:p-8 text-center shadow-sm">
+            /* Locked Paywall Slide -> WhatsApp OR Simple Download Code */
+            <div className="my-auto w-full max-w-md mx-auto bg-white border border-[#E5E3DC] rounded-xl p-6 sm:p-8 text-center shadow-sm">
               <div className="w-12 h-12 rounded-full bg-[#0F5C4D]/10 text-[#0F5C4D] flex items-center justify-center mx-auto mb-4">
-                <Lock className="w-6 h-6" />
+                {unlockedResult ? (
+                  <CheckCircle2 className="w-6 h-6" />
+                ) : (
+                  <Lock className="w-6 h-6" />
+                )}
               </div>
               <h3 className="text-lg font-bold text-[#141413] mb-2">
-                انتهت صفحات المعاينة المجانية
+                {unlockedResult ? 'تم فتح تحميل المذكرة بنجاح' : 'انتهت صفحات المعاينة المجانية'}
               </h3>
-              <p className="text-sm text-[#5C5A54] mb-6 font-mono-num">
+              <p className="text-sm text-[#5C5A54] mb-5 font-mono-num">
                 المذكرة الكاملة: {note.pageCount} صفحة · {note.price} {settings.currency}
               </p>
 
-              <div className="flex flex-col gap-2.5">
-                <a
-                  href={waUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-sm font-semibold rounded-lg transition-colors"
-                >
-                  <MessageCircle className="w-4 h-4" />
-                  <span>طلب المذكرة عبر واتساب</span>
-                </a>
-                <button
-                  type="button"
-                  onClick={() => setCurrentIndex(0)}
-                  className="w-full px-4 py-2.5 text-xs font-semibold text-[#5C5A54] hover:text-[#141413] transition-colors"
-                >
-                  العودة للصفحة 1
-                </button>
-              </div>
+              {unlockedResult ? (
+                <div className="space-y-3 mb-4">
+                  <div className="bg-[#0F5C4D]/10 border border-[#0F5C4D]/20 rounded-lg p-3 text-xs font-semibold text-[#0F5C4D]">
+                    {unlockedResult.downloadedDirectly
+                      ? 'تم تنزيل ملف PDF على جهازك بنجاح.'
+                      : 'الكود صحيح! اضغط الزر أدناه لبدء تحميل الملف.'}
+                  </div>
+                  {unlockedResult.downloadUrl ? (
+                    <a
+                      href={unlockedResult.downloadUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-sm font-semibold rounded-lg transition-colors"
+                    >
+                      <Download className="w-4 h-4" />
+                      <span>تحميل ملف PDF الآن</span>
+                    </a>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={(e) => handleRedeemCode(e)}
+                      disabled={redeeming}
+                      className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-sm font-semibold rounded-lg transition-colors"
+                    >
+                      <Download className="w-4 h-4" />
+                      <span>تحميل الملف مرة أخرى</span>
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="flex flex-col gap-2.5">
+                  <a
+                    href={waUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-sm font-semibold rounded-lg transition-colors"
+                  >
+                    <MessageCircle className="w-4 h-4" />
+                    <span>طلب المذكرة عبر واتساب</span>
+                  </a>
+
+                  {!note.isSample && (
+                    <div className="pt-2 border-t border-[#E5E3DC] mt-1">
+                      {!showCodeBox ? (
+                        <button
+                          type="button"
+                          onClick={() => setShowCodeBox(true)}
+                          className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-[#FAF9F6] hover:bg-[#F2EFE9] border border-[#E5E3DC] text-[#141413] text-xs font-semibold rounded-lg transition-colors"
+                        >
+                          <KeyRound className="w-3.5 h-3.5 text-[#0F5C4D]" />
+                          <span>تم التحويل؟ لدي كود تحميل</span>
+                        </button>
+                      ) : (
+                        <form onSubmit={handleRedeemCode} className="space-y-2.5 text-right pt-1">
+                          <label className="block">
+                            <span className="block text-xs font-semibold text-[#141413] mb-1">
+                              أدخل كود التحميل الذي استلمته:
+                            </span>
+                            <input
+                              type="text"
+                              dir="ltr"
+                              required
+                              autoFocus
+                              value={codeInput}
+                              onChange={(e) => setCodeInput(e.target.value)}
+                              placeholder="K7M9-P4X2"
+                              className="w-full px-3.5 py-2.5 bg-[#FAF9F6] border border-[#E5E3DC] rounded-lg text-sm font-mono-num text-center tracking-widest uppercase focus:outline-none focus:border-[#0F5C4D]"
+                            />
+                          </label>
+                          {codeError && (
+                            <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-md p-2 text-center">
+                              {codeError}
+                            </p>
+                          )}
+                          <button
+                            type="submit"
+                            disabled={redeeming}
+                            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-[#141413] hover:bg-[#2A2926] disabled:opacity-60 text-white text-xs font-semibold rounded-lg transition-colors"
+                          >
+                            {redeeming ? (
+                              <Loader2 className="w-4 h-4 animate-spin" />
+                            ) : (
+                              <Download className="w-4 h-4" />
+                            )}
+                            <span>{redeeming ? 'جارٍ التحقق وتجهيز الملف...' : 'تأكيد وتحميل المذكرة'}</span>
+                          </button>
+                        </form>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setCurrentIndex(0)}
+                className="w-full px-4 py-2 mt-2 text-xs font-semibold text-[#5C5A54] hover:text-[#141413] transition-colors"
+              >
+                العودة للصفحة 1
+              </button>
             </div>
           )}
         </div>
@@ -299,20 +429,35 @@ export function FlipbookViewerModal({
                   <span>تحميل PDF</span>
                 </a>
               ) : !isFree ? (
-                <button
-                  type="button"
-                  onClick={() => setCurrentIndex(pages.length)}
-                  className={`px-2.5 h-8 rounded-md text-xs font-semibold inline-flex items-center gap-1 transition-colors shrink-0 ${
-                    isLockedSlide
-                      ? 'bg-[#141413] text-white'
-                      : 'bg-[#F2EFE9] text-[#5C5A54] hover:text-[#141413]'
-                  }`}
-                >
-                  <Lock className="w-3 h-3" />
-                  <span className="font-mono-num">
-                    {remainingPages > 0 ? `+${remainingPages}` : 'النسخة الكاملة'}
-                  </span>
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setCurrentIndex(pages.length)}
+                    className={`px-2.5 h-8 rounded-md text-xs font-semibold inline-flex items-center gap-1 transition-colors shrink-0 ${
+                      isLockedSlide
+                        ? 'bg-[#141413] text-white'
+                        : 'bg-[#F2EFE9] text-[#5C5A54] hover:text-[#141413]'
+                    }`}
+                  >
+                    <Lock className="w-3 h-3" />
+                    <span className="font-mono-num">
+                      {remainingPages > 0 ? `+${remainingPages}` : 'النسخة الكاملة'}
+                    </span>
+                  </button>
+                  {!note.isSample && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowCodeBox(true);
+                        setCurrentIndex(pages.length);
+                      }}
+                      className="sm:hidden px-2.5 h-8 rounded-md text-xs font-semibold inline-flex items-center gap-1 bg-[#FAF9F6] border border-[#E5E3DC] text-[#0F5C4D] shrink-0"
+                    >
+                      <KeyRound className="w-3 h-3" />
+                      <span>كود</span>
+                    </button>
+                  )}
+                </>
               ) : null}
             </div>
 

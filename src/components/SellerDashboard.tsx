@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react';
 import {
+  Ban,
   Check,
+  Copy,
   Eye,
   EyeOff,
   FileUp,
   ImagePlus,
+  KeyRound,
   Layers,
   Link2,
   Loader2,
@@ -24,6 +27,7 @@ import {
 import { signInWithPopup, signOut, type User } from 'firebase/auth';
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -32,6 +36,8 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  Timestamp,
+  updateDoc,
   writeBatch,
 } from 'firebase/firestore';
 import {
@@ -42,6 +48,10 @@ import {
   handleFirestoreError,
   OperationType,
 } from '../lib/firebase';
+import {
+  formatDownloadCodeDisplay,
+  generateSimpleDownloadCode,
+} from '../lib/downloadCode';
 import {
   renderBase64PdfPreviewInBrowser,
   renderLocalPdfPreviewInBrowser,
@@ -55,6 +65,7 @@ import {
   isGradeOpen,
   isStageOpen,
   WHATSAPP_PATTERN,
+  type DownloadCodeItem,
   type StageId,
   type StoreSettings,
   type StudyNote,
@@ -125,10 +136,21 @@ export function SellerDashboard({
   onPreviewNote,
   onOpenStorefront,
 }: SellerDashboardProps) {
-  const [activeTab, setActiveTab] = useState<'notes' | 'stages' | 'settings'>('notes');
+  const [activeTab, setActiveTab] = useState<'notes' | 'codes' | 'stages' | 'settings'>('notes');
   const [adminNotes, setAdminNotes] = useState<StudyNote[]>([]);
   const [loadingNotes, setLoadingNotes] = useState(false);
   const [authError, setAuthError] = useState('');
+
+  // Download Codes State
+  const [downloadCodes, setDownloadCodes] = useState<DownloadCodeItem[]>([]);
+  const [loadingCodes, setLoadingCodes] = useState(false);
+  const [codeNoteId, setCodeNoteId] = useState('');
+  const [codeBuyerLabel, setCodeBuyerLabel] = useState('');
+  const [codeExpiryHours, setCodeExpiryHours] = useState('24');
+  const [creatingCode, setCreatingCode] = useState(false);
+  const [codeFormError, setCodeFormError] = useState('');
+  const [latestCreatedCode, setLatestCreatedCode] = useState<DownloadCodeItem | null>(null);
+  const [copiedCodeTag, setCopiedCodeTag] = useState('');
 
   // Note Form State
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
@@ -185,11 +207,54 @@ export function SellerDashboard({
     }
   };
 
+  const loadDownloadCodes = async () => {
+    if (!isVerifiedAdmin) return;
+    setLoadingCodes(true);
+    try {
+      const q = query(collection(db, 'downloadCodes'), orderBy('createdAt', 'desc'), limit(50));
+      const snap = await getDocs(q);
+      const list = snap.docs.map((d) => {
+        const data = d.data() as {
+          noteId: string;
+          noteTitle: string;
+          buyerLabel?: string;
+          driveUrl: string;
+          isRevoked: boolean;
+          expiresAt?: Timestamp;
+          ownerUid: string;
+        };
+        return {
+          code: d.id,
+          noteId: data.noteId,
+          noteTitle: data.noteTitle,
+          buyerLabel: data.buyerLabel || '',
+          driveUrl: data.driveUrl,
+          isRevoked: Boolean(data.isRevoked),
+          expiresAtMs: data.expiresAt?.toMillis ? data.expiresAt.toMillis() : 0,
+          ownerUid: data.ownerUid,
+        };
+      });
+      setDownloadCodes(list);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, 'downloadCodes');
+    } finally {
+      setLoadingCodes(false);
+    }
+  };
+
   useEffect(() => {
     if (authReady && isVerifiedAdmin) {
       loadAdminNotes();
+      loadDownloadCodes();
     }
   }, [authReady, isVerifiedAdmin]);
+
+  useEffect(() => {
+    if (!codeNoteId && adminNotes.length > 0) {
+      const firstLinked = adminNotes.find((n) => n.hasDriveSource) || adminNotes[0];
+      if (firstLinked) setCodeNoteId(firstLinked.id);
+    }
+  }, [adminNotes, codeNoteId]);
 
   const resetNoteForm = (keepFeedback = false) => {
     setEditingNoteId(null);
@@ -817,6 +882,109 @@ export function SellerDashboard({
     setStagesStatusMsg('');
   };
 
+  const handleOpenCreateCodeForNote = (noteId: string) => {
+    setCodeNoteId(noteId);
+    setCodeFormError('');
+    setLatestCreatedCode(null);
+    setActiveTab('codes');
+  };
+
+  const handleCreateDownloadCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user || !isVerifiedAdmin) return;
+    setCodeFormError('');
+
+    const targetNote = adminNotes.find((n) => n.id === codeNoteId);
+    if (!targetNote) {
+      setCodeFormError('يرجى اختيار المذكرة أولاً.');
+      return;
+    }
+
+    setCreatingCode(true);
+    try {
+      const secretSnap = await getDoc(doc(db, 'noteSecrets', targetNote.id));
+      const secretDriveUrl = secretSnap.exists()
+        ? String((secretSnap.data() as { driveUrl?: string }).driveUrl || '').trim()
+        : '';
+      const resolvedDriveUrl = secretDriveUrl || (targetNote.freeDownloadUrl || '').trim();
+
+      if (!/^https:\/\/(drive|docs)\.google\.com\//i.test(resolvedDriveUrl)) {
+        setCodeFormError(
+          'هذه المذكرة لا تحتوي على رابط Google Drive محفوظ بعد. افتح تعديل المذكرة وأضف رابط Drive أولاً.'
+        );
+        return;
+      }
+
+      const rawCode = generateSimpleDownloadCode(8);
+      const hours = Math.max(1, Number(codeExpiryHours) || 24);
+      const expiresAtMs = Date.now() + hours * 60 * 60 * 1000;
+      const cleanBuyer = codeBuyerLabel.trim().slice(0, 80);
+
+      await setDoc(doc(db, 'downloadCodes', rawCode), {
+        noteId: targetNote.id,
+        noteTitle: targetNote.title.slice(0, 120),
+        ...(cleanBuyer ? { buyerLabel: cleanBuyer } : {}),
+        driveUrl: resolvedDriveUrl.slice(0, FIELD_LIMITS.driveUrlMax),
+        isRevoked: false,
+        expiresAt: Timestamp.fromMillis(expiresAtMs),
+        ownerUid: user.uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      const created: DownloadCodeItem = {
+        code: rawCode,
+        noteId: targetNote.id,
+        noteTitle: targetNote.title,
+        buyerLabel: cleanBuyer,
+        driveUrl: resolvedDriveUrl,
+        isRevoked: false,
+        expiresAtMs,
+        ownerUid: user.uid,
+      };
+      setLatestCreatedCode(created);
+      setCodeBuyerLabel('');
+      await loadDownloadCodes();
+    } catch (err) {
+      setCodeFormError('تعذر إنشاء كود التحميل. تأكد من صلاحية الحساب وحاول مجدداً.');
+      handleFirestoreError(err, OperationType.WRITE, 'downloadCodes');
+    } finally {
+      setCreatingCode(false);
+    }
+  };
+
+  const handleToggleCodeRevoke = async (item: DownloadCodeItem) => {
+    try {
+      await updateDoc(doc(db, 'downloadCodes', item.code), {
+        isRevoked: !item.isRevoked,
+        updatedAt: serverTimestamp(),
+      });
+      await loadDownloadCodes();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `downloadCodes/${item.code}`);
+    }
+  };
+
+  const handleDeleteDownloadCode = async (code: string) => {
+    try {
+      await deleteDoc(doc(db, 'downloadCodes', code));
+      if (latestCreatedCode?.code === code) setLatestCreatedCode(null);
+      await loadDownloadCodes();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `downloadCodes/${code}`);
+    }
+  };
+
+  const copyCodeText = async (tag: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedCodeTag(tag);
+      setTimeout(() => setCopiedCodeTag(''), 2000);
+    } catch {
+      // Clipboard blocked
+    }
+  };
+
   if (!authReady) {
     return (
       <div className="max-w-3xl mx-auto px-6 py-20 text-center">
@@ -899,6 +1067,18 @@ export function SellerDashboard({
               }`}
             >
               إدارة المذكرات
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('codes')}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                activeTab === 'codes'
+                  ? 'bg-white text-[#141413] shadow-sm'
+                  : 'text-[#5C5A54] hover:text-[#141413]'
+              }`}
+            >
+              <KeyRound className="w-3.5 h-3.5" />
+              <span>أكواد التحميل</span>
             </button>
             <button
               type="button"
@@ -1349,6 +1529,14 @@ export function SellerDashboard({
                       <div className="flex items-center gap-1.5 shrink-0">
                         <button
                           type="button"
+                          onClick={() => handleOpenCreateCodeForNote(note.id)}
+                          title="إنشاء كود تحميل بعد التحويل"
+                          className="p-2 text-[#0F5C4D] hover:bg-[#0F5C4D]/10 rounded-lg transition-colors"
+                        >
+                          <KeyRound className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => onPreviewNote(note)}
                           title="معاينة 7 صفحات"
                           className="p-2 text-[#5C5A54] hover:text-[#141413] hover:bg-[#F2EFE9] rounded-lg transition-colors"
@@ -1380,6 +1568,229 @@ export function SellerDashboard({
                           onClick={() => handleDeleteNote(note)}
                           title="حذف"
                           className="p-2 text-[#5C5A54] hover:text-red-700 hover:bg-red-50 rounded-lg transition-colors"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      ) : activeTab === 'codes' ? (
+        /* Simple Post-Transfer Download Codes Generator & Manager */
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+          <form
+            onSubmit={handleCreateDownloadCode}
+            className="lg:col-span-5 bg-white border border-[#E5E3DC] rounded-xl p-6 space-y-4"
+          >
+            <div className="pb-3 border-b border-[#E5E3DC]">
+              <h2 className="text-base font-bold text-[#141413]">توليد كود تحميل بعد التحويل</h2>
+              <p className="text-xs text-[#5C5A54] mt-1">
+                بعد استلام إيصال التحويل على واتساب، اختر المذكرة وأنشئ كوداً قصيراً ليدخله الطالب في المتجر ويحمّل الملف بدون كشف رابط Drive.
+              </p>
+            </div>
+
+            <label className="block">
+              <span className="block text-xs font-semibold text-[#141413] mb-1">اختر المذكرة</span>
+              <select
+                value={codeNoteId}
+                onChange={(e) => setCodeNoteId(e.target.value)}
+                className="w-full px-3 py-2 border border-[#E5E3DC] rounded-lg text-sm bg-white focus:outline-none focus:border-[#0F5C4D]"
+              >
+                {adminNotes.length === 0 ? (
+                  <option value="">لا توجد مذكرات محفوظة بعد</option>
+                ) : (
+                  adminNotes.map((n) => (
+                    <option key={n.id} value={n.id}>
+                      {n.title} ({n.grade})
+                    </option>
+                  ))
+                )}
+              </select>
+            </label>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="block">
+                <span className="block text-xs font-semibold text-[#141413] mb-1">
+                  اسم الطالب (اختياري)
+                </span>
+                <input
+                  type="text"
+                  maxLength={80}
+                  value={codeBuyerLabel}
+                  onChange={(e) => setCodeBuyerLabel(e.target.value)}
+                  placeholder="مثال: أحمد - واتساب"
+                  className="w-full px-3 py-2 border border-[#E5E3DC] rounded-lg text-xs focus:outline-none focus:border-[#0F5C4D]"
+                />
+              </label>
+
+              <label className="block">
+                <span className="block text-xs font-semibold text-[#141413] mb-1">مدة الصلاحية</span>
+                <select
+                  value={codeExpiryHours}
+                  onChange={(e) => setCodeExpiryHours(e.target.value)}
+                  className="w-full px-3 py-2 border border-[#E5E3DC] rounded-lg text-xs bg-white focus:outline-none focus:border-[#0F5C4D]"
+                >
+                  <option value="24">24 ساعة</option>
+                  <option value="72">3 أيام</option>
+                  <option value="168">7 أيام</option>
+                  <option value="720">30 يوماً</option>
+                </select>
+              </label>
+            </div>
+
+            {codeFormError && (
+              <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg p-3">
+                {codeFormError}
+              </p>
+            )}
+
+            <button
+              type="submit"
+              disabled={creatingCode || adminNotes.length === 0}
+              className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 bg-[#0F5C4D] hover:bg-[#0A4237] disabled:opacity-60 text-white text-sm font-semibold rounded-lg transition-colors"
+            >
+              {creatingCode ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <KeyRound className="w-4 h-4" />
+              )}
+              <span>{creatingCode ? 'جارٍ إنشاء الكود...' : 'توليد كود تحميل'}</span>
+            </button>
+
+            {latestCreatedCode && (
+              <div className="bg-[#0F5C4D]/10 border border-[#0F5C4D]/25 rounded-xl p-4 space-y-3 text-center">
+                <span className="block text-xs font-semibold text-[#0F5C4D]">
+                  تم إنشاء الكود بنجاح — أرسله للطالب:
+                </span>
+                <div
+                  dir="ltr"
+                  className="text-2xl font-extrabold font-mono-num tracking-widest text-[#141413] bg-white border border-[#E5E3DC] rounded-lg py-2.5 select-all"
+                >
+                  {formatDownloadCodeDisplay(latestCreatedCode.code)}
+                </div>
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      copyCodeText('latest-code', formatDownloadCodeDisplay(latestCreatedCode.code))
+                    }
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-[#E5E3DC] hover:bg-[#FAF9F6] text-[#141413] text-xs font-semibold rounded-md"
+                  >
+                    <Copy className="w-3.5 h-3.5 text-[#0F5C4D]" />
+                    <span>{copiedCodeTag === 'latest-code' ? 'تم النسخ ✓' : 'نسخ الكود'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const formatted = formatDownloadCodeDisplay(latestCreatedCode.code);
+                      const storeUrl = typeof window !== 'undefined' ? window.location.origin : '';
+                      const msg = [
+                        'تم تأكيد التحويل بنجاح ✅',
+                        `المذكرة: ${latestCreatedCode.noteTitle}`,
+                        `كود التحميل: ${formatted}`,
+                        `افتح المتجر واضغط «لدي كود تحميل» ثم أدخل الكود لتحميل الملف: ${storeUrl}`,
+                      ].join('\n');
+                      copyCodeText('latest-msg', msg);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-semibold rounded-md"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>
+                      {copiedCodeTag === 'latest-msg' ? 'تم نسخ الرسالة ✓' : 'نسخ رسالة جاهزة للواتساب'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </form>
+
+          <div className="lg:col-span-7 space-y-4">
+            <h2 className="text-base font-bold text-[#141413]">
+              الأكواد الصادرة ({downloadCodes.length})
+            </h2>
+
+            {loadingCodes ? (
+              <div className="bg-white border border-[#E5E3DC] rounded-xl p-10 text-center">
+                <Loader2 className="w-6 h-6 animate-spin text-[#0F5C4D] mx-auto mb-2" />
+                <p className="text-xs text-[#5C5A54]">جارٍ تحميل الأكواد...</p>
+              </div>
+            ) : downloadCodes.length === 0 ? (
+              <div className="bg-white border border-[#E5E3DC] rounded-xl p-10 text-center">
+                <p className="text-sm font-medium text-[#141413] mb-1">لا توجد أكواد صادرة بعد</p>
+                <p className="text-xs text-[#5C5A54]">
+                  أنشئ أول كود تحميل من النموذج المجاور بعد تأكيد تحويل الطالب.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {downloadCodes.map((item) => {
+                  const expired = item.expiresAtMs > 0 && item.expiresAtMs <= Date.now();
+                  const statusLabel = item.isRevoked
+                    ? 'موقوف'
+                    : expired
+                    ? 'منتهي'
+                    : 'نشط';
+                  const formatted = formatDownloadCodeDisplay(item.code);
+
+                  return (
+                    <div
+                      key={item.code}
+                      className="bg-white border border-[#E5E3DC] rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span
+                            dir="ltr"
+                            className="font-mono-num text-sm font-extrabold text-[#141413] bg-[#FAF9F6] border border-[#E5E3DC] px-2.5 py-0.5 rounded"
+                          >
+                            {formatted}
+                          </span>
+                          <span
+                            className={`text-[11px] font-semibold px-2 py-0.5 rounded ${
+                              statusLabel === 'نشط'
+                                ? 'bg-[#0F5C4D]/10 text-[#0F5C4D]'
+                                : 'bg-[#F2EFE9] text-[#5C5A54]'
+                            }`}
+                          >
+                            {statusLabel}
+                          </span>
+                          {item.buyerLabel && (
+                            <span className="text-xs text-[#5C5A54]">{item.buyerLabel}</span>
+                          )}
+                        </div>
+                        <p className="text-xs font-semibold text-[#141413] truncate">
+                          {item.noteTitle}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => copyCodeText(item.code, formatted)}
+                          title="نسخ الكود"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-xs font-semibold text-[#141413] rounded-md"
+                        >
+                          <Copy className="w-3.5 h-3.5 text-[#0F5C4D]" />
+                          <span>{copiedCodeTag === item.code ? 'نُسخ' : 'نسخ'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleCodeRevoke(item)}
+                          title={item.isRevoked ? 'إعادة تفعيل الكود' : 'إيقاف الكود'}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-xs font-semibold text-[#5C5A54] hover:text-[#141413] rounded-md"
+                        >
+                          <Ban className="w-3.5 h-3.5" />
+                          <span>{item.isRevoked ? 'تفعيل' : 'إيقاف'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteDownloadCode(item.code)}
+                          title="حذف الكود"
+                          className="p-1.5 text-[#5C5A54] hover:text-red-700 hover:bg-red-50 rounded-md"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>

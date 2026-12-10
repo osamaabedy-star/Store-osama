@@ -9,6 +9,7 @@ import {
   MAX_PDF_BYTES,
   renderProtectedPreviewPages,
   verifyBearerToken,
+  verifyDownloadCodeFromFirestore,
 } from './api/_shared.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -26,6 +27,40 @@ async function startServer() {
 
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({ ok: true });
+  });
+
+  app.post('/api/redeem-download', async (req: Request, res: Response) => {
+    const body = req.body as { code?: unknown; noteId?: unknown };
+    const rawCode = typeof body?.code === 'string' ? body.code : '';
+    const expectedNoteId = typeof body?.noteId === 'string' ? body.noteId : '';
+
+    const check = await verifyDownloadCodeFromFirestore(rawCode, expectedNoteId);
+    if (!check.ok) {
+      res.status(check.status).json({ error: check.error });
+      return;
+    }
+
+    try {
+      const pdfBuffer = await fetchLimitedBuffer(check.downloadUrl);
+      const encodedTitle = encodeURIComponent(check.noteTitle);
+      res.status(200);
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="study-note.pdf"; filename*=UTF-8''${encodedTitle}.pdf`
+      );
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('X-Note-Id', check.noteId);
+      res.setHeader('X-Note-Title', encodedTitle);
+      res.send(pdfBuffer);
+    } catch {
+      res.json({
+        mode: 'redirect',
+        noteId: check.noteId,
+        noteTitle: check.noteTitle,
+        downloadUrl: check.downloadUrl,
+      });
+    }
   });
 
   app.post('/api/extract-drive-preview', async (req: Request, res: Response) => {

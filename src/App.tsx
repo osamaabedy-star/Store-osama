@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  CheckCircle2,
   Download,
   Eye,
+  KeyRound,
+  Loader2,
   Lock,
   MessageCircle,
   Search,
+  X,
 } from 'lucide-react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
@@ -17,6 +21,7 @@ import {
   where,
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType, testConnection } from './lib/firebase';
+import { redeemDownloadCode, type RedeemResult } from './lib/downloadCode';
 import {
   buildDirectWhatsAppUrl,
   buildWhatsAppUrl,
@@ -68,6 +73,12 @@ function StorefrontApp() {
   const [searchTerm, setSearchTerm] = useState('');
 
   const [previewNote, setPreviewNote] = useState<StudyNote | null>(null);
+
+  const [showCodeModal, setShowCodeModal] = useState(false);
+  const [storeCodeInput, setStoreCodeInput] = useState('');
+  const [redeemingStoreCode, setRedeemingStoreCode] = useState(false);
+  const [storeCodeError, setStoreCodeError] = useState('');
+  const [storeUnlocked, setStoreUnlocked] = useState<RedeemResult | null>(null);
 
   const secretTapRef = useRef<{ count: number; lastAt: number }>({ count: 0, lastAt: 0 });
 
@@ -372,15 +383,29 @@ function StorefrontApp() {
                 </div>
               </div>
 
-              <div className="relative w-full md:w-56">
-                <Search className="w-3.5 h-3.5 text-[#5C5A54] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="search"
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  placeholder="بحث عن مذكرة..."
-                  className="w-full pr-9 pl-3 py-1.5 bg-white border border-[#E5E3DC] rounded-lg text-xs text-[#141413] placeholder:text-[#8E8B82] focus:outline-none focus:border-[#0F5C4D]"
-                />
+              <div className="flex items-center gap-2 w-full md:w-auto">
+                <div className="relative flex-1 md:w-52">
+                  <Search className="w-3.5 h-3.5 text-[#5C5A54] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="search"
+                    value={searchTerm}
+                    onChange={(e) => setSearchTerm(e.target.value)}
+                    placeholder="بحث عن مذكرة..."
+                    className="w-full pr-9 pl-3 py-1.5 bg-white border border-[#E5E3DC] rounded-lg text-xs text-[#141413] placeholder:text-[#8E8B82] focus:outline-none focus:border-[#0F5C4D]"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowCodeModal(true);
+                    setStoreCodeError('');
+                    setStoreUnlocked(null);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
+                >
+                  <KeyRound className="w-3.5 h-3.5 text-[#0F5C4D]" />
+                  <span>لدي كود تحميل</span>
+                </button>
               </div>
             </div>
 
@@ -601,6 +626,127 @@ function StorefrontApp() {
           settings={settings}
           onClose={() => setPreviewNote(null)}
         />
+      )}
+
+      {/* Simple Post-Transfer Download Code Modal */}
+      {showCodeModal && (
+        <div
+          className="fixed inset-0 z-50 bg-[#141413]/75 backdrop-blur-sm flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="تحميل المذكرة بالكود"
+        >
+          <div className="bg-white border border-[#E5E3DC] rounded-xl w-full max-w-sm p-6 shadow-xl relative">
+            <button
+              type="button"
+              onClick={() => setShowCodeModal(false)}
+              aria-label="إغلاق"
+              className="absolute left-4 top-4 p-1.5 text-[#5C5A54] hover:text-[#141413] hover:bg-[#F2EFE9] rounded-lg"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-11 h-11 rounded-full bg-[#0F5C4D]/10 text-[#0F5C4D] flex items-center justify-center mx-auto mb-3">
+              {storeUnlocked ? (
+                <CheckCircle2 className="w-5 h-5" />
+              ) : (
+                <KeyRound className="w-5 h-5" />
+              )}
+            </div>
+
+            <h2 className="text-base font-bold text-[#141413] text-center mb-1">
+              {storeUnlocked ? 'تم تفعيل كود التحميل' : 'تحميل المذكرة بالكود'}
+            </h2>
+            <p className="text-xs text-[#5C5A54] text-center mb-4">
+              {storeUnlocked
+                ? storeUnlocked.noteTitle
+                : 'أدخل الكود الذي أرسله لك أستاذ أسامة بعد تأكيد التحويل'}
+            </p>
+
+            {storeUnlocked ? (
+              <div className="space-y-3">
+                <div className="bg-[#0F5C4D]/10 border border-[#0F5C4D]/20 rounded-lg p-3 text-xs font-semibold text-[#0F5C4D] text-center">
+                  {storeUnlocked.downloadedDirectly
+                    ? 'تم تنزيل ملف PDF على جهازك بنجاح.'
+                    : 'الكود صحيح! اضغط الزر أدناه لبدء تحميل الملف.'}
+                </div>
+                {storeUnlocked.downloadUrl && (
+                  <a
+                    href={storeUnlocked.downloadUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-semibold rounded-lg transition-colors"
+                  >
+                    <Download className="w-4 h-4" />
+                    <span>تحميل PDF الآن</span>
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStoreUnlocked(null);
+                    setStoreCodeInput('');
+                  }}
+                  className="w-full px-4 py-2 text-xs font-semibold text-[#5C5A54] hover:text-[#141413]"
+                >
+                  إدخال كود آخر
+                </button>
+              </div>
+            ) : (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setStoreCodeError('');
+                  setRedeemingStoreCode(true);
+                  try {
+                    const result = await redeemDownloadCode(storeCodeInput);
+                    setStoreUnlocked(result);
+                    if (result.downloadUrl) {
+                      window.open(result.downloadUrl, '_blank', 'noopener,noreferrer');
+                    }
+                  } catch (err) {
+                    setStoreCodeError(
+                      err instanceof Error
+                        ? err.message
+                        : 'كود التحميل غير صحيح أو منتهي الصلاحية.'
+                    );
+                  } finally {
+                    setRedeemingStoreCode(false);
+                  }
+                }}
+                className="space-y-3"
+              >
+                <input
+                  type="text"
+                  dir="ltr"
+                  required
+                  autoFocus
+                  value={storeCodeInput}
+                  onChange={(e) => setStoreCodeInput(e.target.value)}
+                  placeholder="K7M9-P4X2"
+                  className="w-full px-3.5 py-2.5 bg-[#FAF9F6] border border-[#E5E3DC] rounded-lg text-sm font-mono-num text-center tracking-widest uppercase focus:outline-none focus:border-[#0F5C4D]"
+                />
+                {storeCodeError && (
+                  <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-md p-2.5 text-center">
+                    {storeCodeError}
+                  </p>
+                )}
+                <button
+                  type="submit"
+                  disabled={redeemingStoreCode}
+                  className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-[#0F5C4D] hover:bg-[#0A4237] disabled:opacity-60 text-white text-xs font-semibold rounded-lg transition-colors"
+                >
+                  {redeemingStoreCode ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Download className="w-4 h-4" />
+                  )}
+                  <span>{redeemingStoreCode ? 'جارٍ التحقق...' : 'تأكيد وتحميل الملف'}</span>
+                </button>
+              </form>
+            )}
+          </div>
+        </div>
       )}
     </div>
   );

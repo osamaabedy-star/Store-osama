@@ -14,5 +14,7 @@ export const dirtyDozenCases = [
   { name: 'Mutating immutable ownerUid on update', path: '/notes/note_1', operation: 'update', expected: 'PERMISSION_DENIED' },
   { name: 'Preview page beyond 7-page cap (pageNumber: 8)', path: '/notes/note_1/previewPages/page_8', operation: 'create', expected: 'PERMISSION_DENIED' },
   { name: 'Invalid WhatsApp format in storeSettings', path: '/storeSettings/main', operation: 'update', expected: 'PERMISSION_DENIED' },
-  { name: 'Non-admin modifying storeSettings', path: '/storeSettings/main', operation: 'update', expected: 'PERMISSION_DENIED' }
+  { name: 'Non-admin modifying storeSettings', path: '/storeSettings/main', operation: 'update', expected: 'PERMISSION_DENIED' },
+  { name: 'Non-admin list of downloadCodes', path: '/downloadCodes', operation: 'list', expected: 'PERMISSION_DENIED' },
+  { name: 'Public get of short or revoked downloadCode', path: '/downloadCodes/ABC123', operation: 'get', expected: 'PERMISSION_DENIED' }
 ] as const;

@@ -16,13 +16,15 @@ const FALLBACK_FIREBASE_PROJECT_ID = 'project-2bfbe41f-0137-4512-aef';
 
 interface FirebaseAppletConfig {
   projectId?: string;
+  firestoreDatabaseId?: string;
+  apiKey?: string;
 }
 
-export function loadFirebaseProjectId(): string {
-  if (process.env.FIREBASE_PROJECT_ID) {
-    return process.env.FIREBASE_PROJECT_ID;
-  }
-
+export function loadFirebaseClientConfig(): {
+  projectId: string;
+  firestoreDatabaseId: string;
+  apiKey: string;
+} {
   const currentDir = path.dirname(fileURLToPath(import.meta.url));
   const candidates = [
     path.resolve(process.cwd(), 'firebase-applet-config.json'),
@@ -34,7 +36,11 @@ export function loadFirebaseProjectId(): string {
       if (fs.existsSync(cfgPath)) {
         const raw = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as FirebaseAppletConfig;
         if (raw.projectId && raw.projectId !== 'remixed-project-id') {
-          return raw.projectId;
+          return {
+            projectId: process.env.FIREBASE_PROJECT_ID || raw.projectId,
+            firestoreDatabaseId: raw.firestoreDatabaseId || '(default)',
+            apiKey: raw.apiKey || '',
+          };
         }
       }
     } catch {
@@ -42,7 +48,18 @@ export function loadFirebaseProjectId(): string {
     }
   }
 
-  return FALLBACK_FIREBASE_PROJECT_ID;
+  return {
+    projectId: process.env.FIREBASE_PROJECT_ID || FALLBACK_FIREBASE_PROJECT_ID,
+    firestoreDatabaseId: '(default)',
+    apiKey: '',
+  };
+}
+
+export function loadFirebaseProjectId(): string {
+  if (process.env.FIREBASE_PROJECT_ID) {
+    return process.env.FIREBASE_PROJECT_ID;
+  }
+  return loadFirebaseClientConfig().projectId;
 }
 
 function getOrInitAdminApp() {
@@ -377,3 +394,99 @@ export async function readNodeJsonBody(
     return {};
   }
 }
+
+interface FirestoreRestDoc {
+  fields?: {
+    noteId?: { stringValue?: string };
+    noteTitle?: { stringValue?: string };
+    driveUrl?: { stringValue?: string };
+    isRevoked?: { booleanValue?: boolean };
+    expiresAt?: { timestampValue?: string };
+  };
+}
+
+export async function verifyDownloadCodeFromFirestore(
+  rawCode: string,
+  expectedNoteId?: string
+): Promise<
+  | { ok: true; noteId: string; noteTitle: string; downloadUrl: string }
+  | { ok: false; status: number; error: string }
+> {
+  const code = rawCode.replace(/[\s-]+/g, '').toUpperCase();
+  if (!/^[A-Z0-9]{8,32}$/.test(code)) {
+    return { ok: false, status: 400, error: 'كود التحميل غير صالح.' };
+  }
+
+  const cfg = loadFirebaseClientConfig();
+  if (!cfg.projectId || !cfg.apiKey) {
+    return { ok: false, status: 500, error: 'إعدادات قاعدة البيانات غير مكتملة.' };
+  }
+
+  const url =
+    `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(cfg.projectId)}` +
+    `/databases/${encodeURIComponent(cfg.firestoreDatabaseId)}` +
+    `/documents/downloadCodes/${encodeURIComponent(code)}` +
+    `?key=${encodeURIComponent(cfg.apiKey)}`;
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 10000);
+  try {
+    const response = await fetch(url, {
+      method: 'GET',
+      signal: controller.signal,
+    });
+
+    if (!response.ok) {
+      return {
+        ok: false,
+        status: 404,
+        error: 'كود التحميل غير صحيح أو منتهي الصلاحية أو تم إيقافه.',
+      };
+    }
+
+    const docData = (await response.json()) as FirestoreRestDoc;
+    const fields = docData.fields;
+    if (!fields) {
+      return { ok: false, status: 404, error: 'كود التحميل غير صحيح.' };
+    }
+
+    const noteId = fields.noteId?.stringValue || '';
+    const noteTitle = fields.noteTitle?.stringValue || 'المذكرة';
+    const driveUrl = fields.driveUrl?.stringValue || '';
+    const isRevoked = Boolean(fields.isRevoked?.booleanValue);
+    const expiresAtMs = fields.expiresAt?.timestampValue
+      ? Date.parse(fields.expiresAt.timestampValue)
+      : 0;
+
+    if (isRevoked) {
+      return { ok: false, status: 403, error: 'تم إيقاف هذا الكود من الإدارة.' };
+    }
+    if (!expiresAtMs || expiresAtMs <= Date.now()) {
+      return { ok: false, status: 403, error: 'انتهت صلاحية هذا الكود.' };
+    }
+    if (expectedNoteId && expectedNoteId.trim() && noteId !== expectedNoteId.trim()) {
+      return {
+        ok: false,
+        status: 403,
+        error: `هذا الكود مخصص لمذكرة أخرى (${noteTitle}).`,
+      };
+    }
+
+    const source = extractDriveSource(driveUrl);
+    if (!source) {
+      return { ok: false, status: 400, error: 'رابط الملف المرتبط بالكود غير صالح.' };
+    }
+
+    return {
+      ok: true,
+      noteId,
+      noteTitle,
+      downloadUrl: source.downloadUrl,
+    };
+  } catch {
+    return { ok: false, status: 500, error: 'تعذر التحقق من الكود حالياً.' };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
