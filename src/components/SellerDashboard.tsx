@@ -1,0 +1,1558 @@
+import { useEffect, useState } from 'react';
+import {
+  Check,
+  Eye,
+  EyeOff,
+  FileUp,
+  ImagePlus,
+  Layers,
+  Link2,
+  Loader2,
+  Lock,
+  LockOpen,
+  LogIn,
+  LogOut,
+  Pencil,
+  Plus,
+  Save,
+  Settings,
+  ShieldCheck,
+  Sparkles,
+  Store,
+  Trash2,
+} from 'lucide-react';
+import { signInWithPopup, signOut, type User } from 'firebase/auth';
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  orderBy,
+  query,
+  serverTimestamp,
+  setDoc,
+  writeBatch,
+} from 'firebase/firestore';
+import {
+  ADMIN_EMAIL,
+  auth,
+  db,
+  googleProvider,
+  handleFirestoreError,
+  OperationType,
+} from '../lib/firebase';
+import { SAMPLE_NOTES } from '../data/sampleNotes';
+import {
+  ALL_GRADES,
+  COVER_PRESETS,
+  EDUCATION_STAGES,
+  FIELD_LIMITS,
+  isGradeOpen,
+  isStageOpen,
+  WHATSAPP_PATTERN,
+  type StageId,
+  type StoreSettings,
+  type StudyNote,
+} from '../types';
+
+interface SellerDashboardProps {
+  user: User | null;
+  authReady: boolean;
+  settings: StoreSettings;
+  onSettingsUpdated: (next: StoreSettings) => void;
+  onNotesChanged: () => void;
+  onPreviewNote: (note: StudyNote) => void;
+  onOpenStorefront: () => void;
+}
+
+async function compressImageSourceToCover(src: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      const maxWidth = 520;
+      const ratio = img.width > maxWidth ? maxWidth / img.width : 1;
+      const w = Math.max(1, Math.round(img.width * ratio));
+      const h = Math.max(1, Math.round(img.height * ratio));
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        reject(new Error('Canvas context unavailable'));
+        return;
+      }
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, w, h);
+      ctx.drawImage(img, 0, 0, w, h);
+
+      let out = canvas.toDataURL('image/jpeg', 0.78);
+      if (out.length > 105_000) {
+        out = canvas.toDataURL('image/jpeg', 0.62);
+      }
+      if (out.length > 115_000) {
+        const smallCanvas = document.createElement('canvas');
+        const sw = Math.max(1, Math.round(w * 0.75));
+        const sh = Math.max(1, Math.round(h * 0.75));
+        smallCanvas.width = sw;
+        smallCanvas.height = sh;
+        const sctx = smallCanvas.getContext('2d');
+        if (sctx) {
+          sctx.fillStyle = '#FFFFFF';
+          sctx.fillRect(0, 0, sw, sh);
+          sctx.drawImage(canvas, 0, 0, sw, sh);
+          out = smallCanvas.toDataURL('image/jpeg', 0.58);
+        }
+      }
+      resolve(out.slice(0, FIELD_LIMITS.coverUrlMax));
+    };
+    img.onerror = () => reject(new Error('تعذر قراءة صورة الغلاف.'));
+    img.src = src;
+  });
+}
+
+export function SellerDashboard({
+  user,
+  authReady,
+  settings,
+  onSettingsUpdated,
+  onNotesChanged,
+  onPreviewNote,
+  onOpenStorefront,
+}: SellerDashboardProps) {
+  const [activeTab, setActiveTab] = useState<'notes' | 'stages' | 'settings'>('notes');
+  const [adminNotes, setAdminNotes] = useState<StudyNote[]>([]);
+  const [loadingNotes, setLoadingNotes] = useState(false);
+  const [authError, setAuthError] = useState('');
+
+  // Note Form State
+  const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
+  const [title, setTitle] = useState('');
+  const [grade, setGrade] = useState<string>(ALL_GRADES[0]);
+  const [subject, setSubject] = useState('');
+  const [description, setDescription] = useState('');
+  const [price, setPrice] = useState('65');
+  const [originalPrice, setOriginalPrice] = useState('');
+  const [pageCount, setPageCount] = useState('40');
+  const [coverUrl, setCoverUrl] = useState<string>('');
+  const [isPublished, setIsPublished] = useState(true);
+  const [driveUrl, setDriveUrl] = useState('');
+  const [driveFileId, setDriveFileId] = useState('');
+  const [extractedPages, setExtractedPages] = useState<string[]>([]);
+  const [extracting, setExtracting] = useState(false);
+  const [extractError, setExtractError] = useState('');
+  const [formError, setFormError] = useState('');
+  const [savingNote, setSavingNote] = useState(false);
+  const [noteStatusMsg, setNoteStatusMsg] = useState('');
+  const [lastSavedNote, setLastSavedNote] = useState<StudyNote | null>(null);
+  const [seedingSamples, setSeedingSamples] = useState(false);
+
+  // Settings & Stages Form State
+  const [settingsForm, setSettingsForm] = useState<StoreSettings>(settings);
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [settingsStatusMsg, setSettingsStatusMsg] = useState('');
+  const [stagesStatusMsg, setStagesStatusMsg] = useState('');
+
+  useEffect(() => {
+    setSettingsForm(settings);
+  }, [settings]);
+
+  const isVerifiedAdmin =
+    Boolean(user?.email) &&
+    user!.email!.toLowerCase() === ADMIN_EMAIL &&
+    user!.emailVerified;
+
+  const loadAdminNotes = async () => {
+    if (!isVerifiedAdmin) return;
+    setLoadingNotes(true);
+    try {
+      const q = query(collection(db, 'notes'), orderBy('updatedAt', 'desc'), limit(50));
+      const snap = await getDocs(q);
+      const list = snap.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<StudyNote, 'id'>),
+      }));
+      setAdminNotes(list);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, 'notes');
+    } finally {
+      setLoadingNotes(false);
+    }
+  };
+
+  useEffect(() => {
+    if (authReady && isVerifiedAdmin) {
+      loadAdminNotes();
+    }
+  }, [authReady, isVerifiedAdmin]);
+
+  const resetNoteForm = (keepFeedback = false) => {
+    setEditingNoteId(null);
+    setTitle('');
+    setGrade(ALL_GRADES[0]);
+    setSubject('');
+    setDescription('');
+    setPrice('65');
+    setOriginalPrice('');
+    setPageCount('40');
+    setCoverUrl('');
+    setIsPublished(true);
+    setDriveUrl('');
+    setDriveFileId('');
+    setExtractedPages([]);
+    setExtractError('');
+    setFormError('');
+    if (!keepFeedback) {
+      setNoteStatusMsg('');
+      setLastSavedNote(null);
+    }
+  };
+
+  const handleGoogleLogin = async () => {
+    setAuthError('');
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'تعذر تسجيل الدخول عبر Google.');
+    }
+  };
+
+  const extractPagesFromDrive = async (
+    rawUrl: string
+  ): Promise<{ pages: string[]; totalPages: number; driveFileId: string; coverDataUrl: string } | null> => {
+    if (!user) return null;
+    setExtractError('');
+    setFormError('');
+
+    if (!rawUrl.trim()) {
+      setExtractError('يرجى لصق رابط Google Drive أولاً.');
+      return null;
+    }
+
+    setExtracting(true);
+    try {
+      const idToken = await user.getIdToken();
+      const res = await fetch('/api/extract-drive-preview', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({
+          driveUrl: rawUrl.trim(),
+          watermarkText: settingsForm.storeName || 'مكتبة المذكرات',
+        }),
+      });
+      const data = (await res.json()) as {
+        error?: string;
+        driveFileId?: string;
+        totalPages?: number;
+        pages?: string[];
+        coverDataUrl?: string;
+      };
+
+      if (!res.ok || !data.pages?.length) {
+        const errText = data.error || 'تعذر استخراج الصفحات من Google Drive.';
+        setExtractError(errText);
+        setFormError(errText);
+        return null;
+      }
+
+      const resolvedCover = data.coverDataUrl || (await compressImageSourceToCover(data.pages[0]));
+      setExtractedPages(data.pages);
+      setCoverUrl((prev) =>
+        !prev || prev.startsWith('/src/assets/images/cover_') ? resolvedCover : prev
+      );
+      if (data.totalPages) setPageCount(String(data.totalPages));
+      if (data.driveFileId) setDriveFileId(data.driveFileId);
+      return {
+        pages: data.pages,
+        totalPages: data.totalPages || data.pages.length,
+        driveFileId: data.driveFileId || '',
+        coverDataUrl: resolvedCover,
+      };
+    } catch {
+      const msg = 'حدث خطأ أثناء الاتصال بالخادم لاستخراج الصفحات.';
+      setExtractError(msg);
+      setFormError(msg);
+      return null;
+    } finally {
+      setExtracting(false);
+    }
+  };
+
+  const handleExtractDrive = async () => {
+    await extractPagesFromDrive(driveUrl);
+  };
+
+  const handleUploadPdfFallback = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !user) return;
+
+    setExtractError('');
+    setFormError('');
+    setExtracting(true);
+    try {
+      const idToken = await user.getIdToken();
+      const formData = new FormData();
+      formData.append('pdf', file);
+      formData.append('watermarkText', settingsForm.storeName || 'مكتبة المذكرات');
+
+      const res = await fetch('/api/extract-upload-preview', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: formData,
+      });
+      const data = (await res.json()) as {
+        error?: string;
+        totalPages?: number;
+        pages?: string[];
+        coverDataUrl?: string;
+      };
+
+      if (!res.ok || !data.pages?.length) {
+        const msg = data.error || 'تعذر معالجة ملف PDF المرفوع.';
+        setExtractError(msg);
+        setFormError(msg);
+        return;
+      }
+
+      const resolvedCover = data.coverDataUrl || (await compressImageSourceToCover(data.pages[0]));
+      setExtractedPages(data.pages);
+      setCoverUrl((prev) =>
+        !prev || prev.startsWith('/src/assets/images/cover_') ? resolvedCover : prev
+      );
+      if (data.totalPages) setPageCount(String(data.totalPages));
+    } catch {
+      const msg = 'تعذر رفع ملف PDF واستخراج صفحاته.';
+      setExtractError(msg);
+      setFormError(msg);
+    } finally {
+      setExtracting(false);
+    }
+  };
+
+  const handleCustomCoverUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setFormError('');
+    try {
+      const objectUrl = URL.createObjectURL(file);
+      try {
+        const compressed = await compressImageSourceToCover(objectUrl);
+        setCoverUrl(compressed);
+      } finally {
+        URL.revokeObjectURL(objectUrl);
+      }
+    } catch {
+      setFormError('تعذر قراءة صورة الغلاف المختارة.');
+    }
+  };
+
+  const handleUseFirstPageAsCover = async () => {
+    setFormError('');
+    if (extractedPages.length > 0) {
+      try {
+        const compressed = await compressImageSourceToCover(extractedPages[0]);
+        setCoverUrl(compressed);
+      } catch {
+        setFormError('تعذر تجهيز الغلاف من الصفحة الأولى.');
+      }
+      return;
+    }
+    if (editingNoteId) {
+      try {
+        const p1Snap = await getDoc(doc(db, 'notes', editingNoteId, 'previewPages', 'page_1'));
+        if (p1Snap.exists()) {
+          const p1Data = p1Snap.data() as { imageDataUrl?: string };
+          if (p1Data.imageDataUrl) {
+            const compressed = await compressImageSourceToCover(p1Data.imageDataUrl);
+            setCoverUrl(compressed);
+            return;
+          }
+        }
+        setFormError('لم يتم العثور على الصفحة الأولى لهذه المذكرة.');
+      } catch {
+        setFormError('تعذر جلب الصفحة الأولى من المذكرة.');
+      }
+    }
+  };
+
+  const handleEditNote = async (note: StudyNote) => {
+    setEditingNoteId(note.id);
+    setTitle(note.title);
+    setGrade(note.grade);
+    setSubject(note.subject);
+    setDescription(note.description || '');
+    setPrice(String(note.price));
+    setOriginalPrice(note.originalPrice ? String(note.originalPrice) : '');
+    setPageCount(String(note.pageCount));
+    setCoverUrl(note.coverUrl || '');
+    setIsPublished(note.isPublished);
+    setExtractedPages([]);
+    setExtractError('');
+    setFormError('');
+    setNoteStatusMsg('');
+    setLastSavedNote(null);
+
+    try {
+      const secretSnap = await getDoc(doc(db, 'noteSecrets', note.id));
+      if (secretSnap.exists()) {
+        const sData = secretSnap.data() as { driveUrl?: string; driveFileId?: string };
+        setDriveUrl(sData.driveUrl || '');
+        setDriveFileId(sData.driveFileId || '');
+      } else {
+        setDriveUrl('');
+        setDriveFileId('');
+      }
+    } catch {
+      setDriveUrl('');
+      setDriveFileId('');
+    }
+  };
+
+  const handleSaveNote = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user || !isVerifiedAdmin) return;
+
+    const cleanTitle = title.trim().slice(0, FIELD_LIMITS.titleMax);
+    const cleanGrade = grade.trim().slice(0, FIELD_LIMITS.gradeMax);
+    const cleanSubject = subject.trim().slice(0, FIELD_LIMITS.subjectMax);
+    const cleanDesc = description.trim().slice(0, FIELD_LIMITS.descriptionMax);
+    const cleanDriveUrl = driveUrl.trim().slice(0, FIELD_LIMITS.driveUrlMax);
+    const numPrice = Math.max(0, Number(price) || 0);
+    const numOrigPrice = originalPrice ? Math.max(0, Number(originalPrice) || 0) : 0;
+    let numPages = Math.max(1, Math.min(5000, Math.round(Number(pageCount) || 1)));
+
+    setFormError('');
+    setNoteStatusMsg('');
+
+    if (cleanTitle.length < 2 || cleanGrade.length < 2 || cleanSubject.length < 2) {
+      setFormError('يرجى إدخال عنوان المذكرة والصف الدراسي والمادة.');
+      return;
+    }
+
+    // Auto-extract if the seller pasted a Drive link and clicked Save directly
+    let activePages = extractedPages;
+    let activeDriveFileId = driveFileId;
+    let activeCoverUrl = coverUrl;
+    if (!editingNoteId && activePages.length === 0) {
+      if (cleanDriveUrl) {
+        const result = await extractPagesFromDrive(cleanDriveUrl);
+        if (!result) return;
+        activePages = result.pages;
+        activeDriveFileId = result.driveFileId;
+        if (!activeCoverUrl || activeCoverUrl.startsWith('/src/assets/images/cover_')) {
+          activeCoverUrl = result.coverDataUrl;
+        }
+        if (result.totalPages) numPages = Math.max(1, Math.min(5000, result.totalPages));
+      } else {
+        setFormError('يرجى لصق رابط Google Drive أو رفع ملف PDF أولاً لاستخراج الـ 7 صفحات.');
+        return;
+      }
+    } else if (
+      (!activeCoverUrl || activeCoverUrl.startsWith('/src/assets/images/cover_')) &&
+      activePages.length > 0
+    ) {
+      activeCoverUrl = await compressImageSourceToCover(activePages[0]);
+    }
+
+    setSavingNote(true);
+
+    const noteId = editingNoteId || `note_${Date.now()}`;
+    const previewCount =
+      activePages.length > 0
+        ? Math.min(activePages.length, FIELD_LIMITS.maxPreviewPages)
+        : Math.min(
+            adminNotes.find((n) => n.id === noteId)?.previewCount || 7,
+            FIELD_LIMITS.maxPreviewPages
+          );
+
+    const finalCoverUrl = (activeCoverUrl || COVER_PRESETS[0].url).trim().slice(0, FIELD_LIMITS.coverUrlMax);
+
+    try {
+      const batch = writeBatch(db);
+      const noteRef = doc(db, 'notes', noteId);
+      const basePayload = {
+        title: cleanTitle,
+        grade: cleanGrade,
+        subject: cleanSubject,
+        description: cleanDesc,
+        price: numPrice,
+        ...(numOrigPrice > numPrice ? { originalPrice: numOrigPrice } : {}),
+        pageCount: numPages,
+        previewCount,
+        coverUrl: finalCoverUrl,
+        isPublished,
+        hasDriveSource: Boolean(cleanDriveUrl),
+        updatedAt: serverTimestamp(),
+      };
+
+      if (editingNoteId) {
+        batch.update(noteRef, basePayload);
+      } else {
+        batch.set(noteRef, {
+          ...basePayload,
+          ownerUid: user.uid,
+          createdAt: serverTimestamp(),
+        });
+      }
+
+      if (activePages.length > 0) {
+        activePages.slice(0, 7).forEach((imgDataUrl, idx) => {
+          const pageRef = doc(db, 'notes', noteId, 'previewPages', `page_${idx + 1}`);
+          batch.set(pageRef, {
+            pageNumber: idx + 1,
+            imageDataUrl: imgDataUrl,
+            updatedAt: serverTimestamp(),
+          });
+        });
+      }
+
+      const secretRef = doc(db, 'noteSecrets', noteId);
+      batch.set(secretRef, {
+        driveUrl: cleanDriveUrl,
+        driveFileId: activeDriveFileId.slice(0, 150),
+        ownerUid: user.uid,
+        updatedAt: serverTimestamp(),
+      });
+
+      await batch.commit();
+
+      const savedNoteObj: StudyNote = {
+        id: noteId,
+        title: cleanTitle,
+        grade: cleanGrade,
+        subject: cleanSubject,
+        description: cleanDesc,
+        price: numPrice,
+        ...(numOrigPrice > numPrice ? { originalPrice: numOrigPrice } : {}),
+        pageCount: numPages,
+        previewCount,
+        coverUrl: finalCoverUrl,
+        isPublished,
+        hasDriveSource: Boolean(cleanDriveUrl),
+        ownerUid: user.uid,
+      };
+
+      resetNoteForm(true);
+      setLastSavedNote(savedNoteObj);
+      setNoteStatusMsg(
+        editingNoteId
+          ? 'تم تحديث المذكرة بنجاح مع إبقاء رابط Google Drive مخفياً عن الزوار.'
+          : 'تم نشر المذكرة وحفظ صفحات المعاينة السبع بنجاح.'
+      );
+      await loadAdminNotes();
+      onNotesChanged();
+    } catch (err) {
+      setFormError('تعذر حفظ المذكرة في قاعدة البيانات. تحقق من الصلاحيات وحاول مجدداً.');
+      handleFirestoreError(err, OperationType.WRITE, `notes/${noteId}`);
+    } finally {
+      setSavingNote(false);
+    }
+  };
+
+  const handleTogglePublish = async (note: StudyNote) => {
+    try {
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'notes', note.id), {
+        isPublished: !note.isPublished,
+        updatedAt: serverTimestamp(),
+      });
+      await batch.commit();
+      await loadAdminNotes();
+      onNotesChanged();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `notes/${note.id}`);
+    }
+  };
+
+  const handleDeleteNote = async (note: StudyNote) => {
+    try {
+      const batch = writeBatch(db);
+      for (let i = 1; i <= 7; i++) {
+        batch.delete(doc(db, 'notes', note.id, 'previewPages', `page_${i}`));
+      }
+      batch.delete(doc(db, 'noteSecrets', note.id));
+      batch.delete(doc(db, 'notes', note.id));
+      await batch.commit();
+      if (editingNoteId === note.id) resetNoteForm();
+      await loadAdminNotes();
+      onNotesChanged();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `notes/${note.id}`);
+    }
+  };
+
+  const handleSeedSamplesToDb = async () => {
+    if (!user || !isVerifiedAdmin) return;
+    setSeedingSamples(true);
+    try {
+      for (const sample of SAMPLE_NOTES) {
+        const batch = writeBatch(db);
+        const noteRef = doc(db, 'notes', sample.id);
+        batch.set(noteRef, {
+          title: sample.title,
+          grade: sample.grade,
+          subject: sample.subject,
+          description: sample.description,
+          price: sample.price,
+          ...(sample.originalPrice ? { originalPrice: sample.originalPrice } : {}),
+          pageCount: sample.pageCount,
+          previewCount: 7,
+          coverUrl: sample.coverUrl,
+          isPublished: true,
+          hasDriveSource: false,
+          ownerUid: user.uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        (sample.samplePages || []).slice(0, 7).forEach((svgUrl, idx) => {
+          batch.set(doc(db, 'notes', sample.id, 'previewPages', `page_${idx + 1}`), {
+            pageNumber: idx + 1,
+            imageDataUrl: svgUrl,
+            updatedAt: serverTimestamp(),
+          });
+        });
+        await batch.commit();
+      }
+      await loadAdminNotes();
+      onNotesChanged();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'notes');
+    } finally {
+      setSeedingSamples(false);
+    }
+  };
+
+  const persistStoreSettings = async (
+    nextSettings: StoreSettings,
+    targetFeedback: 'settings' | 'stages'
+  ) => {
+    if (!isVerifiedAdmin) return;
+
+    const cleanPhone = nextSettings.whatsappNumber.replace(/[^0-9]/g, '');
+    if (!WHATSAPP_PATTERN.test(cleanPhone)) {
+      const msg =
+        'يرجى إدخال رقم واتساب دولي صحيح بالأرقام فقط (8 إلى 20 رقماً، مثال: 966541334071).';
+      if (targetFeedback === 'settings') setSettingsStatusMsg(msg);
+      else setStagesStatusMsg(msg);
+      return;
+    }
+
+    const payload: StoreSettings = {
+      storeName: nextSettings.storeName.trim().slice(0, FIELD_LIMITS.storeNameMax) || 'مكتبة المذكرات',
+      tagline: nextSettings.tagline.trim().slice(0, FIELD_LIMITS.taglineMax),
+      tiktokHandle: nextSettings.tiktokHandle.trim().slice(0, FIELD_LIMITS.tiktokHandleMax),
+      whatsappNumber: cleanPhone,
+      currency: nextSettings.currency.trim().slice(0, FIELD_LIMITS.currencyMax) || 'ر.س',
+      transferTitle:
+        nextSettings.transferTitle.trim().slice(0, FIELD_LIMITS.transferTitleMax) ||
+        'واتساب مباشر',
+      transferInstructions: nextSettings.transferInstructions
+        .trim()
+        .slice(0, FIELD_LIMITS.transferInstructionsMax),
+      transferAccountNumber: nextSettings.transferAccountNumber
+        .trim()
+        .slice(0, FIELD_LIMITS.transferAccountMax),
+      transferAccountName: nextSettings.transferAccountName
+        .trim()
+        .slice(0, FIELD_LIMITS.transferAccountNameMax),
+      closedStages: Array.from(new Set(nextSettings.closedStages || [])).slice(0, 10),
+      closedGrades: Array.from(new Set(nextSettings.closedGrades || [])).slice(0, 20),
+      closedStageMessage: (nextSettings.closedStageMessage || '')
+        .trim()
+        .slice(0, FIELD_LIMITS.closedStageMessageMax),
+    };
+
+    setSavingSettings(true);
+    setSettingsStatusMsg('');
+    setStagesStatusMsg('');
+    try {
+      await setDoc(doc(db, 'storeSettings', 'main'), {
+        ...payload,
+        updatedAt: serverTimestamp(),
+      });
+      onSettingsUpdated(payload);
+      if (targetFeedback === 'settings') {
+        setSettingsStatusMsg('تم حفظ الاسم والهوية وحساب تيك توك ورقم الواتساب.');
+      } else {
+        setStagesStatusMsg('تم تحديث حالة فتح وغلق المراحل والصفوف في المتجر فوراً.');
+      }
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'storeSettings/main');
+    } finally {
+      setSavingSettings(false);
+    }
+  };
+
+  const handleSaveSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await persistStoreSettings(settingsForm, 'settings');
+  };
+
+  const handleToggleStage = (stageId: StageId) => {
+    const currentlyClosed = settingsForm.closedStages.includes(stageId);
+    const nextClosedStages = currentlyClosed
+      ? settingsForm.closedStages.filter((id) => id !== stageId)
+      : [...settingsForm.closedStages, stageId];
+    setSettingsForm({ ...settingsForm, closedStages: nextClosedStages });
+    setStagesStatusMsg('');
+  };
+
+  const handleToggleGrade = (gradeLabel: string) => {
+    const currentlyClosed = settingsForm.closedGrades.includes(gradeLabel);
+    const nextClosedGrades = currentlyClosed
+      ? settingsForm.closedGrades.filter((g) => g !== gradeLabel)
+      : [...settingsForm.closedGrades, gradeLabel];
+    setSettingsForm({ ...settingsForm, closedGrades: nextClosedGrades });
+    setStagesStatusMsg('');
+  };
+
+  const handleOpenPrimaryToSecondSec = () => {
+    setSettingsForm({
+      ...settingsForm,
+      closedStages: [],
+      closedGrades: ['الصف الثالث الثانوي'],
+    });
+    setStagesStatusMsg('');
+  };
+
+  const handleOpenAllStagesAndGrades = () => {
+    setSettingsForm({
+      ...settingsForm,
+      closedStages: [],
+      closedGrades: [],
+    });
+    setStagesStatusMsg('');
+  };
+
+  if (!authReady) {
+    return (
+      <div className="max-w-3xl mx-auto px-6 py-20 text-center">
+        <Loader2 className="w-7 h-7 animate-spin text-[#0F5C4D] mx-auto mb-3" />
+        <p className="text-sm text-[#5C5A54]">جارٍ التحقق من الجلسة...</p>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <div className="max-w-md mx-auto px-6 py-20">
+        <div className="bg-white border border-[#E5E3DC] rounded-xl p-8 text-center">
+          <div className="w-12 h-12 rounded-full bg-[#0F5C4D]/10 text-[#0F5C4D] flex items-center justify-center mx-auto mb-4">
+            <ShieldCheck className="w-6 h-6" />
+          </div>
+          <h2 className="text-xl font-bold text-[#141413] mb-2">لوحة تحكم البائع</h2>
+          <p className="text-sm text-[#5C5A54] leading-relaxed mb-6">
+            سجّل دخولك بحساب Google المعتمد لإضافة المذكرات وروابط Google Drive والتحكم في فتح وغلق المراحل والصفوف.
+          </p>
+          {authError && (
+            <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg p-3 mb-4">
+              {authError}
+            </p>
+          )}
+          <button
+            type="button"
+            onClick={handleGoogleLogin}
+            className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-sm font-semibold rounded-lg transition-colors"
+          >
+            <LogIn className="w-4 h-4" />
+            <span>تسجيل الدخول بحساب Google</span>
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (!isVerifiedAdmin) {
+    return (
+      <div className="max-w-md mx-auto px-6 py-20">
+        <div className="bg-white border border-[#E5E3DC] rounded-xl p-8 text-center">
+          <h2 className="text-lg font-bold text-[#141413] mb-2">حساب غير مخول للإدارة</h2>
+          <p className="text-sm text-[#5C5A54] mb-6">
+            أنت مسجل حالياً بالبريد <span className="font-mono-num">{user.email}</span>. لوحة الإدارة مخصصة لصاحب المتجر فقط.
+          </p>
+          <button
+            type="button"
+            onClick={() => signOut(auth)}
+            className="inline-flex items-center gap-2 px-5 py-2.5 bg-[#141413] text-white text-sm font-medium rounded-lg hover:bg-[#2A2926] transition-colors"
+          >
+            <LogOut className="w-4 h-4" />
+            <span>تسجيل الخروج</span>
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-10 space-y-8">
+      {/* Admin Subheader */}
+      <div className="flex flex-wrap items-center justify-between gap-4 pb-6 border-b border-[#E5E3DC]">
+        <div>
+          <h1 className="text-2xl font-bold text-[#141413]">لوحة إدارة المذكرات والمراحل</h1>
+          <p className="text-sm text-[#5C5A54] mt-1">
+            أضف مذكراتك وتحكم في فتح وغلق المراحل من الصف الأول الابتدائي حتى الثاني الثانوي.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-1 p-1 bg-[#F2EFE9] rounded-lg">
+            <button
+              type="button"
+              onClick={() => setActiveTab('notes')}
+              className={`px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                activeTab === 'notes'
+                  ? 'bg-white text-[#141413] shadow-sm'
+                  : 'text-[#5C5A54] hover:text-[#141413]'
+              }`}
+            >
+              إدارة المذكرات
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('stages')}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                activeTab === 'stages'
+                  ? 'bg-white text-[#141413] shadow-sm'
+                  : 'text-[#5C5A54] hover:text-[#141413]'
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5" />
+              <span>فتح وغلق المراحل</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('settings')}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                activeTab === 'settings'
+                  ? 'bg-white text-[#141413] shadow-sm'
+                  : 'text-[#5C5A54] hover:text-[#141413]'
+              }`}
+            >
+              <Settings className="w-3.5 h-3.5" />
+              <span>الهوية والواتساب</span>
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={onOpenStorefront}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#141413] hover:bg-[#F2EFE9] border border-[#E5E3DC] bg-white rounded-lg transition-colors whitespace-nowrap shrink-0"
+          >
+            <Store className="w-3.5 h-3.5" />
+            <span>العودة للمتجر</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => signOut(auth)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#5C5A54] hover:text-[#141413] border border-[#E5E3DC] bg-white rounded-lg transition-colors whitespace-nowrap shrink-0"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span>خروج</span>
+          </button>
+        </div>
+      </div>
+
+      {activeTab === 'notes' ? (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+          {/* Add / Edit Note Form */}
+          <form
+            onSubmit={handleSaveNote}
+            className="lg:col-span-5 bg-white border border-[#E5E3DC] rounded-xl p-6 space-y-5"
+          >
+            <div className="flex items-center justify-between gap-2 pb-4 border-b border-[#E5E3DC]">
+              <h2 className="text-base font-bold text-[#141413]">
+                {editingNoteId ? 'تعديل المذكرة' : 'إضافة مذكرة جديدة'}
+              </h2>
+              {editingNoteId && (
+                <button
+                  type="button"
+                  onClick={() => resetNoteForm()}
+                  className="text-xs font-semibold text-[#0F5C4D] hover:underline"
+                >
+                  إلغاء التعديل
+                </button>
+              )}
+            </div>
+
+            {/* Google Drive Extractor Box */}
+            <div className="bg-[#FAF9F6] border border-[#E5E3DC] rounded-lg p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-[#141413] inline-flex items-center gap-1.5">
+                  <Link2 className="w-4 h-4 text-[#0F5C4D]" />
+                  <span>رابط ملف PDF من Google Drive (سري)</span>
+                </span>
+              </div>
+
+              <input
+                type="url"
+                value={driveUrl}
+                onChange={(e) => setDriveUrl(e.target.value)}
+                maxLength={FIELD_LIMITS.driveUrlMax}
+                placeholder="https://drive.google.com/file/d/..."
+                dir="ltr"
+                className="w-full px-3 py-2 bg-white border border-[#E5E3DC] rounded-lg text-xs text-[#141413] font-mono-num focus:outline-none focus:border-[#0F5C4D]"
+              />
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleExtractDrive}
+                  disabled={extracting}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#0F5C4D] hover:bg-[#0A4237] disabled:opacity-60 text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
+                >
+                  {extracting ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Sparkles className="w-3.5 h-3.5" />
+                  )}
+                  <span>استخراج 7 صفحات كصور</span>
+                </button>
+
+                <label className="inline-flex items-center gap-1.5 px-3 py-2 bg-white border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-xs font-semibold rounded-lg cursor-pointer transition-colors whitespace-nowrap shrink-0">
+                  <FileUp className="w-3.5 h-3.5 text-[#5C5A54]" />
+                  <span>أو رفع PDF محلي</span>
+                  <input
+                    type="file"
+                    accept="application/pdf"
+                    onChange={handleUploadPdfFallback}
+                    className="sr-only"
+                  />
+                </label>
+              </div>
+
+              <p className="text-[11px] text-[#5C5A54] leading-relaxed">
+                اجعل مشاركة الملف في Drive: «أي شخص لديه الرابط». سيتم استخراج أول 7 صفحات كصور بعلامة مائية تلقائياً.
+              </p>
+
+              {extractError && (
+                <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-md p-2.5">
+                  {extractError}
+                </p>
+              )}
+
+              {extractedPages.length > 0 && (
+                <div className="pt-2">
+                  <div className="text-xs font-semibold text-[#0F5C4D] mb-2">
+                    تم تجهيز {extractedPages.length} صفحات معاينة محمية:
+                  </div>
+                  <div className="grid grid-cols-7 gap-1.5">
+                    {extractedPages.map((src, i) => (
+                      <div
+                        key={i}
+                        className="aspect-[3/4] rounded border border-[#E5E3DC] overflow-hidden bg-white"
+                      >
+                        <img
+                          src={src}
+                          alt={`معاينة ${i + 1}`}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Metadata Fields */}
+            <div className="space-y-3.5">
+              <label className="block">
+                <span className="block text-xs font-semibold text-[#141413] mb-1">عنوان المذكرة</span>
+                <input
+                  type="text"
+                  required
+                  maxLength={FIELD_LIMITS.titleMax}
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder="مثال: مذكرة اللغة العربية الشاملة"
+                  className="w-full px-3 py-2 border border-[#E5E3DC] rounded-lg text-sm focus:outline-none focus:border-[#0F5C4D]"
+                />
+              </label>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="block">
+                  <span className="block text-xs font-semibold text-[#141413] mb-1">الصف الدراسي</span>
+                  <select
+                    value={grade}
+                    onChange={(e) => setGrade(e.target.value)}
+                    className="w-full px-3 py-2 border border-[#E5E3DC] rounded-lg text-sm bg-white focus:outline-none focus:border-[#0F5C4D]"
+                  >
+                    {EDUCATION_STAGES.map((stage) => (
+                      <optgroup key={stage.id} label={stage.label}>
+                        {stage.grades.map((g) => (
+                          <option key={g} value={g}>
+                            {g} {isGradeOpen(g, settings) ? '' : '(مغلق)'}
+                          </option>
+                        ))}
+                      </optgroup>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="block">
+                  <span className="block text-xs font-semibold text-[#141413] mb-1">المادة</span>
+                  <input
+                    type="text"
+                    required
+                    maxLength={FIELD_LIMITS.subjectMax}
+                    value={subject}
+                    onChange={(e) => setSubject(e.target.value)}
+                    placeholder="الرياضيات / العلوم / العربي"
+                    className="w-full px-3 py-2 border border-[#E5E3DC] rounded-lg text-sm focus:outline-none focus:border-[#0F5C4D]"
+                  />
+                </label>
+              </div>
+
+              <div className="grid grid-cols-3 gap-3">
+                <label className="block">
+                  <span className="block text-xs font-semibold text-[#141413] mb-1">
+                    السعر ({settingsForm.currency})
+                  </span>
+                  <input
+                    type="number"
+                    min={0}
+                    required
+                    value={price}
+                    onChange={(e) => setPrice(e.target.value)}
+                    className="w-full px-3 py-2 border border-[#E5E3DC] rounded-lg text-sm font-mono-num focus:outline-none focus:border-[#0F5C4D]"
+                  />
+                </label>
+
+                <label className="block">
+                  <span className="block text-xs font-semibold text-[#141413] mb-1">قبل الخصم</span>
+                  <input
+                    type="number"
+                    min={0}
+                    value={originalPrice}
+                    onChange={(e) => setOriginalPrice(e.target.value)}
+                    placeholder="اختياري"
+                    className="w-full px-3 py-2 border border-[#E5E3DC] rounded-lg text-sm font-mono-num focus:outline-none focus:border-[#0F5C4D]"
+                  />
+                </label>
+
+                <label className="block">
+                  <span className="block text-xs font-semibold text-[#141413] mb-1">عدد الصفحات</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={5000}
+                    required
+                    value={pageCount}
+                    onChange={(e) => setPageCount(e.target.value)}
+                    className="w-full px-3 py-2 border border-[#E5E3DC] rounded-lg text-sm font-mono-num focus:outline-none focus:border-[#0F5C4D]"
+                  />
+                </label>
+              </div>
+
+              <div className="bg-[#FAF9F6] border border-[#E5E3DC] rounded-lg p-3.5 space-y-2.5">
+                <span className="block text-xs font-semibold text-[#141413]">
+                  غلاف المذكرة الذي يظهر في المتجر
+                </span>
+                <div className="flex items-center gap-3.5">
+                  <div className="w-16 h-22 rounded-md border border-[#E5E3DC] bg-white overflow-hidden flex items-center justify-center shrink-0">
+                    {coverUrl ? (
+                      <img
+                        src={coverUrl}
+                        alt="معاينة الغلاف"
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-contain"
+                      />
+                    ) : (
+                      <span className="text-[10px] text-[#8E8B82] text-center px-1">
+                        تلقائياً من صفحة 1
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex flex-col gap-2">
+                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-xs font-semibold rounded-md cursor-pointer transition-colors whitespace-nowrap">
+                      <ImagePlus className="w-3.5 h-3.5 text-[#0F5C4D]" />
+                      <span>اختيار صورة غلاف مخصصة</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={handleCustomCoverUpload}
+                        className="sr-only"
+                      />
+                    </label>
+                    {(extractedPages.length > 0 || editingNoteId) && (
+                      <button
+                        type="button"
+                        onClick={handleUseFirstPageAsCover}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#5C5A54] hover:text-[#141413] text-xs font-semibold rounded-md transition-colors whitespace-nowrap"
+                      >
+                        <span>استخدام الصفحة 1 من المذكرة كغلاف</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <label className="block">
+                <span className="block text-xs font-semibold text-[#141413] mb-1">وصف المذكرة</span>
+                <textarea
+                  rows={3}
+                  maxLength={FIELD_LIMITS.descriptionMax}
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder="أهم الدروس والتمارين التي تغطيها المذكرة..."
+                  className="w-full px-3 py-2 border border-[#E5E3DC] rounded-lg text-sm focus:outline-none focus:border-[#0F5C4D]"
+                />
+              </label>
+
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={isPublished}
+                  onChange={(e) => setIsPublished(e.target.checked)}
+                  className="w-4 h-4 accent-[#0F5C4D]"
+                />
+                <span className="text-xs font-semibold text-[#141413]">
+                  نشر المذكرة فوراً في المتجر للزوار
+                </span>
+              </label>
+            </div>
+
+            {formError && (
+              <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg p-3">
+                {formError}
+              </p>
+            )}
+
+            {noteStatusMsg && (
+              <div className="bg-[#0F5C4D]/10 border border-[#0F5C4D]/25 rounded-lg p-3.5 space-y-2.5">
+                <p className="text-xs text-[#0F5C4D] font-bold">{noteStatusMsg}</p>
+                {lastSavedNote && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onPreviewNote(lastSavedNote)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-semibold rounded-md transition-colors"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>فتح ومعاينة الـ 7 صفحات الآن</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onOpenStorefront}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-[#E5E3DC] hover:bg-[#FAF9F6] text-[#141413] text-xs font-semibold rounded-md transition-colors"
+                    >
+                      <span>عرض في المتجر</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={savingNote || extracting}
+              className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 bg-[#141413] hover:bg-[#2A2926] disabled:opacity-60 text-white text-sm font-semibold rounded-lg transition-colors"
+            >
+              {savingNote || extracting ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : editingNoteId ? (
+                <Save className="w-4 h-4" />
+              ) : (
+                <Plus className="w-4 h-4" />
+              )}
+              <span>
+                {extracting
+                  ? 'جارٍ استخراج الصفحات من الرابط...'
+                  : savingNote
+                  ? 'جارٍ الحفظ والنشر...'
+                  : editingNoteId
+                  ? 'حفظ التعديلات'
+                  : 'حفظ ونشر المذكرة'}
+              </span>
+            </button>
+          </form>
+
+          {/* Existing Notes List */}
+          <div className="lg:col-span-7 space-y-4">
+            <div className="flex items-center justify-between gap-4">
+              <h2 className="text-base font-bold text-[#141413]">
+                المذكرات المحفوظة ({adminNotes.length})
+              </h2>
+              {adminNotes.length === 0 && !loadingNotes && (
+                <button
+                  type="button"
+                  onClick={handleSeedSamplesToDb}
+                  disabled={seedingSamples}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#0F5C4D]/10 text-[#0F5C4D] hover:bg-[#0F5C4D]/15 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
+                >
+                  {seedingSamples ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Plus className="w-3.5 h-3.5" />
+                  )}
+                  <span>استيراد المذكرات النموذجية</span>
+                </button>
+              )}
+            </div>
+
+            {loadingNotes ? (
+              <div className="bg-white border border-[#E5E3DC] rounded-xl p-10 text-center">
+                <Loader2 className="w-6 h-6 animate-spin text-[#0F5C4D] mx-auto mb-2" />
+                <p className="text-xs text-[#5C5A54]">جارٍ تحميل قائمة المذكرات...</p>
+              </div>
+            ) : adminNotes.length === 0 ? (
+              <div className="bg-white border border-[#E5E3DC] rounded-xl p-10 text-center">
+                <p className="text-sm font-medium text-[#141413] mb-1">لا توجد مذكرات مضافة بعد</p>
+                <p className="text-xs text-[#5C5A54]">
+                  أضف أول مذكرة عبر لصق رابط Google Drive في النموذج المجاور، أو استورد النماذج الجاهزة للتعديل عليها.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {adminNotes.map((note) => {
+                  const gradeCurrentlyOpen = isGradeOpen(note.grade, settings);
+                  return (
+                    <div
+                      key={note.id}
+                      className="bg-white border border-[#E5E3DC] rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                    >
+                      <div className="flex items-center gap-3.5 min-w-0">
+                        <img
+                          src={note.coverUrl || COVER_PRESETS[0].url}
+                          alt={note.title}
+                          referrerPolicy="no-referrer"
+                          className="w-12 h-16 rounded-md object-contain bg-[#FAF9F6] border border-[#E5E3DC] shrink-0"
+                        />
+                        <div className="min-w-0">
+                          <div className="text-xs text-[#5C5A54] flex flex-wrap items-center gap-1.5">
+                            <span>{note.grade}</span>
+                            <span aria-hidden="true">·</span>
+                            <span>{note.subject}</span>
+                            <span aria-hidden="true">·</span>
+                            <span className="font-mono-num">
+                              {note.price} {settingsForm.currency}
+                            </span>
+                            <span aria-hidden="true">·</span>
+                            <span>
+                              {!note.isPublished
+                                ? 'مسودة مخفية'
+                                : gradeCurrentlyOpen
+                                ? 'منشورة ومفتوحة'
+                                : 'المرحلة مغلقة'}
+                            </span>
+                          </div>
+                          <h3 className="text-sm font-bold text-[#141413] truncate mt-0.5">
+                            {note.title}
+                          </h3>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => onPreviewNote(note)}
+                          title="معاينة 7 صفحات"
+                          className="p-2 text-[#5C5A54] hover:text-[#141413] hover:bg-[#F2EFE9] rounded-lg transition-colors"
+                        >
+                          <Eye className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleTogglePublish(note)}
+                          title={note.isPublished ? 'إخفاء عن المتجر' : 'نشر في المتجر'}
+                          className="p-2 text-[#5C5A54] hover:text-[#141413] hover:bg-[#F2EFE9] rounded-lg transition-colors"
+                        >
+                          {note.isPublished ? (
+                            <EyeOff className="w-4 h-4" />
+                          ) : (
+                            <Check className="w-4 h-4 text-[#0F5C4D]" />
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleEditNote(note)}
+                          title="تعديل"
+                          className="p-2 text-[#5C5A54] hover:text-[#0F5C4D] hover:bg-[#F2EFE9] rounded-lg transition-colors"
+                        >
+                          <Pencil className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteNote(note)}
+                          title="حذف"
+                          className="p-2 text-[#5C5A54] hover:text-red-700 hover:bg-red-50 rounded-lg transition-colors"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      ) : activeTab === 'stages' ? (
+        /* Stages & Grades Open / Close Control Panel */
+        <div className="space-y-6">
+          <div className="flex flex-wrap items-center justify-between gap-4 bg-white border border-[#E5E3DC] rounded-xl p-5">
+            <div>
+              <h2 className="text-lg font-bold text-[#141413]">
+                التحكم في فتح وغلق المراحل والصفوف الدراسية
+              </h2>
+              <p className="text-xs text-[#5C5A54] mt-1">
+                يمكنك فتح أو غلق أي مرحلة بالكامل أو أي صف دراسي محدد (من الأول الابتدائي حتى الثاني الثانوي). الصفوف المغلقة تُمنع من المعاينة والشراء للزوار.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleOpenPrimaryToSecondSec}
+                className="px-3.5 py-2 bg-[#F2EFE9] hover:bg-[#E5E3DC] text-[#141413] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
+              >
+                فتح (1 ابتدائي — 2 ثانوي)
+              </button>
+              <button
+                type="button"
+                onClick={handleOpenAllStagesAndGrades}
+                className="px-3.5 py-2 bg-[#F2EFE9] hover:bg-[#E5E3DC] text-[#141413] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
+              >
+                فتح كل المراحل
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            {EDUCATION_STAGES.map((stage) => {
+              const stageOpen = isStageOpen(stage.id, settingsForm);
+              return (
+                <div
+                  key={stage.id}
+                  className="bg-white border border-[#E5E3DC] rounded-xl p-5 flex flex-col gap-4"
+                >
+                  <div className="flex items-center justify-between gap-3 pb-3.5 border-b border-[#E5E3DC]">
+                    <div>
+                      <h3 className="text-base font-bold text-[#141413]">{stage.label}</h3>
+                      <p className="text-xs text-[#5C5A54] mt-0.5">
+                        {stageOpen ? 'المرحلة مفتوحة للطلاب' : 'المرحلة مغلقة بالكامل'}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleStage(stage.id)}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                        stageOpen
+                          ? 'bg-[#0F5C4D] text-white hover:bg-[#0A4237]'
+                          : 'bg-[#141413] text-white hover:bg-[#2A2926]'
+                      }`}
+                    >
+                      {stageOpen ? (
+                        <LockOpen className="w-3.5 h-3.5" />
+                      ) : (
+                        <Lock className="w-3.5 h-3.5" />
+                      )}
+                      <span>{stageOpen ? 'مفتوحة' : 'مغلقة'}</span>
+                    </button>
+                  </div>
+
+                  <div className="space-y-2">
+                    {stage.grades.map((gradeLabel) => {
+                      const gradeOpen =
+                        stageOpen && !settingsForm.closedGrades.includes(gradeLabel);
+                      const gradeIndividuallyOpen =
+                        !settingsForm.closedGrades.includes(gradeLabel);
+
+                      return (
+                        <div
+                          key={gradeLabel}
+                          className="flex items-center justify-between gap-2 px-3 py-2.5 bg-[#FAF9F6] border border-[#E5E3DC] rounded-lg"
+                        >
+                          <span
+                            className={`text-xs font-semibold ${
+                              gradeOpen ? 'text-[#141413]' : 'text-[#5C5A54]'
+                            }`}
+                          >
+                            {gradeLabel}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={!stageOpen}
+                            onClick={() => handleToggleGrade(gradeLabel)}
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 disabled:opacity-50 ${
+                              gradeIndividuallyOpen
+                                ? 'bg-white border border-[#0F5C4D]/30 text-[#0F5C4D] hover:bg-[#0F5C4D]/10'
+                                : 'bg-[#E5E3DC] text-[#5C5A54] hover:text-[#141413]'
+                            }`}
+                          >
+                            {gradeIndividuallyOpen ? (
+                              <>
+                                <LockOpen className="w-3 h-3" />
+                                <span>مفتوح</span>
+                              </>
+                            ) : (
+                              <>
+                                <Lock className="w-3 h-3" />
+                                <span>مغلق</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="bg-white border border-[#E5E3DC] rounded-xl p-6 space-y-4">
+            <label className="block">
+              <span className="block text-xs font-semibold text-[#141413] mb-1.5">
+                الرسالة التي تظهر للطلاب عند فتح مرحلة أو صف مغلق
+              </span>
+              <input
+                type="text"
+                maxLength={FIELD_LIMITS.closedStageMessageMax}
+                value={settingsForm.closedStageMessage}
+                onChange={(e) =>
+                  setSettingsForm({ ...settingsForm, closedStageMessage: e.target.value })
+                }
+                placeholder="هذه المرحلة مغلقة حالياً من إدارة المتجر..."
+                className="w-full px-3.5 py-2.5 border border-[#E5E3DC] rounded-lg text-sm focus:outline-none focus:border-[#0F5C4D]"
+              />
+            </label>
+
+            {stagesStatusMsg && (
+              <p className="text-xs font-medium text-[#0F5C4D] bg-[#0F5C4D]/10 rounded-lg p-3">
+                {stagesStatusMsg}
+              </p>
+            )}
+
+            <button
+              type="button"
+              disabled={savingSettings}
+              onClick={() => persistStoreSettings(settingsForm, 'stages')}
+              className="inline-flex items-center gap-2 px-6 py-3 bg-[#0F5C4D] hover:bg-[#0A4237] disabled:opacity-60 text-white text-sm font-semibold rounded-lg transition-colors"
+            >
+              {savingSettings ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Save className="w-4 h-4" />
+              )}
+              <span>حفظ حالة المراحل والصفوف</span>
+            </button>
+          </div>
+        </div>
+      ) : (
+        /* Simplified Store Identity & WhatsApp Settings Form */
+        <form
+          onSubmit={handleSaveSettings}
+          className="max-w-xl bg-white border border-[#E5E3DC] rounded-xl p-6 sm:p-8 space-y-5"
+        >
+          <div>
+            <h2 className="text-lg font-bold text-[#141413]">
+              الهوية وحساب تيك توك ورقم الواتساب
+            </h2>
+            <p className="text-xs text-[#5C5A54] mt-1">
+              تظهر هذه البيانات في أعلى المتجر، ويُحوَّل الطلاب عند الشراء مباشرة إلى رقم الواتساب برسالة تشمل اسم المذكرة والسعر.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <label className="block">
+              <span className="block text-xs font-semibold text-[#141413] mb-1">اسمك / اسم المتجر</span>
+              <input
+                type="text"
+                required
+                maxLength={FIELD_LIMITS.storeNameMax}
+                value={settingsForm.storeName}
+                onChange={(e) => setSettingsForm({ ...settingsForm, storeName: e.target.value })}
+                className="w-full px-3.5 py-2 border border-[#E5E3DC] rounded-lg text-sm focus:outline-none focus:border-[#0F5C4D]"
+              />
+            </label>
+
+            <label className="block">
+              <span className="block text-xs font-semibold text-[#141413] mb-1">حساب تيك توك</span>
+              <input
+                type="text"
+                maxLength={FIELD_LIMITS.tiktokHandleMax}
+                value={settingsForm.tiktokHandle}
+                onChange={(e) => setSettingsForm({ ...settingsForm, tiktokHandle: e.target.value })}
+                placeholder="@username"
+                dir="ltr"
+                className="w-full px-3.5 py-2 border border-[#E5E3DC] rounded-lg text-sm focus:outline-none focus:border-[#0F5C4D]"
+              />
+            </label>
+          </div>
+
+          <label className="block">
+            <span className="block text-xs font-semibold text-[#141413] mb-1">الهوية / نبذة مختصرة</span>
+            <input
+              type="text"
+              maxLength={FIELD_LIMITS.taglineMax}
+              value={settingsForm.tagline}
+              onChange={(e) => setSettingsForm({ ...settingsForm, tagline: e.target.value })}
+              className="w-full px-3.5 py-2 border border-[#E5E3DC] rounded-lg text-sm focus:outline-none focus:border-[#0F5C4D]"
+            />
+          </label>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <label className="block">
+              <span className="block text-xs font-semibold text-[#141413] mb-1">
+                رقم الواتساب (بالمفتاح الدولي بدون +)
+              </span>
+              <input
+                type="text"
+                required
+                dir="ltr"
+                maxLength={FIELD_LIMITS.whatsappMax}
+                value={settingsForm.whatsappNumber}
+                onChange={(e) =>
+                  setSettingsForm({ ...settingsForm, whatsappNumber: e.target.value })
+                }
+                placeholder="966541334071"
+                className="w-full px-3.5 py-2 border border-[#E5E3DC] rounded-lg text-sm font-mono-num focus:outline-none focus:border-[#0F5C4D]"
+              />
+            </label>
+
+            <label className="block">
+              <span className="block text-xs font-semibold text-[#141413] mb-1">العملة</span>
+              <input
+                type="text"
+                required
+                maxLength={FIELD_LIMITS.currencyMax}
+                value={settingsForm.currency}
+                onChange={(e) => setSettingsForm({ ...settingsForm, currency: e.target.value })}
+                placeholder="ر.س / ج.م"
+                className="w-full px-3.5 py-2 border border-[#E5E3DC] rounded-lg text-sm focus:outline-none focus:border-[#0F5C4D]"
+              />
+            </label>
+          </div>
+
+          {settingsStatusMsg && (
+            <p className="text-xs font-medium text-[#0F5C4D] bg-[#0F5C4D]/10 rounded-lg p-3">
+              {settingsStatusMsg}
+            </p>
+          )}
+
+          <button
+            type="submit"
+            disabled={savingSettings}
+            className="inline-flex items-center gap-2 px-6 py-3 bg-[#0F5C4D] hover:bg-[#0A4237] disabled:opacity-60 text-white text-sm font-semibold rounded-lg transition-colors"
+          >
+            {savingSettings ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Save className="w-4 h-4" />
+            )}
+            <span>حفظ البيانات</span>
+          </button>
+        </form>
+      )}
+    </div>
+  );
+}

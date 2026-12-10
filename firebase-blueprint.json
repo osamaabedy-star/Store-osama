@@ -1,0 +1,284 @@
+{
+  "entities": {
+    "StoreSettings": {
+      "title": "StoreSettings",
+      "description": "Public storefront configuration including brand name, WhatsApp number, and manual bank/wallet transfer details.",
+      "type": "object",
+      "properties": {
+        "storeName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "description": "Display name of the TikTok notes store."
+        },
+        "tagline": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 160,
+          "description": "Short storefront subtitle."
+        },
+        "tiktokHandle": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 60,
+          "description": "TikTok channel handle shown on the storefront."
+        },
+        "whatsappNumber": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 20,
+          "pattern": "^[0-9]{8,20}$",
+          "description": "Seller WhatsApp number in international digits without plus sign."
+        },
+        "currency": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16,
+          "description": "Currency symbol or label."
+        },
+        "transferTitle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "description": "Title for manual payment transfer section."
+        },
+        "transferInstructions": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 600,
+          "description": "Instructions for manual transfer payment before WhatsApp confirmation."
+        },
+        "transferAccountNumber": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120,
+          "description": "Wallet, InstaPay, STC Pay, or bank IBAN/account number."
+        },
+        "transferAccountName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 100,
+          "description": "Beneficiary name for manual transfers."
+        },
+        "closedStages": {
+          "type": "array",
+          "description": "Stage IDs currently closed by the seller."
+        },
+        "closedGrades": {
+          "type": "array",
+          "description": "Grade labels currently closed by the seller."
+        },
+        "closedStageMessage": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300,
+          "description": "Message shown to visitors when a stage or grade is closed."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": [
+        "storeName",
+        "whatsappNumber",
+        "currency",
+        "transferTitle",
+        "updatedAt"
+      ]
+    },
+    "Note": {
+      "title": "Note",
+      "description": "Public catalog entry for a study note PDF. Never contains the private Google Drive source URL.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120,
+          "description": "Title of the study note."
+        },
+        "grade": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60,
+          "description": "Academic grade or level."
+        },
+        "subject": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60,
+          "description": "Academic subject."
+        },
+        "description": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 800,
+          "description": "Detailed summary of what the note covers."
+        },
+        "price": {
+          "type": "number",
+          "description": "Current selling price."
+        },
+        "originalPrice": {
+          "type": "number",
+          "description": "Optional pre-discount price."
+        },
+        "pageCount": {
+          "type": "number",
+          "description": "Total number of pages in the full PDF."
+        },
+        "previewCount": {
+          "type": "number",
+          "description": "Number of preview page images available (up to 7)."
+        },
+        "coverUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120000,
+          "description": "Cover image data URL or asset path."
+        },
+        "isPublished": {
+          "type": "boolean",
+          "description": "Whether the note is visible to public visitors."
+        },
+        "hasDriveSource": {
+          "type": "boolean",
+          "description": "Indicates a Google Drive file is linked privately in noteSecrets."
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "UID of the seller who created the note."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": [
+        "title",
+        "grade",
+        "subject",
+        "price",
+        "pageCount",
+        "previewCount",
+        "isPublished",
+        "hasDriveSource",
+        "ownerUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PreviewPage": {
+      "title": "PreviewPage",
+      "description": "Single watermarked image of a preview page (pages 1-7 only) for a study note.",
+      "type": "object",
+      "properties": {
+        "pageNumber": {
+          "type": "number",
+          "description": "1-based page index between 1 and 7."
+        },
+        "imageDataUrl": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 900000,
+          "description": "Watermarked JPEG image data URL or asset path."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when preview image was generated."
+        }
+      },
+      "required": [
+        "pageNumber",
+        "imageDataUrl",
+        "updatedAt"
+      ]
+    },
+    "NoteSecret": {
+      "title": "NoteSecret",
+      "description": "Admin-only private document storing the protected Google Drive link away from public visitors.",
+      "type": "object",
+      "properties": {
+        "driveUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 1000,
+          "description": "Original Google Drive URL hidden from customers."
+        },
+        "driveFileId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 150,
+          "description": "Extracted Google Drive file identifier."
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "UID of the seller."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": [
+        "driveUrl",
+        "driveFileId",
+        "ownerUid",
+        "updatedAt"
+      ]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Optional explicit admin allowlist document keyed by UID.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin"]
+        }
+      },
+      "required": ["email", "role"]
+    }
+  },
+  "firestore": {
+    "/storeSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/StoreSettings" },
+      "description": "Public store metadata, WhatsApp number, and manual transfer details."
+    },
+    "/notes/{noteId}": {
+      "schema": { "$ref": "#/entities/Note" },
+      "description": "Public study note catalog entries (no Google Drive links)."
+    },
+    "/notes/{noteId}/previewPages/{pageId}": {
+      "schema": { "$ref": "#/entities/PreviewPage" },
+      "description": "First 7 watermarked preview page images for a study note."
+    },
+    "/noteSecrets/{noteId}": {
+      "schema": { "$ref": "#/entities/NoteSecret" },
+      "description": "Private Google Drive links restricted exclusively to admins."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Admin role records."
+    }
+  }
+}

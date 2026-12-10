@@ -1,0 +1,6 @@
+{
+  "name": "دار المذكرات",
+  "description": "متجر احترافي لعرض ومعاينة المذكرات الدراسية PDF بأمان مع تصفح أول 7 صفحات كصور والشراء عبر واتساب بالتحويل اليدوي.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

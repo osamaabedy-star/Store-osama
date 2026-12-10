@@ -1,0 +1,603 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Eye,
+  Lock,
+  MessageCircle,
+  Search,
+} from 'lucide-react';
+import { onAuthStateChanged, type User } from 'firebase/auth';
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  query,
+  where,
+} from 'firebase/firestore';
+import { auth, db, handleFirestoreError, OperationType, testConnection } from './lib/firebase';
+import { buildDirectWhatsAppUrl, buildWhatsAppUrl } from './lib/whatsapp';
+import { SAMPLE_NOTES } from './data/sampleNotes';
+import {
+  ALL_GRADES,
+  COVER_PRESETS,
+  DEFAULT_STORE_SETTINGS,
+  EDUCATION_STAGES,
+  getStageForGrade,
+  isGradeOpen,
+  isStageOpen,
+  type StageId,
+  type StoreSettings,
+  type StudyNote,
+} from './types';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { FlipbookViewerModal } from './components/FlipbookViewerModal';
+import { SellerDashboard } from './components/SellerDashboard';
+
+function isAdminRouteRequested(): boolean {
+  if (typeof window === 'undefined') return false;
+  const hash = window.location.hash.toLowerCase();
+  const params = new URLSearchParams(window.location.search);
+  return hash === '#admin' || params.has('admin');
+}
+
+function isLegacyPresetCover(coverUrl?: string): boolean {
+  return !coverUrl || coverUrl.startsWith('/src/assets/images/cover_');
+}
+
+function StorefrontApp() {
+  const [viewMode, setViewMode] = useState<'store' | 'admin'>(() =>
+    isAdminRouteRequested() ? 'admin' : 'store'
+  );
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+
+  const [settings, setSettings] = useState<StoreSettings>(DEFAULT_STORE_SETTINGS);
+  const [liveNotes, setLiveNotes] = useState<StudyNote[]>([]);
+  const [resolvedCovers, setResolvedCovers] = useState<Record<string, string>>({});
+  const [loadingCatalog, setLoadingCatalog] = useState(true);
+
+  const [selectedStage, setSelectedStage] = useState<'all' | StageId>('all');
+  const [selectedGrade, setSelectedGrade] = useState<string>('الكل');
+  const [searchTerm, setSearchTerm] = useState('');
+
+  const [previewNote, setPreviewNote] = useState<StudyNote | null>(null);
+
+  const secretTapRef = useRef<{ count: number; lastAt: number }>({ count: 0, lastAt: 0 });
+
+  const openHiddenAdmin = useCallback(() => {
+    setViewMode('admin');
+    if (typeof window !== 'undefined' && window.location.hash !== '#admin') {
+      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#admin`);
+    }
+  }, []);
+
+  const returnToStorefront = useCallback(() => {
+    setViewMode('store');
+    if (typeof window !== 'undefined' && window.location.hash === '#admin') {
+      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+    }
+  }, []);
+
+  useEffect(() => {
+    testConnection();
+    const unsub = onAuthStateChanged(auth, (currentUser) => {
+      setUser(currentUser);
+      setAuthReady(true);
+    });
+    return unsub;
+  }, []);
+
+  useEffect(() => {
+    const onHashChange = () => {
+      if (isAdminRouteRequested()) {
+        setViewMode('admin');
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey || e.altKey) && e.shiftKey && e.key.toLowerCase() === 'a') {
+        e.preventDefault();
+        setViewMode((prev) => {
+          if (prev === 'admin') {
+            window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+            return 'store';
+          }
+          window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#admin`);
+          return 'admin';
+        });
+      }
+    };
+
+    window.addEventListener('hashchange', onHashChange);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('hashchange', onHashChange);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, []);
+
+  const fetchStoreData = useCallback(async () => {
+    setLoadingCatalog(true);
+    try {
+      const settingsSnap = await getDoc(doc(db, 'storeSettings', 'main'));
+      if (settingsSnap.exists()) {
+        setSettings({
+          ...DEFAULT_STORE_SETTINGS,
+          ...(settingsSnap.data() as Partial<StoreSettings>),
+        });
+      }
+    } catch {
+      // Fallback gracefully to defaults if settings doc is not yet created
+    }
+
+    try {
+      const q = query(
+        collection(db, 'notes'),
+        where('isPublished', '==', true),
+        limit(50)
+      );
+      const snap = await getDocs(q);
+      const loaded = snap.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<StudyNote, 'id'>),
+      }));
+      setLiveNotes(loaded);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, 'notes');
+    } finally {
+      setLoadingCatalog(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchStoreData();
+  }, [fetchStoreData]);
+
+  // Automatically resolve the note's real Page 1 cover for any live note still storing a legacy preset cover
+  useEffect(() => {
+    let cancelled = false;
+    const notesNeedingCover = liveNotes.filter(
+      (n) => !n.isSample && isLegacyPresetCover(n.coverUrl) && !resolvedCovers[n.id]
+    );
+    if (notesNeedingCover.length === 0) return;
+
+    async function loadRealCovers() {
+      const updates: Record<string, string> = {};
+      await Promise.all(
+        notesNeedingCover.map(async (note) => {
+          try {
+            const p1Snap = await getDoc(doc(db, 'notes', note.id, 'previewPages', 'page_1'));
+            if (p1Snap.exists()) {
+              const p1 = p1Snap.data() as { imageDataUrl?: string };
+              if (p1.imageDataUrl) {
+                updates[note.id] = p1.imageDataUrl;
+              }
+            }
+          } catch {
+            // Keep graceful fallback
+          }
+        })
+      );
+      if (!cancelled && Object.keys(updates).length > 0) {
+        setResolvedCovers((prev) => ({ ...prev, ...updates }));
+      }
+    }
+
+    loadRealCovers();
+    return () => {
+      cancelled = true;
+    };
+  }, [liveNotes, resolvedCovers]);
+
+  const displayedNotes = useMemo(() => {
+    return liveNotes.length > 0 ? liveNotes : SAMPLE_NOTES;
+  }, [liveNotes]);
+
+  const visibleGrades = useMemo(() => {
+    if (selectedStage === 'all') {
+      return ALL_GRADES.filter((g) => isGradeOpen(g, settings));
+    }
+    const stageObj = EDUCATION_STAGES.find((s) => s.id === selectedStage);
+    return stageObj ? stageObj.grades : [];
+  }, [selectedStage, settings]);
+
+  const isCurrentSelectionClosed = useMemo(() => {
+    if (selectedStage !== 'all' && !isStageOpen(selectedStage, settings)) {
+      return true;
+    }
+    if (selectedGrade !== 'الكل' && !isGradeOpen(selectedGrade, settings)) {
+      return true;
+    }
+    return false;
+  }, [selectedStage, selectedGrade, settings]);
+
+  const filteredNotes = useMemo(() => {
+    if (isCurrentSelectionClosed) return [];
+
+    const term = searchTerm.trim().toLowerCase();
+    return displayedNotes.filter((note) => {
+      if (!isGradeOpen(note.grade, settings)) return false;
+
+      const noteStage = getStageForGrade(note.grade);
+      const matchesStage =
+        selectedStage === 'all' || (noteStage && noteStage.id === selectedStage);
+      const matchesGrade = selectedGrade === 'الكل' || note.grade === selectedGrade;
+      const matchesSearch =
+        !term ||
+        note.title.toLowerCase().includes(term) ||
+        note.subject.toLowerCase().includes(term) ||
+        note.grade.toLowerCase().includes(term);
+
+      return matchesStage && matchesGrade && matchesSearch;
+    });
+  }, [displayedNotes, selectedStage, selectedGrade, searchTerm, settings, isCurrentSelectionClosed]);
+
+  const handleStageSelect = (stageId: 'all' | StageId) => {
+    setSelectedStage(stageId);
+    setSelectedGrade('الكل');
+  };
+
+  const handleSecretFooterTap = () => {
+    const now = Date.now();
+    if (now - secretTapRef.current.lastAt > 2000) {
+      secretTapRef.current = { count: 1, lastAt: now };
+    } else {
+      const nextCount = secretTapRef.current.count + 1;
+      secretTapRef.current = { count: nextCount, lastAt: now };
+      if (nextCount >= 5) {
+        secretTapRef.current = { count: 0, lastAt: 0 };
+        openHiddenAdmin();
+      }
+    }
+  };
+
+  const directWaUrl = buildDirectWhatsAppUrl(settings);
+  const tiktokHandleClean = settings.tiktokHandle.replace(/^@/, '').trim();
+  const tiktokUrl = tiktokHandleClean
+    ? `https://www.tiktok.com/@${encodeURIComponent(tiktokHandleClean)}`
+    : '#catalog';
+
+  return (
+    <div className="min-h-screen flex flex-col bg-[#FAF9F6] text-[#141413]">
+      {/* Clean Minimal Top Bar (No repeated WhatsApp, No visible Admin button) */}
+      <header className="sticky top-0 z-30 bg-[#FAF9F6]/95 backdrop-blur-sm border-b border-[#E5E3DC]">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-8">
+          <button
+            type="button"
+            onClick={returnToStorefront}
+            className="text-lg font-extrabold tracking-tight text-[#141413] font-display whitespace-nowrap shrink-0"
+          >
+            {settings.storeName}
+          </button>
+
+          {viewMode === 'admin' ? (
+            <button
+              type="button"
+              onClick={returnToStorefront}
+              className="px-4 py-2 text-xs font-semibold text-white bg-[#141413] hover:bg-[#2A2926] rounded-lg transition-colors whitespace-nowrap shrink-0"
+            >
+              العودة للمتجر
+            </button>
+          ) : (
+            <a
+              href="#catalog"
+              className="text-sm font-semibold text-[#5C5A54] hover:text-[#141413] transition-colors whitespace-nowrap shrink-0"
+            >
+              المذكرات
+            </a>
+          )}
+        </div>
+      </header>
+
+      {viewMode === 'admin' ? (
+        <main className="flex-1">
+          <SellerDashboard
+            user={user}
+            authReady={authReady}
+            settings={settings}
+            onSettingsUpdated={(next) => setSettings(next)}
+            onNotesChanged={fetchStoreData}
+            onPreviewNote={(note) => setPreviewNote(note)}
+            onOpenStorefront={returnToStorefront}
+          />
+        </main>
+      ) : (
+        <main className="flex-1">
+          {/* Identity Card: Name, Identity, TikTok & Single General WhatsApp Side-by-Side */}
+          <section className="max-w-6xl mx-auto px-4 sm:px-6 pt-8 pb-6">
+            <div className="bg-white border border-[#E5E3DC] rounded-xl px-5 sm:px-7 py-6 flex flex-col md:flex-row md:items-center justify-between gap-5">
+              <div className="space-y-1.5">
+                <h1 className="text-2xl sm:text-3xl font-extrabold text-[#141413]">
+                  {settings.storeName}
+                </h1>
+                {settings.tagline && (
+                  <p className="text-sm text-[#5C5A54] max-w-2xl">
+                    {settings.tagline}
+                  </p>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                {settings.tiktokHandle && (
+                  <a
+                    href={tiktokUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    dir="ltr"
+                    className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <span>TikTok: {settings.tiktokHandle}</span>
+                  </a>
+                )}
+                <a
+                  href={directWaUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  <span dir="ltr" className="font-mono-num">
+                    {settings.whatsappNumber}
+                  </span>
+                </a>
+              </div>
+            </div>
+          </section>
+
+          {/* Simple Catalog with Stage & Grade Controls */}
+          <section id="catalog" className="max-w-6xl mx-auto px-4 sm:px-6 pb-14">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-5">
+              {/* Stage Segmented Filter Bar */}
+              <div className="flex items-center gap-1.5 overflow-x-auto">
+                <div className="inline-flex items-center gap-1 p-1 bg-[#F2EFE9] rounded-lg">
+                  <button
+                    type="button"
+                    onClick={() => handleStageSelect('all')}
+                    className={`px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                      selectedStage === 'all'
+                        ? 'bg-white text-[#141413] shadow-sm'
+                        : 'text-[#5C5A54] hover:text-[#141413]'
+                    }`}
+                  >
+                    جميع المراحل
+                  </button>
+                  {EDUCATION_STAGES.map((stage) => {
+                    const open = isStageOpen(stage.id, settings);
+                    return (
+                      <button
+                        key={stage.id}
+                        type="button"
+                        onClick={() => handleStageSelect(stage.id)}
+                        className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                          selectedStage === stage.id
+                            ? 'bg-white text-[#141413] shadow-sm'
+                            : 'text-[#5C5A54] hover:text-[#141413]'
+                        }`}
+                      >
+                        {!open && <Lock className="w-3 h-3 text-[#8E8B82]" />}
+                        <span>{stage.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="relative w-full md:w-64">
+                <Search className="w-4 h-4 text-[#5C5A54] absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="search"
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  placeholder="بحث عن مذكرة..."
+                  className="w-full pr-10 pl-3.5 py-2 bg-white border border-[#E5E3DC] rounded-lg text-sm text-[#141413] placeholder:text-[#8E8B82] focus:outline-none focus:border-[#0F5C4D]"
+                />
+              </div>
+            </div>
+
+            {/* Grade Filter Bar */}
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-2 mb-7">
+              <div className="inline-flex items-center gap-1 p-1 bg-white border border-[#E5E3DC] rounded-lg">
+                <button
+                  type="button"
+                  onClick={() => setSelectedGrade('الكل')}
+                  className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                    selectedGrade === 'الكل'
+                      ? 'bg-[#0F5C4D] text-white'
+                      : 'text-[#5C5A54] hover:text-[#141413]'
+                  }`}
+                >
+                  كل الصفوف
+                </button>
+                {visibleGrades.map((gradeItem) => {
+                  const open = isGradeOpen(gradeItem, settings);
+                  return (
+                    <button
+                      key={gradeItem}
+                      type="button"
+                      onClick={() => setSelectedGrade(gradeItem)}
+                      className={`inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                        selectedGrade === gradeItem
+                          ? 'bg-[#0F5C4D] text-white'
+                          : open
+                          ? 'text-[#5C5A54] hover:text-[#141413]'
+                          : 'text-[#8E8B82] hover:text-[#5C5A54]'
+                      }`}
+                    >
+                      {!open && <Lock className="w-3 h-3" />}
+                      <span>{gradeItem}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Closed Stage / Grade Gate */}
+            {isCurrentSelectionClosed ? (
+              <div className="bg-white border border-[#E5E3DC] rounded-xl p-10 text-center max-w-xl mx-auto">
+                <div className="w-11 h-11 rounded-full bg-[#F2EFE9] text-[#141413] flex items-center justify-center mx-auto mb-3.5">
+                  <Lock className="w-5 h-5" />
+                </div>
+                <h2 className="text-lg font-bold text-[#141413] mb-2">
+                  {selectedGrade !== 'الكل'
+                    ? `${selectedGrade} مغلق حالياً`
+                    : 'هذه المرحلة مغلقة حالياً'}
+                </h2>
+                <p className="text-sm text-[#5C5A54] mb-5">
+                  {settings.closedStageMessage || DEFAULT_STORE_SETTINGS.closedStageMessage}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => handleStageSelect('all')}
+                  className="px-5 py-2.5 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-semibold rounded-lg transition-colors"
+                >
+                  عرض المراحل المفتوحة
+                </button>
+              </div>
+            ) : loadingCatalog && liveNotes.length === 0 ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                {[1, 2, 3].map((i) => (
+                  <div
+                    key={i}
+                    className="bg-white border border-[#E5E3DC] rounded-xl p-4 h-[460px] animate-pulse"
+                  />
+                ))}
+              </div>
+            ) : filteredNotes.length === 0 ? (
+              <div className="bg-white border border-[#E5E3DC] rounded-xl p-10 text-center">
+                <p className="text-base font-bold text-[#141413] mb-2">
+                  لا توجد مذكرات متاحة في هذا الصف حالياً
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedStage('all');
+                    setSelectedGrade('الكل');
+                    setSearchTerm('');
+                  }}
+                  className="px-4 py-2 bg-[#0F5C4D] text-white text-xs font-semibold rounded-lg hover:bg-[#0A4237] transition-colors"
+                >
+                  عرض جميع المذكرات
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                {filteredNotes.map((note) => {
+                  const noteWaUrl = buildWhatsAppUrl(note, settings);
+                  const displayCover =
+                    resolvedCovers[note.id] ||
+                    (note.coverUrl && !isLegacyPresetCover(note.coverUrl) ? note.coverUrl : '') ||
+                    note.samplePages?.[0] ||
+                    note.coverUrl ||
+                    COVER_PRESETS[0].url;
+
+                  return (
+                    <article
+                      key={note.id}
+                      className="group bg-white border border-[#E5E3DC] rounded-xl overflow-hidden flex flex-col transition-transform duration-200 hover:-translate-y-0.5 hover:shadow-md"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setPreviewNote(note)}
+                        className="relative aspect-[3/4] w-full bg-[#F2EFE9] p-2 overflow-hidden flex items-center justify-center focus:outline-none"
+                      >
+                        <img
+                          src={displayCover}
+                          alt={note.title}
+                          referrerPolicy="no-referrer"
+                          draggable={false}
+                          className="w-full h-full object-contain rounded shadow-sm transition-transform duration-300 group-hover:scale-[1.02]"
+                        />
+                      </button>
+
+                      <div className="p-5 flex-1 flex flex-col">
+                        <div className="flex flex-wrap items-center gap-1.5 text-xs text-[#5C5A54] mb-1.5">
+                          <span>{note.grade}</span>
+                          <span aria-hidden="true">·</span>
+                          <span>{note.subject}</span>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-mono-num">{note.pageCount} صفحة</span>
+                        </div>
+
+                        <h2 className="text-base font-bold text-[#141413] leading-snug mb-4 flex-1">
+                          {note.title}
+                        </h2>
+
+                        <div className="pt-3.5 border-t border-[#E5E3DC] space-y-3">
+                          <div className="flex items-baseline justify-between gap-2">
+                            <span className="text-lg font-extrabold text-[#141413] font-mono-num">
+                              {note.price} {settings.currency}
+                            </span>
+                            {note.originalPrice && note.originalPrice > note.price && (
+                              <span className="text-xs text-[#5C5A54] line-through font-mono-num">
+                                {note.originalPrice} {settings.currency}
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-2.5">
+                            <button
+                              type="button"
+                              onClick={() => setPreviewNote(note)}
+                              className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                              <span>معاينة 7 صفحات</span>
+                            </button>
+
+                            <a
+                              href={noteWaUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
+                            >
+                              <MessageCircle className="w-3.5 h-3.5" />
+                              <span>شراء</span>
+                            </a>
+                          </div>
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        </main>
+      )}
+
+      {/* Minimal Footer (No repeated WhatsApp, Hidden Admin tap trigger on store title) */}
+      <footer className="border-t border-[#E5E3DC] bg-white">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-5 flex items-center justify-between gap-4 text-xs text-[#5C5A54]">
+          <span
+            onClick={handleSecretFooterTap}
+            className="select-none cursor-default"
+          >
+            {settings.storeName}
+          </span>
+          {settings.tiktokHandle && (
+            <span dir="ltr" className="text-[#5C5A54]">
+              {settings.tiktokHandle}
+            </span>
+          )}
+        </div>
+      </footer>
+
+      {/* Protected Full-Image 7-Page Flipbook Modal */}
+      {previewNote && (
+        <FlipbookViewerModal
+          note={previewNote}
+          settings={settings}
+          onClose={() => setPreviewNote(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <ErrorBoundary>
+      <StorefrontApp />
+    </ErrorBoundary>
+  );
+}
