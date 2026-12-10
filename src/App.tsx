@@ -16,7 +16,11 @@ import {
   where,
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType, testConnection } from './lib/firebase';
-import { buildDirectWhatsAppUrl, buildWhatsAppUrl } from './lib/whatsapp';
+import {
+  buildDirectWhatsAppUrl,
+  buildWhatsAppUrl,
+  formatWhatsAppDisplay,
+} from './lib/whatsapp';
 import { SAMPLE_NOTES } from './data/sampleNotes';
 import {
   ALL_GRADES,
@@ -256,6 +260,7 @@ function StorefrontApp() {
   };
 
   const directWaUrl = buildDirectWhatsAppUrl(settings);
+  const displayWaNumber = formatWhatsAppDisplay(settings.whatsappNumber);
   const tiktokHandleClean = settings.tiktokHandle.replace(/^@/, '').trim();
   const tiktokUrl = tiktokHandleClean
     ? `https://www.tiktok.com/@${encodeURIComponent(tiktokHandleClean)}`
@@ -263,36 +268,6 @@ function StorefrontApp() {
 
   return (
     <div className="min-h-screen flex flex-col bg-[#FAF9F6] text-[#141413]">
-      {/* Clean Minimal Top Bar (No repeated WhatsApp, No visible Admin button) */}
-      <header className="sticky top-0 z-30 bg-[#FAF9F6]/95 backdrop-blur-sm border-b border-[#E5E3DC]">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-8">
-          <button
-            type="button"
-            onClick={returnToStorefront}
-            className="text-lg font-extrabold tracking-tight text-[#141413] font-display whitespace-nowrap shrink-0"
-          >
-            {settings.storeName}
-          </button>
-
-          {viewMode === 'admin' ? (
-            <button
-              type="button"
-              onClick={returnToStorefront}
-              className="px-4 py-2 text-xs font-semibold text-white bg-[#141413] hover:bg-[#2A2926] rounded-lg transition-colors whitespace-nowrap shrink-0"
-            >
-              العودة للمتجر
-            </button>
-          ) : (
-            <a
-              href="#catalog"
-              className="text-sm font-semibold text-[#5C5A54] hover:text-[#141413] transition-colors whitespace-nowrap shrink-0"
-            >
-              المذكرات
-            </a>
-          )}
-        </div>
-      </header>
-
       {viewMode === 'admin' ? (
         <main className="flex-1">
           <SellerDashboard
@@ -307,28 +282,28 @@ function StorefrontApp() {
         </main>
       ) : (
         <main className="flex-1">
-          {/* Identity Card: Name, Identity, TikTok & Single General WhatsApp Side-by-Side */}
-          <section className="max-w-6xl mx-auto px-4 sm:px-6 pt-8 pb-6">
-            <div className="bg-white border border-[#E5E3DC] rounded-xl px-5 sm:px-7 py-6 flex flex-col md:flex-row md:items-center justify-between gap-5">
-              <div className="space-y-1.5">
-                <h1 className="text-2xl sm:text-3xl font-extrabold text-[#141413]">
+          {/* Single Identity Header Card (No duplicate top bar) */}
+          <section className="max-w-6xl mx-auto px-3 sm:px-6 pt-4 pb-4">
+            <div className="bg-white border border-[#E5E3DC] rounded-xl px-4 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h1 className="text-xl sm:text-2xl font-extrabold text-[#141413]">
                   {settings.storeName}
                 </h1>
                 {settings.tagline && (
-                  <p className="text-sm text-[#5C5A54] max-w-2xl">
+                  <p className="text-xs sm:text-sm text-[#5C5A54] mt-0.5">
                     {settings.tagline}
                   </p>
                 )}
               </div>
 
-              <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
                 {settings.tiktokHandle && (
                   <a
                     href={tiktokUrl}
                     target="_blank"
                     rel="noopener noreferrer"
                     dir="ltr"
-                    className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
                   >
                     <span>TikTok: {settings.tiktokHandle}</span>
                   </a>
@@ -337,27 +312,36 @@ function StorefrontApp() {
                   href={directWaUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-2 px-4 py-2.5 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
                 >
-                  <MessageCircle className="w-4 h-4" />
+                  <MessageCircle className="w-3.5 h-3.5" />
                   <span dir="ltr" className="font-mono-num">
-                    {settings.whatsappNumber}
+                    {displayWaNumber}
                   </span>
                 </a>
+                <button
+                  type="button"
+                  onClick={openHiddenAdmin}
+                  title="دخول الإدارة"
+                  aria-label="دخول الإدارة"
+                  className="p-2 text-[#8E8B82] hover:text-[#141413] hover:bg-[#FAF9F6] border border-transparent hover:border-[#E5E3DC] rounded-lg transition-colors shrink-0"
+                >
+                  <Lock className="w-4 h-4" />
+                </button>
               </div>
             </div>
           </section>
 
-          {/* Simple Catalog with Stage & Grade Controls */}
-          <section id="catalog" className="max-w-6xl mx-auto px-4 sm:px-6 pb-14">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-5">
+          {/* Compact Catalog with Stage & Grade Controls */}
+          <section id="catalog" className="max-w-6xl mx-auto px-3 sm:px-6 pb-10">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-3">
               {/* Stage Segmented Filter Bar */}
               <div className="flex items-center gap-1.5 overflow-x-auto">
                 <div className="inline-flex items-center gap-1 p-1 bg-[#F2EFE9] rounded-lg">
                   <button
                     type="button"
                     onClick={() => handleStageSelect('all')}
-                    className={`px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                    className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
                       selectedStage === 'all'
                         ? 'bg-white text-[#141413] shadow-sm'
                         : 'text-[#5C5A54] hover:text-[#141413]'
@@ -372,7 +356,7 @@ function StorefrontApp() {
                         key={stage.id}
                         type="button"
                         onClick={() => handleStageSelect(stage.id)}
-                        className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                        className={`inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
                           selectedStage === stage.id
                             ? 'bg-white text-[#141413] shadow-sm'
                             : 'text-[#5C5A54] hover:text-[#141413]'
@@ -386,25 +370,25 @@ function StorefrontApp() {
                 </div>
               </div>
 
-              <div className="relative w-full md:w-64">
-                <Search className="w-4 h-4 text-[#5C5A54] absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <div className="relative w-full md:w-56">
+                <Search className="w-3.5 h-3.5 text-[#5C5A54] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="search"
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
                   placeholder="بحث عن مذكرة..."
-                  className="w-full pr-10 pl-3.5 py-2 bg-white border border-[#E5E3DC] rounded-lg text-sm text-[#141413] placeholder:text-[#8E8B82] focus:outline-none focus:border-[#0F5C4D]"
+                  className="w-full pr-9 pl-3 py-1.5 bg-white border border-[#E5E3DC] rounded-lg text-xs text-[#141413] placeholder:text-[#8E8B82] focus:outline-none focus:border-[#0F5C4D]"
                 />
               </div>
             </div>
 
             {/* Grade Filter Bar */}
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-2 mb-7">
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 mb-5">
               <div className="inline-flex items-center gap-1 p-1 bg-white border border-[#E5E3DC] rounded-lg">
                 <button
                   type="button"
                   onClick={() => setSelectedGrade('الكل')}
-                  className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                  className={`px-2.5 py-1 text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
                     selectedGrade === 'الكل'
                       ? 'bg-[#0F5C4D] text-white'
                       : 'text-[#5C5A54] hover:text-[#141413]'
@@ -419,7 +403,7 @@ function StorefrontApp() {
                       key={gradeItem}
                       type="button"
                       onClick={() => setSelectedGrade(gradeItem)}
-                      className={`inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
                         selectedGrade === gradeItem
                           ? 'bg-[#0F5C4D] text-white'
                           : open
@@ -427,7 +411,7 @@ function StorefrontApp() {
                           : 'text-[#8E8B82] hover:text-[#5C5A54]'
                       }`}
                     >
-                      {!open && <Lock className="w-3 h-3" />}
+                      {!open && <Lock className="w-2.5 h-2.5" />}
                       <span>{gradeItem}</span>
                     </button>
                   );
@@ -437,38 +421,38 @@ function StorefrontApp() {
 
             {/* Closed Stage / Grade Gate */}
             {isCurrentSelectionClosed ? (
-              <div className="bg-white border border-[#E5E3DC] rounded-xl p-10 text-center max-w-xl mx-auto">
-                <div className="w-11 h-11 rounded-full bg-[#F2EFE9] text-[#141413] flex items-center justify-center mx-auto mb-3.5">
-                  <Lock className="w-5 h-5" />
+              <div className="bg-white border border-[#E5E3DC] rounded-xl p-8 text-center max-w-md mx-auto">
+                <div className="w-10 h-10 rounded-full bg-[#F2EFE9] text-[#141413] flex items-center justify-center mx-auto mb-3">
+                  <Lock className="w-4 h-4" />
                 </div>
-                <h2 className="text-lg font-bold text-[#141413] mb-2">
+                <h2 className="text-base font-bold text-[#141413] mb-1.5">
                   {selectedGrade !== 'الكل'
                     ? `${selectedGrade} مغلق حالياً`
                     : 'هذه المرحلة مغلقة حالياً'}
                 </h2>
-                <p className="text-sm text-[#5C5A54] mb-5">
+                <p className="text-xs text-[#5C5A54] mb-4">
                   {settings.closedStageMessage || DEFAULT_STORE_SETTINGS.closedStageMessage}
                 </p>
                 <button
                   type="button"
                   onClick={() => handleStageSelect('all')}
-                  className="px-5 py-2.5 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-semibold rounded-lg transition-colors"
+                  className="px-4 py-2 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-semibold rounded-lg transition-colors"
                 >
                   عرض المراحل المفتوحة
                 </button>
               </div>
             ) : loadingCatalog && liveNotes.length === 0 ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-                {[1, 2, 3].map((i) => (
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4">
+                {[1, 2, 3, 4, 5].map((i) => (
                   <div
                     key={i}
-                    className="bg-white border border-[#E5E3DC] rounded-xl p-4 h-[460px] animate-pulse"
+                    className="bg-white border border-[#E5E3DC] rounded-lg p-2.5 h-64 animate-pulse"
                   />
                 ))}
               </div>
             ) : filteredNotes.length === 0 ? (
-              <div className="bg-white border border-[#E5E3DC] rounded-xl p-10 text-center">
-                <p className="text-base font-bold text-[#141413] mb-2">
+              <div className="bg-white border border-[#E5E3DC] rounded-xl p-8 text-center">
+                <p className="text-sm font-bold text-[#141413] mb-2">
                   لا توجد مذكرات متاحة في هذا الصف حالياً
                 </p>
                 <button
@@ -484,7 +468,8 @@ function StorefrontApp() {
                 </button>
               </div>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+              /* Compact Mini Note Cards Grid */
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4">
                 {filteredNotes.map((note) => {
                   const noteWaUrl = buildWhatsAppUrl(note, settings);
                   const displayCover =
@@ -497,64 +482,58 @@ function StorefrontApp() {
                   return (
                     <article
                       key={note.id}
-                      className="group bg-white border border-[#E5E3DC] rounded-xl overflow-hidden flex flex-col transition-transform duration-200 hover:-translate-y-0.5 hover:shadow-md"
+                      className="group bg-white border border-[#E5E3DC] rounded-lg overflow-hidden flex flex-col transition-transform duration-200 hover:-translate-y-0.5 hover:shadow-sm"
                     >
                       <button
                         type="button"
                         onClick={() => setPreviewNote(note)}
-                        className="relative aspect-[3/4] w-full bg-[#F2EFE9] p-2 overflow-hidden flex items-center justify-center focus:outline-none"
+                        className="relative h-36 sm:h-40 w-full bg-[#F2EFE9] p-1.5 overflow-hidden flex items-center justify-center focus:outline-none"
                       >
                         <img
                           src={displayCover}
                           alt={note.title}
                           referrerPolicy="no-referrer"
                           draggable={false}
-                          className="w-full h-full object-contain rounded shadow-sm transition-transform duration-300 group-hover:scale-[1.02]"
+                          className="w-full h-full object-contain rounded-sm transition-transform duration-300 group-hover:scale-[1.03]"
                         />
                       </button>
 
-                      <div className="p-5 flex-1 flex flex-col">
-                        <div className="flex flex-wrap items-center gap-1.5 text-xs text-[#5C5A54] mb-1.5">
-                          <span>{note.grade}</span>
-                          <span aria-hidden="true">·</span>
-                          <span>{note.subject}</span>
-                          <span aria-hidden="true">·</span>
-                          <span className="font-mono-num">{note.pageCount} صفحة</span>
+                      <div className="p-2.5 sm:p-3 flex-1 flex flex-col">
+                        <div className="text-[10px] sm:text-[11px] text-[#5C5A54] truncate mb-1">
+                          {note.grade} · {note.subject}
                         </div>
 
-                        <h2 className="text-base font-bold text-[#141413] leading-snug mb-4 flex-1">
+                        <h2 className="text-xs sm:text-[13px] font-bold text-[#141413] leading-snug line-clamp-2 mb-2 flex-1">
                           {note.title}
                         </h2>
 
-                        <div className="pt-3.5 border-t border-[#E5E3DC] space-y-3">
-                          <div className="flex items-baseline justify-between gap-2">
-                            <span className="text-lg font-extrabold text-[#141413] font-mono-num">
+                        <div className="pt-2 border-t border-[#E5E3DC] space-y-2">
+                          <div className="flex items-baseline justify-between gap-1">
+                            <span className="text-sm font-extrabold text-[#141413] font-mono-num">
                               {note.price} {settings.currency}
                             </span>
-                            {note.originalPrice && note.originalPrice > note.price && (
-                              <span className="text-xs text-[#5C5A54] line-through font-mono-num">
-                                {note.originalPrice} {settings.currency}
-                              </span>
-                            )}
+                            <span className="text-[10px] text-[#5C5A54] font-mono-num">
+                              {note.pageCount} ص
+                            </span>
                           </div>
 
-                          <div className="grid grid-cols-2 gap-2.5">
+                          <div className="grid grid-cols-2 gap-1.5">
                             <button
                               type="button"
                               onClick={() => setPreviewNote(note)}
-                              className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
+                              className="inline-flex items-center justify-center gap-1 px-1.5 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap"
                             >
-                              <Eye className="w-3.5 h-3.5" />
-                              <span>معاينة 7 صفحات</span>
+                              <Eye className="w-3 h-3 shrink-0" />
+                              <span>معاينة</span>
                             </button>
 
                             <a
                               href={noteWaUrl}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
+                              className="inline-flex items-center justify-center gap-1 px-1.5 py-1.5 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap"
                             >
-                              <MessageCircle className="w-3.5 h-3.5" />
+                              <MessageCircle className="w-3 h-3 shrink-0" />
                               <span>شراء</span>
                             </a>
                           </div>
@@ -569,9 +548,9 @@ function StorefrontApp() {
         </main>
       )}
 
-      {/* Minimal Footer (No repeated WhatsApp, Hidden Admin tap trigger on store title) */}
+      {/* Minimal Footer (Hidden Admin tap trigger on store title) */}
       <footer className="border-t border-[#E5E3DC] bg-white">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-5 flex items-center justify-between gap-4 text-xs text-[#5C5A54]">
+        <div className="max-w-6xl mx-auto px-3 sm:px-6 py-4 flex items-center justify-between gap-4 text-xs text-[#5C5A54]">
           <span
             onClick={handleSecretFooterTap}
             className="select-none cursor-default"
