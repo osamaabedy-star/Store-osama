@@ -80,6 +80,10 @@ function StorefrontApp() {
   }, []);
 
   useEffect(() => {
+    document.title = settings.storeName || DEFAULT_STORE_SETTINGS.storeName;
+  }, [settings.storeName]);
+
+  useEffect(() => {
     testConnection();
     const unsub = onAuthStateChanged(auth, (currentUser) => {
       setUser(currentUser);

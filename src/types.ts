@@ -118,8 +118,8 @@ export interface PreviewPageItem {
 }
 
 export const DEFAULT_STORE_SETTINGS: StoreSettings = {
-  storeName: 'مكتبة المذكرات',
-  tagline: 'مذكرات دراسية شاملة — تصفح أول 7 صفحات واطلبها عبر واتساب',
+  storeName: 'متجر أستاذ أسامة إبراهيم',
+  tagline: 'مذكرات وملخصات',
   tiktokHandle: '@notes_academy',
   whatsappNumber: '966541334071',
   currency: 'ر.س',
