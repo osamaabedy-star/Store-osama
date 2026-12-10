@@ -3,10 +3,10 @@ import {
   extractDriveSource,
   fetchLimitedBuffer,
   readNodeJsonBody,
-  renderProtectedPreviewPages,
   sendNodeJson,
   verifyBearerToken,
 } from './_shared.js';
+import { renderProtectedPreviewPages } from './_previewRender.js';
 
 export default async function handler(
   req: IncomingMessage & { body?: unknown },

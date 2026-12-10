@@ -2,17 +2,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import {
-  getApp as getAdminApp,
-  getApps as getAdminApps,
-  initializeApp as initializeAdminApp,
-} from 'firebase-admin/app';
-import { getAuth as getAdminAuth } from 'firebase-admin/auth';
 
 export const ADMIN_EMAIL = 'osamaabedy@gmail.com';
 export const MAX_PREVIEW_PAGES = 7;
 export const MAX_PDF_BYTES = 28 * 1024 * 1024; // 28MB
 const FALLBACK_FIREBASE_PROJECT_ID = 'project-2bfbe41f-0137-4512-aef';
+const FALLBACK_FIRESTORE_DATABASE_ID = 'ai-studio-14083814-f88c-4e8a-af6e-3199687c7ad7';
+const FALLBACK_FIREBASE_API_KEY = 'AIzaSyBmcuxJRYuBcTnX6CXKH9vMe5T9MSuVAhA';
 
 interface FirebaseAppletConfig {
   projectId?: string;
@@ -25,11 +21,13 @@ export function loadFirebaseClientConfig(): {
   firestoreDatabaseId: string;
   apiKey: string;
 } {
-  const currentDir = path.dirname(fileURLToPath(import.meta.url));
-  const candidates = [
-    path.resolve(process.cwd(), 'firebase-applet-config.json'),
-    path.resolve(currentDir, '..', 'firebase-applet-config.json'),
-  ];
+  const candidates = [path.resolve(process.cwd(), 'firebase-applet-config.json')];
+  try {
+    const currentDir = path.dirname(fileURLToPath(import.meta.url));
+    candidates.push(path.resolve(currentDir, '..', 'firebase-applet-config.json'));
+  } catch {
+    // Fallback cleanly if import.meta.url is unavailable in bundled runtimes
+  }
 
   for (const cfgPath of candidates) {
     try {
@@ -38,8 +36,8 @@ export function loadFirebaseClientConfig(): {
         if (raw.projectId && raw.projectId !== 'remixed-project-id') {
           return {
             projectId: process.env.FIREBASE_PROJECT_ID || raw.projectId,
-            firestoreDatabaseId: raw.firestoreDatabaseId || '(default)',
-            apiKey: raw.apiKey || '',
+            firestoreDatabaseId: raw.firestoreDatabaseId || FALLBACK_FIRESTORE_DATABASE_ID,
+            apiKey: raw.apiKey || FALLBACK_FIREBASE_API_KEY,
           };
         }
       }
@@ -50,8 +48,8 @@ export function loadFirebaseClientConfig(): {
 
   return {
     projectId: process.env.FIREBASE_PROJECT_ID || FALLBACK_FIREBASE_PROJECT_ID,
-    firestoreDatabaseId: '(default)',
-    apiKey: '',
+    firestoreDatabaseId: FALLBACK_FIRESTORE_DATABASE_ID,
+    apiKey: FALLBACK_FIREBASE_API_KEY,
   };
 }
 
@@ -62,13 +60,6 @@ export function loadFirebaseProjectId(): string {
   return loadFirebaseClientConfig().projectId;
 }
 
-function getOrInitAdminApp() {
-  if (getAdminApps().length > 0) {
-    return getAdminApp();
-  }
-  return initializeAdminApp({ projectId: loadFirebaseProjectId() });
-}
-
 export async function verifyBearerToken(
   authHeader: string | string[] | undefined
 ): Promise<{ uid: string; email: string } | null> {
@@ -77,14 +68,42 @@ export async function verifyBearerToken(
   const idToken = raw.slice('Bearer '.length).trim();
   if (!idToken) return null;
 
+  const cfg = loadFirebaseClientConfig();
+  if (!cfg.apiKey) return null;
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8000);
   try {
-    const adminApp = getOrInitAdminApp();
-    const decoded = await getAdminAuth(adminApp).verifyIdToken(idToken);
-    if (!decoded.email || !decoded.email_verified) return null;
-    if (decoded.email.toLowerCase() !== ADMIN_EMAIL) return null;
-    return { uid: decoded.uid, email: decoded.email };
+    const response = await fetch(
+      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(cfg.apiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({ idToken }),
+      }
+    );
+    if (!response.ok) return null;
+
+    const payload = (await response.json()) as {
+      users?: Array<{
+        localId?: string;
+        email?: string;
+        emailVerified?: boolean;
+        disabled?: boolean;
+      }>;
+    };
+
+    const user = payload.users?.[0];
+    if (!user || user.disabled || !user.email || !user.emailVerified || !user.localId) {
+      return null;
+    }
+    if (user.email.toLowerCase() !== ADMIN_EMAIL) return null;
+    return { uid: user.localId, email: user.email };
   } catch {
     return null;
+  } finally {
+    clearTimeout(timeout);
   }
 }
 
@@ -240,127 +259,6 @@ export async function fetchLimitedBuffer(urlStr: string, depth = 0): Promise<Buf
   }
 }
 
-function escapeXml(str: string): string {
-  return str
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&apos;');
-}
-
-export async function renderProtectedPreviewPages(
-  pdfBuffer: Buffer,
-  watermarkText: string
-): Promise<{ totalPages: number; previewCount: number; pages: string[]; coverDataUrl: string }> {
-  const mupdf = await import('mupdf');
-  const sharpMod = await import('sharp');
-  const sharp = sharpMod.default;
-
-  const doc = mupdf.Document.openDocument(pdfBuffer, 'application/pdf');
-  const pages: string[] = [];
-  let coverDataUrl = '';
-  let totalPages = 0;
-
-  try {
-    totalPages = doc.countPages();
-    if (totalPages < 1) {
-      throw new Error('ملف PDF فارغ ولا يحتوي على صفحات.');
-    }
-
-    const previewCount = Math.min(totalPages, MAX_PREVIEW_PAGES);
-    const safeWatermark = escapeXml(
-      watermarkText.trim().slice(0, 48) || 'متجر أستاذ أسامة إبراهيم'
-    );
-
-    for (let i = 0; i < previewCount; i++) {
-      const page = doc.loadPage(i);
-      try {
-        const bounds = page.getBounds();
-        const pageWidth = Math.max(bounds[2] - bounds[0], 1);
-        const scale = Math.min(2.0, Math.max(1.0, 960 / pageWidth));
-        const pixmap = page.toPixmap(
-          mupdf.Matrix.scale(scale, scale),
-          mupdf.ColorSpace.DeviceRGB,
-          false,
-          true
-        );
-
-        let pngBuffer: Buffer;
-        try {
-          pngBuffer = Buffer.from(pixmap.asPNG());
-        } finally {
-          pixmap.destroy();
-        }
-
-        if (i === 0) {
-          let coverBuf = await sharp(pngBuffer)
-            .resize({
-              width: 500,
-              withoutEnlargement: true,
-            })
-            .jpeg({ quality: 72, mozjpeg: true })
-            .toBuffer();
-
-          if (coverBuf.length > 90_000) {
-            coverBuf = await sharp(pngBuffer)
-              .resize({
-                width: 400,
-                withoutEnlargement: true,
-              })
-              .jpeg({ quality: 58, mozjpeg: true })
-              .toBuffer();
-          }
-          coverDataUrl = `data:image/jpeg;base64,${coverBuf.toString('base64')}`;
-        }
-
-        const { data: resizedPng, info } = await sharp(pngBuffer)
-          .resize({
-            width: 800,
-            withoutEnlargement: true,
-          })
-          .png()
-          .toBuffer({ resolveWithObject: true });
-
-        const w = info.width;
-        const h = info.height;
-        const footerH = Math.min(32, Math.max(16, Math.round(h * 0.05)));
-
-        const watermarkSvg = Buffer.from(`
-          <svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" xmlns="http://www.w3.org/2000/svg">
-            <g transform="rotate(-32 ${w / 2} ${h / 2})" opacity="0.16">
-              <text x="50%" y="25%" text-anchor="middle" font-family="sans-serif" font-size="${Math.round(w * 0.042)}" font-weight="700" fill="#141413">${safeWatermark}</text>
-              <text x="50%" y="52%" text-anchor="middle" font-family="sans-serif" font-size="${Math.round(w * 0.048)}" font-weight="700" fill="#0F5C4D">${safeWatermark} · صفحة ${i + 1}</text>
-              <text x="50%" y="78%" text-anchor="middle" font-family="sans-serif" font-size="${Math.round(w * 0.042)}" font-weight="700" fill="#141413">${safeWatermark}</text>
-            </g>
-            <rect x="0" y="${h - footerH}" width="${w}" height="${footerH}" fill="rgba(250, 249, 246, 0.85)" />
-            <text x="${w / 2}" y="${h - Math.round(footerH * 0.34)}" text-anchor="middle" font-family="sans-serif" font-size="13" font-weight="600" fill="#5C5A54">معاينة محمية (${i + 1} من ${previewCount}) — ${safeWatermark}</text>
-          </svg>
-        `);
-
-        let jpegBuffer = await sharp(resizedPng)
-          .composite([{ input: watermarkSvg, top: 0, left: 0 }])
-          .jpeg({ quality: 70, mozjpeg: true })
-          .toBuffer();
-
-        if (jpegBuffer.length > 260_000) {
-          jpegBuffer = await sharp(jpegBuffer)
-            .resize({ width: 660, withoutEnlargement: true })
-            .jpeg({ quality: 58, mozjpeg: true })
-            .toBuffer();
-        }
-
-        pages.push(`data:image/jpeg;base64,${jpegBuffer.toString('base64')}`);
-      } finally {
-        page.destroy();
-      }
-    }
-
-    return { totalPages, previewCount, pages, coverDataUrl };
-  } finally {
-    doc.destroy();
-  }
-}
 
 export function sendNodeJson(res: ServerResponse, statusCode: number, data: unknown): void {
   res.statusCode = statusCode;

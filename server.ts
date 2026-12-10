@@ -9,11 +9,11 @@ import {
   fetchLimitedBuffer,
   incrementNoteDownloadCountInFirestore,
   MAX_PDF_BYTES,
-  renderProtectedPreviewPages,
   verifyBearerToken,
   verifyDownloadCodeFromFirestore,
   verifyFreeNoteFromFirestore,
 } from './api/_shared.js';
+import { renderProtectedPreviewPages } from './api/_previewRender.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);

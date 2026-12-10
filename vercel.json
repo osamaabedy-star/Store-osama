@@ -1,7 +1,13 @@
 {
   "functions": {
-    "api/*.ts": {
+    "api/extract-*.ts": {
       "includeFiles": "node_modules/mupdf/dist/**",
+      "maxDuration": 30
+    },
+    "api/free-download.ts": {
+      "maxDuration": 30
+    },
+    "api/redeem-download.ts": {
       "maxDuration": 30
     }
   },

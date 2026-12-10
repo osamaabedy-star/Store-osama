@@ -2,10 +2,10 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import multer from 'multer';
 import {
   MAX_PDF_BYTES,
-  renderProtectedPreviewPages,
   sendNodeJson,
   verifyBearerToken,
 } from './_shared.js';
+import { renderProtectedPreviewPages } from './_previewRender.js';
 
 export const config = {
   api: {
