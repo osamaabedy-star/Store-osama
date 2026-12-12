@@ -174,8 +174,8 @@ export const SAMPLE_NOTES: StudyNote[] = [
   {
     id: 'sample_science_2prep',
     title: 'خلاصة العلوم المتكاملة والتفاعلات',
-    grade: 'الصف الثاني الإعدادي',
-    subject: 'العلوم',
+    grade: 'الصف الثاني المتوسط',
+    subject: 'علوم',
     description:
       'تبسيط الجدول الدوري والروابط الكيميائية والحركة الموجية والصوت مع رسومات توضيحية ملونة ومقارنات شاملة.',
     price: 55,
@@ -189,8 +189,8 @@ export const SAMPLE_NOTES: StudyNote[] = [
     isSample: true,
     samplePages: buildSamplePages({
       title: 'خلاصة العلوم المتكاملة والتفاعلات',
-      grade: 'الصف الثاني الإعدادي',
-      subject: 'العلوم',
+      grade: 'الصف الثاني المتوسط',
+      subject: 'علوم',
       accentHex: '#1E3A5F',
       topics: [
         {

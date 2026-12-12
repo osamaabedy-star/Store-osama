@@ -62,12 +62,14 @@ import { SAMPLE_NOTES } from '../data/sampleNotes';
 import {
   ALL_GRADES,
   COVER_PRESETS,
+  DEFAULT_SUBJECTS,
   EDUCATION_STAGES,
   FIELD_LIMITS,
   isGradeOpen,
   isSemesterOpen,
   isStageOpen,
   isSubjectOpen,
+  normalizeGradeLabel,
   SEMESTERS,
   SUBJECT_SUGGESTIONS,
   WHATSAPP_PATTERN,
@@ -165,7 +167,8 @@ export function SellerDashboard({
   const [title, setTitle] = useState('');
   const [grade, setGrade] = useState<string>(ALL_GRADES[0]);
   const [semester, setSemester] = useState<SemesterId>('first');
-  const [subject, setSubject] = useState('');
+  const [subject, setSubject] = useState<string>(DEFAULT_SUBJECTS[0]);
+  const [isCustomSubject, setIsCustomSubject] = useState(false);
   const [description, setDescription] = useState('');
   const [price, setPrice] = useState('65');
   const [originalPrice, setOriginalPrice] = useState('');
@@ -287,7 +290,8 @@ export function SellerDashboard({
     setTitle('');
     setGrade(ALL_GRADES[0]);
     setSemester('first');
-    setSubject('');
+    setSubject(DEFAULT_SUBJECTS[0]);
+    setIsCustomSubject(false);
     setDescription('');
     setPrice('65');
     setOriginalPrice('');
@@ -543,9 +547,10 @@ export function SellerDashboard({
   const handleEditNote = async (note: StudyNote) => {
     setEditingNoteId(note.id);
     setTitle(note.title);
-    setGrade(note.grade);
+    setGrade(normalizeGradeLabel(note.grade));
     setSemester(note.semester || 'both');
     setSubject(note.subject);
+    setIsCustomSubject(false);
     setDescription(note.description || '');
     setPrice(String(note.price));
     setOriginalPrice(note.originalPrice ? String(note.originalPrice) : '');
@@ -1388,29 +1393,54 @@ export function SellerDashboard({
                 </label>
               </div>
 
-              <label className="block">
-                <span className="block text-xs font-semibold text-[#141413] mb-1">المادة / التخصص</span>
-                <input
-                  type="text"
-                  required
-                  list="subject-suggestions-list"
-                  maxLength={FIELD_LIMITS.subjectMax}
-                  value={subject}
-                  onChange={(e) => setSubject(e.target.value)}
-                  placeholder="الرياضيات / العلوم / اللغة العربية / تحضير الدروس"
-                  className="w-full px-3 py-2 border border-[#E5E3DC] rounded-lg text-sm focus:outline-none focus:border-[#0F5C4D]"
-                />
-                <datalist id="subject-suggestions-list">
-                  {Array.from(
-                    new Set([
-                      ...SUBJECT_SUGGESTIONS,
-                      ...adminNotes.map((n) => n.subject.trim()).filter(Boolean),
-                    ])
-                  ).map((subj) => (
-                    <option key={subj} value={subj} />
-                  ))}
-                </datalist>
-              </label>
+              {(() => {
+                const subjectOptions = Array.from(
+                  new Set([
+                    ...DEFAULT_SUBJECTS,
+                    ...adminNotes.map((n) => n.subject.trim()).filter(Boolean),
+                  ])
+                );
+                const selectedDropdownValue =
+                  subjectOptions.includes(subject) && !isCustomSubject ? subject : '__custom__';
+                return (
+                  <div className="space-y-2">
+                    <label className="block">
+                      <span className="block text-xs font-semibold text-[#141413] mb-1">المادة</span>
+                      <select
+                        value={selectedDropdownValue}
+                        onChange={(e) => {
+                          if (e.target.value === '__custom__') {
+                            setIsCustomSubject(true);
+                            if (subjectOptions.includes(subject)) setSubject('');
+                          } else {
+                            setIsCustomSubject(false);
+                            setSubject(e.target.value);
+                          }
+                        }}
+                        className="w-full px-3 py-2 border border-[#E5E3DC] rounded-lg text-sm bg-white focus:outline-none focus:border-[#0F5C4D]"
+                      >
+                        {subjectOptions.map((subj) => (
+                          <option key={subj} value={subj}>
+                            {subj}
+                          </option>
+                        ))}
+                        <option value="__custom__">أخرى (كتابة اسم مادة)...</option>
+                      </select>
+                    </label>
+                    {selectedDropdownValue === '__custom__' && (
+                      <input
+                        type="text"
+                        required
+                        maxLength={FIELD_LIMITS.subjectMax}
+                        value={subject}
+                        onChange={(e) => setSubject(e.target.value)}
+                        placeholder="اكتب اسم المادة أو التخصص..."
+                        className="w-full px-3 py-2 border border-[#E5E3DC] rounded-lg text-sm focus:outline-none focus:border-[#0F5C4D]"
+                      />
+                    )}
+                  </div>
+                );
+              })()}
 
               <div className="grid grid-cols-3 gap-3">
                 <label className="block">
@@ -1684,7 +1714,7 @@ export function SellerDashboard({
                                 : 'فصل ١+٢'}
                             </span>
                             <span aria-hidden="true">·</span>
-                            <span>{note.grade}</span>
+                            <span>{normalizeGradeLabel(note.grade)}</span>
                             <span aria-hidden="true">·</span>
                             <span>{note.subject}</span>
                             <span aria-hidden="true">·</span>

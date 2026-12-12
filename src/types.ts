@@ -31,21 +31,14 @@ export const SEMESTERS: Array<{ id: 'first' | 'second'; label: string }> = [
   { id: 'second', label: 'الفصل الدراسي الثاني' },
 ];
 
-export const SUBJECT_SUGGESTIONS: string[] = [
-  'الرياضيات',
-  'العلوم',
-  'اللغة العربية',
-  'اللغة الإنجليزية',
-  'الدراسات الاجتماعية',
-  'التربية الإسلامية',
-  'الفيزياء',
-  'الكيمياء',
-  'الأحياء',
-  'الحاسب الآلي',
-  'تحضير الدروس',
-  'أوراق عمل',
-  'اختبارات ومراجعات',
+export const DEFAULT_SUBJECTS: string[] = [
+  'لغتي',
+  'رياضيات',
+  'علوم',
+  'انجليزي',
 ];
+
+export const SUBJECT_SUGGESTIONS: string[] = [...DEFAULT_SUBJECTS];
 
 export interface EducationStage {
   id: StageId;
@@ -68,11 +61,11 @@ export const EDUCATION_STAGES: EducationStage[] = [
   },
   {
     id: 'prep',
-    label: 'المرحلة الإعدادية',
+    label: 'المرحلة المتوسطة',
     grades: [
-      'الصف الأول الإعدادي',
-      'الصف الثاني الإعدادي',
-      'الصف الثالث الإعدادي',
+      'الصف الأول المتوسط',
+      'الصف الثاني المتوسط',
+      'الصف الثالث المتوسط',
     ],
   },
   {
@@ -98,8 +91,25 @@ export const EDUCATION_STAGES: EducationStage[] = [
 
 export const ALL_GRADES = EDUCATION_STAGES.flatMap((s) => s.grades);
 
+const LEGACY_GRADE_MAP: Record<string, string> = {
+  'الصف الأول الإعدادي': 'الصف الأول المتوسط',
+  'الصف الثاني الإعدادي': 'الصف الثاني المتوسط',
+  'الصف الثالث الإعدادي': 'الصف الثالث المتوسط',
+};
+
+const REVERSE_LEGACY_GRADE_MAP: Record<string, string> = {
+  'الصف الأول المتوسط': 'الصف الأول الإعدادي',
+  'الصف الثاني المتوسط': 'الصف الثاني الإعدادي',
+  'الصف الثالث المتوسط': 'الصف الثالث الإعدادي',
+};
+
+export function normalizeGradeLabel(grade: string): string {
+  return LEGACY_GRADE_MAP[grade] || grade;
+}
+
 export function getStageForGrade(grade: string): EducationStage | undefined {
-  return EDUCATION_STAGES.find((stage) => stage.grades.includes(grade));
+  const normalized = normalizeGradeLabel(grade);
+  return EDUCATION_STAGES.find((stage) => stage.grades.includes(normalized));
 }
 
 export interface StoreSettings {
@@ -122,8 +132,11 @@ export interface StoreSettings {
 }
 
 export function isGradeOpen(grade: string, settings: StoreSettings): boolean {
-  if (settings.closedGrades?.includes(grade)) return false;
-  const stage = getStageForGrade(grade);
+  const normalized = normalizeGradeLabel(grade);
+  const legacyAlt = REVERSE_LEGACY_GRADE_MAP[normalized];
+  if (settings.closedGrades?.includes(normalized)) return false;
+  if (legacyAlt && settings.closedGrades?.includes(legacyAlt)) return false;
+  const stage = getStageForGrade(normalized);
   if (stage && settings.closedStages?.includes(stage.id)) return false;
   return true;
 }

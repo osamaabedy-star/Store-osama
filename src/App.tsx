@@ -32,6 +32,7 @@ import {
   ALL_GRADES,
   COVER_PRESETS,
   DEFAULT_STORE_SETTINGS,
+  DEFAULT_SUBJECTS,
   EDUCATION_STAGES,
   getStageForGrade,
   isGradeOpen,
@@ -39,6 +40,7 @@ import {
   isSemesterOpen,
   isStageOpen,
   isSubjectOpen,
+  normalizeGradeLabel,
   SEMESTERS,
   type StageId,
   type StoreSettings,
@@ -235,7 +237,7 @@ function StorefrontApp() {
   }, [selectedStage, settings]);
 
   const availableSubjects = useMemo(() => {
-    const subjects = new Set<string>();
+    const subjects = new Set<string>(DEFAULT_SUBJECTS);
     displayedNotes.forEach((note) => {
       const noteSem = note.semester || 'both';
       const matchesSemester =
@@ -243,7 +245,8 @@ function StorefrontApp() {
       const noteStage = getStageForGrade(note.grade);
       const matchesStage =
         selectedStage === 'all' || (noteStage && noteStage.id === selectedStage);
-      const matchesGrade = selectedGrade === 'الكل' || note.grade === selectedGrade;
+      const matchesGrade =
+        selectedGrade === 'الكل' || normalizeGradeLabel(note.grade) === selectedGrade;
       if (matchesSemester && matchesStage && matchesGrade && note.subject.trim()) {
         subjects.add(note.subject.trim());
       }
@@ -286,14 +289,15 @@ function StorefrontApp() {
       const noteStage = getStageForGrade(note.grade);
       const matchesStage =
         selectedStage === 'all' || (noteStage && noteStage.id === selectedStage);
-      const matchesGrade = selectedGrade === 'الكل' || note.grade === selectedGrade;
+      const matchesGrade =
+        selectedGrade === 'الكل' || normalizeGradeLabel(note.grade) === selectedGrade;
       const matchesSubject =
         selectedSubject === 'الكل' || note.subject.trim() === selectedSubject;
       const matchesSearch =
         !term ||
         note.title.toLowerCase().includes(term) ||
         note.subject.toLowerCase().includes(term) ||
-        note.grade.toLowerCase().includes(term);
+        normalizeGradeLabel(note.grade).toLowerCase().includes(term);
 
       return (
         matchesSemester &&
@@ -528,7 +532,7 @@ function StorefrontApp() {
                         stage.id === 'primary'
                           ? 'الابتدائية'
                           : stage.id === 'prep'
-                          ? 'الإعدادية'
+                          ? 'المتوسطة'
                           : stage.id === 'secondary'
                           ? 'الثانوية'
                           : stage.label;
@@ -692,7 +696,7 @@ function StorefrontApp() {
 
                       <div className="p-2.5 sm:p-3 flex-1 flex flex-col">
                         <div className="text-[10px] sm:text-[11px] text-[#5C5A54] truncate mb-1">
-                          {note.grade} · {note.subject}
+                          {normalizeGradeLabel(note.grade)} · {note.subject}
                         </div>
 
                         <h2 className="text-xs sm:text-[13px] font-bold text-[#141413] leading-snug line-clamp-2 mb-2 flex-1">
