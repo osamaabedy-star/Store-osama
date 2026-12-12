@@ -187,12 +187,20 @@ export interface PreviewPageItem {
   imageDataUrl: string;
 }
 
+export interface DownloadCodeBundleItem {
+  noteId: string;
+  noteTitle: string;
+  driveUrl: string;
+}
+
 export interface DownloadCodeItem {
   code: string;
   noteId: string;
   noteTitle: string;
   buyerLabel?: string;
   driveUrl: string;
+  items?: DownloadCodeBundleItem[];
+  redeemedIndices?: number[];
   isRevoked: boolean;
   usedCount: number;
   expiresAtMs: number;

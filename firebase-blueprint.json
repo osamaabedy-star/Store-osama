@@ -318,6 +318,14 @@
           "pattern": "^https://(drive|docs)\\.google\\.com/.*$",
           "description": "Google Drive source URL unlocked exclusively by possessing this code."
         },
+        "items": {
+          "type": "array",
+          "description": "Optional list of multiple notes ({ noteId, noteTitle, driveUrl }) unlocked by a single cart/bundle code (up to 30)."
+        },
+        "redeemedIndices": {
+          "type": "array",
+          "description": "Zero-based item indices already downloaded from a bundle code."
+        },
         "isRevoked": {
           "type": "boolean",
           "description": "Whether the seller manually revoked this download code or it auto-stopped after download."

@@ -154,7 +154,8 @@ export function SellerDashboard({
   // Download Codes State
   const [downloadCodes, setDownloadCodes] = useState<DownloadCodeItem[]>([]);
   const [loadingCodes, setLoadingCodes] = useState(false);
-  const [codeNoteId, setCodeNoteId] = useState('');
+  const [selectedCodeNoteIds, setSelectedCodeNoteIds] = useState<string[]>([]);
+  const [codeSearchTerm, setCodeSearchTerm] = useState('');
   const [codeBuyerLabel, setCodeBuyerLabel] = useState('');
   const [codeExpiryHours, setCodeExpiryHours] = useState('24');
   const [creatingCode, setCreatingCode] = useState(false);
@@ -246,6 +247,8 @@ export function SellerDashboard({
           noteTitle: string;
           buyerLabel?: string;
           driveUrl: string;
+          items?: Array<{ noteId: string; noteTitle: string; driveUrl: string }>;
+          redeemedIndices?: number[];
           isRevoked: boolean;
           usedCount?: number;
           expiresAt?: Timestamp;
@@ -257,6 +260,8 @@ export function SellerDashboard({
           noteTitle: data.noteTitle,
           buyerLabel: data.buyerLabel || '',
           driveUrl: data.driveUrl,
+          items: Array.isArray(data.items) ? data.items : undefined,
+          redeemedIndices: Array.isArray(data.redeemedIndices) ? data.redeemedIndices : undefined,
           isRevoked: Boolean(data.isRevoked),
           usedCount: typeof data.usedCount === 'number' ? data.usedCount : 0,
           expiresAtMs: data.expiresAt?.toMillis ? data.expiresAt.toMillis() : 0,
@@ -279,11 +284,11 @@ export function SellerDashboard({
   }, [authReady, isVerifiedAdmin]);
 
   useEffect(() => {
-    if (!codeNoteId && adminNotes.length > 0) {
+    if (selectedCodeNoteIds.length === 0 && adminNotes.length > 0) {
       const firstLinked = adminNotes.find((n) => n.hasDriveSource) || adminNotes[0];
-      if (firstLinked) setCodeNoteId(firstLinked.id);
+      if (firstLinked) setSelectedCodeNoteIds([firstLinked.id]);
     }
-  }, [adminNotes, codeNoteId]);
+  }, [adminNotes, selectedCodeNoteIds.length]);
 
   const resetNoteForm = (keepFeedback = false) => {
     setEditingNoteId(null);
@@ -988,10 +993,21 @@ export function SellerDashboard({
   };
 
   const handleOpenCreateCodeForNote = (noteId: string) => {
-    setCodeNoteId(noteId);
+    setSelectedCodeNoteIds([noteId]);
     setCodeFormError('');
     setLatestCreatedCode(null);
     setActiveTab('codes');
+  };
+
+  const handleToggleCodeNoteSelection = (noteId: string) => {
+    setCodeFormError('');
+    setSelectedCodeNoteIds((prev) =>
+      prev.includes(noteId)
+        ? prev.filter((id) => id !== noteId)
+        : prev.length >= 30
+        ? prev
+        : [...prev, noteId]
+    );
   };
 
   const handleCreateDownloadCode = async (e: React.FormEvent) => {
@@ -999,23 +1015,35 @@ export function SellerDashboard({
     if (!user || !isVerifiedAdmin) return;
     setCodeFormError('');
 
-    const targetNote = adminNotes.find((n) => n.id === codeNoteId);
-    if (!targetNote) {
-      setCodeFormError('يرجى اختيار المذكرة أولاً.');
+    const targetNotes = adminNotes.filter((n) => selectedCodeNoteIds.includes(n.id));
+    if (targetNotes.length === 0) {
+      setCodeFormError('يرجى اختيار مذكرة واحدة على الأقل.');
       return;
     }
 
     setCreatingCode(true);
     try {
-      const secretSnap = await getDoc(doc(db, 'noteSecrets', targetNote.id));
-      const secretDriveUrl = secretSnap.exists()
-        ? String((secretSnap.data() as { driveUrl?: string }).driveUrl || '').trim()
-        : '';
-      const resolvedDriveUrl = secretDriveUrl || (targetNote.freeDownloadUrl || '').trim();
+      const resolvedItems = await Promise.all(
+        targetNotes.map(async (targetNote) => {
+          const secretSnap = await getDoc(doc(db, 'noteSecrets', targetNote.id));
+          const secretDriveUrl = secretSnap.exists()
+            ? String((secretSnap.data() as { driveUrl?: string }).driveUrl || '').trim()
+            : '';
+          const resolvedDriveUrl = secretDriveUrl || (targetNote.freeDownloadUrl || '').trim();
+          return {
+            noteId: targetNote.id,
+            noteTitle: targetNote.title.trim().slice(0, 120),
+            driveUrl: resolvedDriveUrl.slice(0, FIELD_LIMITS.driveUrlMax),
+          };
+        })
+      );
 
-      if (!/^https:\/\/(drive|docs)\.google\.com\//i.test(resolvedDriveUrl)) {
+      const missingDrive = resolvedItems.find(
+        (it) => !/^https:\/\/(drive|docs)\.google\.com\//i.test(it.driveUrl)
+      );
+      if (missingDrive) {
         setCodeFormError(
-          'هذه المذكرة لا تحتوي على رابط Google Drive محفوظ بعد. افتح تعديل المذكرة وأضف رابط Drive أولاً.'
+          `المذكرة «${missingDrive.noteTitle}» لا تحتوي على رابط Google Drive محفوظ بعد. افتح تعديلها وأضف الرابط أولاً.`
         );
         return;
       }
@@ -1025,11 +1053,22 @@ export function SellerDashboard({
       const expiresAtMs = Date.now() + hours * 60 * 60 * 1000;
       const cleanBuyer = codeBuyerLabel.trim().slice(0, 80);
 
+      const isBundle = resolvedItems.length > 1;
+      const summaryTitle = isBundle
+        ? `باقة (${resolvedItems.length} مذكرات): ${resolvedItems.map((i) => i.noteTitle).join(' + ')}`.slice(
+            0,
+            120
+          )
+        : resolvedItems[0].noteTitle;
+      const primaryNoteId = isBundle ? 'bundle' : resolvedItems[0].noteId;
+      const primaryDriveUrl = resolvedItems[0].driveUrl;
+
       await setDoc(doc(db, 'downloadCodes', rawCode), {
-        noteId: targetNote.id,
-        noteTitle: targetNote.title.slice(0, 120),
+        noteId: primaryNoteId,
+        noteTitle: summaryTitle,
         ...(cleanBuyer ? { buyerLabel: cleanBuyer } : {}),
-        driveUrl: resolvedDriveUrl.slice(0, FIELD_LIMITS.driveUrlMax),
+        driveUrl: primaryDriveUrl,
+        ...(isBundle ? { items: resolvedItems, redeemedIndices: [] } : {}),
         isRevoked: false,
         usedCount: 0,
         expiresAt: Timestamp.fromMillis(expiresAtMs),
@@ -1040,10 +1079,11 @@ export function SellerDashboard({
 
       const created: DownloadCodeItem = {
         code: rawCode,
-        noteId: targetNote.id,
-        noteTitle: targetNote.title,
+        noteId: primaryNoteId,
+        noteTitle: summaryTitle,
         buyerLabel: cleanBuyer,
-        driveUrl: resolvedDriveUrl,
+        driveUrl: primaryDriveUrl,
+        ...(isBundle ? { items: resolvedItems, redeemedIndices: [] } : {}),
         isRevoked: false,
         usedCount: 0,
         expiresAtMs,
@@ -1067,6 +1107,9 @@ export function SellerDashboard({
         isRevoked: nextRevoked,
         updatedAt: serverTimestamp(),
       };
+      if (!nextRevoked && item.items && item.items.length > 1) {
+        updatePayload.redeemedIndices = [];
+      }
       // If re-enabling an expired or near-expiry code, extend validity by 24 hours automatically
       if (!nextRevoked && item.expiresAtMs <= Date.now() + 60 * 60 * 1000) {
         updatePayload.expiresAt = Timestamp.fromMillis(Date.now() + 24 * 60 * 60 * 1000);
@@ -1719,7 +1762,20 @@ export function SellerDashboard({
                             <span>{note.subject}</span>
                             <span aria-hidden="true">·</span>
                             <span className="font-mono-num">
-                              {note.price === 0 ? 'مجانية' : `${note.price} ${settingsForm.currency}`}
+                              {note.price === 0 ? (
+                                'مجانية'
+                              ) : (
+                                <>
+                                  {note.originalPrice && note.originalPrice > note.price && (
+                                    <span className="line-through text-[#8E8B82] ms-1">
+                                      {note.originalPrice}
+                                    </span>
+                                  )}
+                                  <span>
+                                    {note.price} {settingsForm.currency}
+                                  </span>
+                                </>
+                              )}
                             </span>
                             <span aria-hidden="true">·</span>
                             <span>
@@ -1804,28 +1860,82 @@ export function SellerDashboard({
             <div className="pb-3 border-b border-[#E5E3DC]">
               <h2 className="text-base font-bold text-[#141413]">توليد كود تحميل بعد التحويل</h2>
               <p className="text-xs text-[#5C5A54] mt-1">
-                بعد استلام إيصال التحويل على واتساب، اختر المذكرة وأنشئ كوداً قصيراً ليدخله الطالب في المتجر ويحمّل الملف بدون كشف رابط Drive.
+                يمكنك اختيار مذكرة واحدة أو عدة مذكرات (لطلبات السلة) لإصدار رمز تحميل واحد يحمّل به الطالب كل ما طلبه.
               </p>
             </div>
 
-            <label className="block">
-              <span className="block text-xs font-semibold text-[#141413] mb-1">اختر المذكرة</span>
-              <select
-                value={codeNoteId}
-                onChange={(e) => setCodeNoteId(e.target.value)}
-                className="w-full px-3 py-2 border border-[#E5E3DC] rounded-lg text-sm bg-white focus:outline-none focus:border-[#0F5C4D]"
-              >
-                {adminNotes.length === 0 ? (
-                  <option value="">لا توجد مذكرات محفوظة بعد</option>
-                ) : (
-                  adminNotes.map((n) => (
-                    <option key={n.id} value={n.id}>
-                      {n.title} ({n.grade})
-                    </option>
-                  ))
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-[#141413]">
+                  اختر المذكرة أو المذكرات ({selectedCodeNoteIds.length} محدد)
+                </span>
+                {selectedCodeNoteIds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedCodeNoteIds([])}
+                    className="text-[11px] font-semibold text-[#5C5A54] hover:text-[#141413]"
+                  >
+                    إلغاء التحديد
+                  </button>
                 )}
-              </select>
-            </label>
+              </div>
+
+              {adminNotes.length > 4 && (
+                <input
+                  type="search"
+                  value={codeSearchTerm}
+                  onChange={(e) => setCodeSearchTerm(e.target.value)}
+                  placeholder="تصفية المذكرات..."
+                  className="w-full px-3 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] rounded-lg text-xs focus:outline-none focus:border-[#0F5C4D]"
+                />
+              )}
+
+              <div className="max-h-56 overflow-y-auto border border-[#E5E3DC] rounded-lg divide-y divide-[#F2EFE9] bg-[#FAF9F6]">
+                {adminNotes.length === 0 ? (
+                  <p className="p-3 text-xs text-[#5C5A54] text-center">
+                    لا توجد مذكرات محفوظة بعد
+                  </p>
+                ) : (
+                  adminNotes
+                    .filter((n) => {
+                      const q = codeSearchTerm.trim().toLowerCase();
+                      if (!q) return true;
+                      return (
+                        n.title.toLowerCase().includes(q) ||
+                        normalizeGradeLabel(n.grade).toLowerCase().includes(q) ||
+                        n.subject.toLowerCase().includes(q)
+                      );
+                    })
+                    .map((n) => {
+                      const checked = selectedCodeNoteIds.includes(n.id);
+                      return (
+                        <label
+                          key={n.id}
+                          className={`flex items-start gap-2.5 p-2.5 cursor-pointer transition-colors ${
+                            checked ? 'bg-[#0F5C4D]/10' : 'hover:bg-white'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => handleToggleCodeNoteSelection(n.id)}
+                            className="mt-0.5 w-4 h-4 accent-[#0F5C4D] shrink-0"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <span className="block text-xs font-semibold text-[#141413] truncate">
+                              {n.title}
+                            </span>
+                            <span className="block text-[11px] text-[#5C5A54]">
+                              {normalizeGradeLabel(n.grade)} · {n.subject}
+                              {!n.hasDriveSource ? ' · (بدون رابط Drive)' : ''}
+                            </span>
+                          </div>
+                        </label>
+                      );
+                    })
+                )}
+              </div>
+            </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <label className="block">
@@ -1865,7 +1975,7 @@ export function SellerDashboard({
 
             <button
               type="submit"
-              disabled={creatingCode || adminNotes.length === 0}
+              disabled={creatingCode || selectedCodeNoteIds.length === 0}
               className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 bg-[#0F5C4D] hover:bg-[#0A4237] disabled:opacity-60 text-white text-sm font-semibold rounded-lg transition-colors"
             >
               {creatingCode ? (
@@ -1873,7 +1983,13 @@ export function SellerDashboard({
               ) : (
                 <KeyRound className="w-4 h-4" />
               )}
-              <span>{creatingCode ? 'جارٍ إنشاء الكود...' : 'توليد كود تحميل'}</span>
+              <span>
+                {creatingCode
+                  ? 'جارٍ إنشاء الكود...'
+                  : selectedCodeNoteIds.length > 1
+                  ? `توليد كود واحد لـ (${selectedCodeNoteIds.length}) مذكرات`
+                  : 'توليد كود تحميل'}
+              </span>
             </button>
 
             {latestCreatedCode && (
@@ -1903,11 +2019,19 @@ export function SellerDashboard({
                     onClick={() => {
                       const formatted = formatDownloadCodeDisplay(latestCreatedCode.code);
                       const storeUrl = typeof window !== 'undefined' ? window.location.origin : '';
+                      const bundleItems = latestCreatedCode.items;
+                      const noteLines =
+                        bundleItems && bundleItems.length > 1
+                          ? [
+                              `المذكرات المشمولة (${bundleItems.length}):`,
+                              ...bundleItems.map((it, idx) => `${idx + 1}. ${it.noteTitle}`),
+                            ]
+                          : [`المذكرة: ${latestCreatedCode.noteTitle}`];
                       const msg = [
                         'تم تأكيد التحويل بنجاح ✅',
-                        `المذكرة: ${latestCreatedCode.noteTitle}`,
-                        `كود التحميل: ${formatted}`,
-                        `افتح المتجر واضغط «لدي كود تحميل» ثم أدخل الكود لتحميل الملف: ${storeUrl}`,
+                        ...noteLines,
+                        `كود التحميل الموحد: ${formatted}`,
+                        `افتح المتجر واضغط «لدي كود تحميل» ثم أدخل الكود لتحميل الملفات مباشرة: ${storeUrl}`,
                       ].join('\n');
                       copyCodeText('latest-msg', msg);
                     }}
@@ -1979,6 +2103,11 @@ export function SellerDashboard({
                           >
                             {statusLabel}
                           </span>
+                          {item.items && item.items.length > 1 && (
+                            <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-[#0F5C4D]/10 text-[#0F5C4D]">
+                              باقة {item.items.length} مذكرات
+                            </span>
+                          )}
                           {item.buyerLabel && (
                             <span className="text-xs text-[#5C5A54]">{item.buyerLabel}</span>
                           )}
@@ -1986,6 +2115,11 @@ export function SellerDashboard({
                         <p className="text-xs font-semibold text-[#141413] truncate">
                           {item.noteTitle}
                         </p>
+                        {item.items && item.items.length > 1 && (
+                          <p className="text-[11px] text-[#5C5A54] line-clamp-2">
+                            {item.items.map((it) => it.noteTitle).join(' · ')}
+                          </p>
+                        )}
                       </div>
 
                       <div className="flex items-center gap-1.5 shrink-0">

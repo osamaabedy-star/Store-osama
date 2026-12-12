@@ -293,6 +293,10 @@ export async function readNodeJsonBody(
   }
 }
 
+interface FirestoreMapValue {
+  fields?: Record<string, { stringValue?: string }>;
+}
+
 interface FirestoreRestDoc {
   name?: string;
   updateTime?: string;
@@ -300,10 +304,26 @@ interface FirestoreRestDoc {
     noteId?: { stringValue?: string };
     noteTitle?: { stringValue?: string };
     driveUrl?: { stringValue?: string };
+    items?: {
+      arrayValue?: {
+        values?: Array<{ mapValue?: FirestoreMapValue }>;
+      };
+    };
+    redeemedIndices?: {
+      arrayValue?: {
+        values?: Array<{ integerValue?: string; doubleValue?: number }>;
+      };
+    };
     isRevoked?: { booleanValue?: boolean };
     usedCount?: { integerValue?: string; doubleValue?: number };
     expiresAt?: { timestampValue?: string };
   };
+}
+
+export interface VerifiedBundleDownloadItem {
+  noteId: string;
+  noteTitle: string;
+  downloadUrl: string;
 }
 
 export interface VerifiedDownloadCodeRecord {
@@ -315,6 +335,8 @@ export interface VerifiedDownloadCodeRecord {
   noteId: string;
   noteTitle: string;
   downloadUrl: string;
+  items: VerifiedBundleDownloadItem[];
+  redeemedIndices: number[];
 }
 
 export async function verifyDownloadCodeFromFirestore(
@@ -380,18 +402,59 @@ export async function verifyDownloadCodeFromFirestore(
     if (!expiresAtMs || expiresAtMs <= Date.now()) {
       return { ok: false, status: 403, error: 'انتهت صلاحية هذا الكود.' };
     }
-    if (expectedNoteId && expectedNoteId.trim() && noteId !== expectedNoteId.trim()) {
-      return {
-        ok: false,
-        status: 403,
-        error: `هذا الكود مخصص لمذكرة أخرى (${noteTitle}).`,
-      };
+
+    const rawItems = fields.items?.arrayValue?.values || [];
+    const parsedItems: VerifiedBundleDownloadItem[] = [];
+    for (const entry of rawItems) {
+      const m = entry.mapValue?.fields;
+      if (!m) continue;
+      const itemNoteId = m.noteId?.stringValue || '';
+      const itemTitle = m.noteTitle?.stringValue || 'المذكرة';
+      const itemDriveUrl = m.driveUrl?.stringValue || '';
+      const itemSrc = extractDriveSource(itemDriveUrl);
+      if (itemNoteId && itemSrc) {
+        parsedItems.push({
+          noteId: itemNoteId,
+          noteTitle: itemTitle,
+          downloadUrl: itemSrc.downloadUrl,
+        });
+      }
     }
 
-    const source = extractDriveSource(driveUrl);
-    if (!source) {
-      return { ok: false, status: 400, error: 'رابط الملف المرتبط بالكود غير صالح.' };
+    const primarySource = extractDriveSource(driveUrl);
+    if (parsedItems.length === 0) {
+      if (!primarySource) {
+        return { ok: false, status: 400, error: 'رابط الملف المرتبط بالكود غير صالح.' };
+      }
+      parsedItems.push({
+        noteId,
+        noteTitle,
+        downloadUrl: primarySource.downloadUrl,
+      });
     }
+
+    const cleanExpected = expectedNoteId ? expectedNoteId.trim() : '';
+    if (cleanExpected) {
+      const matchesNote = parsedItems.some((it) => it.noteId === cleanExpected);
+      if (!matchesNote) {
+        return {
+          ok: false,
+          status: 403,
+          error: `هذا الكود مخصص لمذكرة أخرى (${noteTitle}).`,
+        };
+      }
+    }
+
+    const redeemedRaw = fields.redeemedIndices?.arrayValue?.values || [];
+    const redeemedIndices = redeemedRaw
+      .map((v) =>
+        v.integerValue !== undefined
+          ? Number(v.integerValue)
+          : v.doubleValue !== undefined
+          ? Number(v.doubleValue)
+          : -1
+      )
+      .filter((n) => Number.isInteger(n) && n >= 0 && n < parsedItems.length);
 
     return {
       ok: true,
@@ -401,7 +464,9 @@ export async function verifyDownloadCodeFromFirestore(
       usedCount,
       noteId,
       noteTitle,
-      downloadUrl: source.downloadUrl,
+      downloadUrl: parsedItems[0].downloadUrl,
+      items: parsedItems,
+      redeemedIndices: Array.from(new Set(redeemedIndices)),
     };
   } catch {
     return { ok: false, status: 500, error: 'تعذر التحقق من الكود حالياً.' };
@@ -411,7 +476,8 @@ export async function verifyDownloadCodeFromFirestore(
 }
 
 export async function consumeDownloadCodeInFirestore(
-  record: VerifiedDownloadCodeRecord
+  record: VerifiedDownloadCodeRecord,
+  targetItemIndex?: number
 ): Promise<boolean> {
   const cfg = loadFirebaseClientConfig();
   if (!cfg.projectId || !cfg.apiKey) return false;
@@ -421,7 +487,48 @@ export async function consumeDownloadCodeInFirestore(
     `/databases/${encodeURIComponent(cfg.firestoreDatabaseId)}` +
     `/documents:commit?key=${encodeURIComponent(cfg.apiKey)}`;
 
-  const nextUsedCount = record.usedCount + 1;
+  const isBundle = record.items.length > 1 && targetItemIndex !== undefined;
+  let updateFields: Record<string, unknown>;
+  let fieldPaths: string[];
+
+  if (isBundle) {
+    if (
+      !Number.isInteger(targetItemIndex) ||
+      targetItemIndex < 0 ||
+      targetItemIndex >= record.items.length ||
+      record.redeemedIndices.includes(targetItemIndex)
+    ) {
+      return false;
+    }
+    const nextRedeemed = Array.from(new Set([...record.redeemedIndices, targetItemIndex])).sort(
+      (a, b) => a - b
+    );
+    const allDownloaded = nextRedeemed.length >= record.items.length;
+    const nextUsedCount = allDownloaded ? record.usedCount + 1 : record.usedCount;
+
+    const redeemedValues = nextRedeemed.map((idx) => ({ integerValue: String(idx) }));
+    if (allDownloaded) {
+      updateFields = {
+        isRevoked: { booleanValue: true },
+        usedCount: { integerValue: String(nextUsedCount) },
+        redeemedIndices: { arrayValue: { values: redeemedValues } },
+      };
+      fieldPaths = ['isRevoked', 'usedCount', 'redeemedIndices', 'updatedAt'];
+    } else {
+      updateFields = {
+        redeemedIndices: { arrayValue: { values: redeemedValues } },
+      };
+      fieldPaths = ['redeemedIndices', 'updatedAt'];
+    }
+  } else {
+    const nextUsedCount = record.usedCount + 1;
+    updateFields = {
+      isRevoked: { booleanValue: true },
+      usedCount: { integerValue: String(nextUsedCount) },
+    };
+    fieldPaths = ['isRevoked', 'usedCount', 'updatedAt'];
+  }
+
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 10000);
   try {
@@ -434,13 +541,10 @@ export async function consumeDownloadCodeInFirestore(
           {
             update: {
               name: record.docName,
-              fields: {
-                isRevoked: { booleanValue: true },
-                usedCount: { integerValue: String(nextUsedCount) },
-              },
+              fields: updateFields,
             },
             updateMask: {
-              fieldPaths: ['isRevoked', 'usedCount', 'updatedAt'],
+              fieldPaths,
             },
             updateTransforms: [
               {

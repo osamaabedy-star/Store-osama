@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  Check,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -9,24 +10,35 @@ import {
   Lock,
   MessageCircle,
   ShieldCheck,
+  ShoppingCart,
   X,
 } from 'lucide-react';
 import { collection, getDocs, limit, orderBy, query } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { downloadFreeNote, redeemDownloadCode, type RedeemResult } from '../lib/downloadCode';
 import { buildWhatsAppUrl } from '../lib/whatsapp';
-import { FIELD_LIMITS, type PreviewPageItem, type StoreSettings, type StudyNote } from '../types';
+import {
+  FIELD_LIMITS,
+  normalizeGradeLabel,
+  type PreviewPageItem,
+  type StoreSettings,
+  type StudyNote,
+} from '../types';
 
 interface FlipbookViewerModalProps {
   note: StudyNote;
   settings: StoreSettings;
   onClose: () => void;
+  isInCart?: boolean;
+  onToggleCart?: (note: StudyNote) => void;
 }
 
 export function FlipbookViewerModal({
   note,
   settings,
   onClose,
+  isInCart = false,
+  onToggleCart,
 }: FlipbookViewerModalProps) {
   const isFree = note.price === 0;
   const canDownloadFree = isFree && Boolean(note.freeDownloadUrl || note.hasDriveSource);
@@ -171,13 +183,26 @@ export function FlipbookViewerModal({
         {/* Top Modal Header */}
         <div className="flex items-center justify-between gap-4 px-4 sm:px-6 py-3 bg-white border-b border-[#E5E3DC]">
           <div className="min-w-0">
-            <div className="flex items-center gap-2 text-xs text-[#5C5A54]">
-              <span>{note.grade}</span>
+            <div className="flex flex-wrap items-center gap-2 text-xs text-[#5C5A54]">
+              <span>{normalizeGradeLabel(note.grade)}</span>
               <span aria-hidden="true">·</span>
               <span>{note.subject}</span>
               <span aria-hidden="true">·</span>
-              <span className="font-mono-num">
-                {isFree ? 'مجانية' : `${note.price} ${settings.currency}`}
+              <span className="font-mono-num inline-flex items-center gap-1.5">
+                {isFree ? (
+                  'مجانية'
+                ) : (
+                  <>
+                    {note.originalPrice && note.originalPrice > note.price && (
+                      <span className="line-through text-[#8E8B82]">
+                        {note.originalPrice} {settings.currency}
+                      </span>
+                    )}
+                    <span className="font-bold text-[#141413]">
+                      {note.price} {settings.currency}
+                    </span>
+                  </>
+                )}
               </span>
             </div>
             <h2 className="text-sm sm:text-base font-bold text-[#141413] truncate mt-0.5">
@@ -202,6 +227,24 @@ export function FlipbookViewerModal({
               </button>
             ) : !isFree ? (
               <>
+                {onToggleCart && (
+                  <button
+                    type="button"
+                    onClick={() => onToggleCart(note)}
+                    className={`hidden sm:inline-flex items-center gap-1.5 px-3 py-2 border text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                      isInCart
+                        ? 'bg-[#0F5C4D]/10 border-[#0F5C4D]/30 text-[#0F5C4D]'
+                        : 'bg-[#FAF9F6] border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413]'
+                    }`}
+                  >
+                    {isInCart ? (
+                      <Check className="w-3.5 h-3.5" />
+                    ) : (
+                      <ShoppingCart className="w-3.5 h-3.5 text-[#0F5C4D]" />
+                    )}
+                    <span>{isInCart ? 'في السلة' : 'أضف للسلة'}</span>
+                  </button>
+                )}
                 {!note.isSample && (
                   <button
                     type="button"
@@ -222,7 +265,7 @@ export function FlipbookViewerModal({
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
                 >
                   <MessageCircle className="w-4 h-4" />
-                  <span>شراء واتساب</span>
+                  <span>شراء مباشر</span>
                 </a>
               </>
             ) : null}
@@ -332,18 +375,62 @@ export function FlipbookViewerModal({
               <h3 className="text-lg font-bold text-[#141413] mb-2">
                 {unlockedResult ? 'تم فتح تحميل المذكرة بنجاح' : 'انتهت صفحات المعاينة المجانية'}
               </h3>
-              <p className="text-sm text-[#5C5A54] mb-5 font-mono-num">
-                المذكرة الكاملة: {note.pageCount} صفحة · {note.price} {settings.currency}
+              <p className="text-sm text-[#5C5A54] mb-5 font-mono-num flex flex-wrap items-center justify-center gap-2">
+                <span>المذكرة الكاملة: {note.pageCount} صفحة</span>
+                <span aria-hidden="true">·</span>
+                {note.originalPrice && note.originalPrice > note.price && (
+                  <span className="line-through text-[#8E8B82]">
+                    {note.originalPrice} {settings.currency}
+                  </span>
+                )}
+                <span className="font-bold text-[#141413]">
+                  {note.price} {settings.currency}
+                </span>
               </p>
 
               {unlockedResult ? (
-                <div className="space-y-3 mb-4">
-                  <div className="bg-[#0F5C4D]/10 border border-[#0F5C4D]/20 rounded-lg p-3 text-xs font-semibold text-[#0F5C4D]">
-                    {unlockedResult.downloadedDirectly
+                <div className="space-y-3 mb-4 text-right">
+                  <div className="bg-[#0F5C4D]/10 border border-[#0F5C4D]/20 rounded-lg p-3 text-xs font-semibold text-[#0F5C4D] text-center">
+                    {unlockedResult.isBundle
+                      ? unlockedResult.downloadedDirectly
+                        ? 'تم تنزيل جميع ملفات الباقة على جهازك بنجاح، وتوقف الكود تلقائياً.'
+                        : 'تم التحقق وتوقف الكود تلقائياً. يمكنك تنزيل الملفات أدناه:'
+                      : unlockedResult.downloadedDirectly
                       ? 'تم تنزيل ملف PDF على جهازك بنجاح، وتوقف الكود تلقائياً.'
                       : 'تم التحقق وتوقف الكود تلقائياً. اضغط الزر أدناه لبدء تحميل الملف.'}
                   </div>
-                  {unlockedResult.downloadUrl && (
+                  {unlockedResult.isBundle && unlockedResult.bundleItems && (
+                    <div className="space-y-1.5 max-h-48 overflow-y-auto">
+                      {unlockedResult.bundleItems.map((item) => (
+                        <div
+                          key={`${item.noteId}-${item.index}`}
+                          className="flex items-center justify-between gap-2 p-2 bg-[#FAF9F6] border border-[#E5E3DC] rounded-lg"
+                        >
+                          <span className="text-xs font-semibold text-[#141413] truncate">
+                            {item.noteTitle}
+                          </span>
+                          {item.status === 'done' ? (
+                            <span className="text-[11px] font-semibold text-[#0F5C4D] shrink-0">
+                              تم التنزيل ✓
+                            </span>
+                          ) : item.status === 'redirect' && item.downloadUrl ? (
+                            <a
+                              href={item.downloadUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 px-2 py-1 bg-[#0F5C4D] text-white text-[11px] font-semibold rounded shrink-0"
+                            >
+                              <Download className="w-3 h-3" />
+                              <span>تنزيل</span>
+                            </a>
+                          ) : (
+                            <span className="text-[11px] text-red-700 shrink-0">تعذر</span>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {unlockedResult.downloadUrl && !unlockedResult.isBundle && (
                     <a
                       href={unlockedResult.downloadUrl}
                       target="_blank"
@@ -364,8 +451,27 @@ export function FlipbookViewerModal({
                     className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-sm font-semibold rounded-lg transition-colors"
                   >
                     <MessageCircle className="w-4 h-4" />
-                    <span>طلب المذكرة عبر واتساب</span>
+                    <span>شراء مباشر عبر واتساب</span>
                   </a>
+
+                  {onToggleCart && (
+                    <button
+                      type="button"
+                      onClick={() => onToggleCart(note)}
+                      className={`w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 border text-xs font-semibold rounded-lg transition-colors ${
+                        isInCart
+                          ? 'bg-[#0F5C4D]/10 border-[#0F5C4D]/30 text-[#0F5C4D]'
+                          : 'bg-[#FAF9F6] hover:bg-[#F2EFE9] border-[#E5E3DC] text-[#141413]'
+                      }`}
+                    >
+                      {isInCart ? (
+                        <Check className="w-4 h-4" />
+                      ) : (
+                        <ShoppingCart className="w-4 h-4 text-[#0F5C4D]" />
+                      )}
+                      <span>{isInCart ? 'مضافة في السلة (اضغط للإزالة)' : 'وضع في السلة'}</span>
+                    </button>
+                  )}
 
                   {!note.isSample && (
                     <div className="pt-2 border-t border-[#E5E3DC] mt-1">

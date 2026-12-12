@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Check,
   CheckCircle2,
   Download,
   Eye,
@@ -8,6 +9,8 @@ import {
   Lock,
   MessageCircle,
   Search,
+  ShoppingCart,
+  Trash2,
   X,
 } from 'lucide-react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
@@ -21,9 +24,15 @@ import {
   where,
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType, testConnection } from './lib/firebase';
-import { downloadFreeNote, redeemDownloadCode, type RedeemResult } from './lib/downloadCode';
+import {
+  downloadFreeNote,
+  redeemBundleSingleItem,
+  redeemDownloadCode,
+  type RedeemResult,
+} from './lib/downloadCode';
 import {
   buildDirectWhatsAppUrl,
+  buildWhatsAppCartUrl,
   buildWhatsAppUrl,
   formatWhatsAppDisplay,
 } from './lib/whatsapp';
@@ -86,6 +95,20 @@ function StorefrontApp() {
   const [redeemingStoreCode, setRedeemingStoreCode] = useState(false);
   const [storeCodeError, setStoreCodeError] = useState('');
   const [storeUnlocked, setStoreUnlocked] = useState<RedeemResult | null>(null);
+  const [retryingBundleIdx, setRetryingBundleIdx] = useState<number | null>(null);
+
+  const [cartNoteIds, setCartNoteIds] = useState<string[]>(() => {
+    if (typeof window === 'undefined') return [];
+    try {
+      const raw = window.localStorage.getItem('osama_store_cart_v1');
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed.filter((id) => typeof id === 'string') : [];
+    } catch {
+      return [];
+    }
+  });
+  const [showCartModal, setShowCartModal] = useState(false);
 
   const [downloadingNoteId, setDownloadingNoteId] = useState<string | null>(null);
   const [freeDownloadModal, setFreeDownloadModal] = useState<{
@@ -227,6 +250,60 @@ function StorefrontApp() {
   const displayedNotes = useMemo(() => {
     return liveNotes.length > 0 ? liveNotes : SAMPLE_NOTES;
   }, [liveNotes]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      window.localStorage.setItem('osama_store_cart_v1', JSON.stringify(cartNoteIds));
+    } catch {
+      // Ignore storage quota issues
+    }
+  }, [cartNoteIds]);
+
+  const cartNotes = useMemo(() => {
+    const byId = new Map(displayedNotes.map((n) => [n.id, n]));
+    return cartNoteIds
+      .map((id) => byId.get(id))
+      .filter((n): n is StudyNote => {
+        if (!n) return false;
+        return (
+          n.price > 0 &&
+          isGradeOpen(n.grade, settings) &&
+          isNoteSemesterOpen(n.semester, settings) &&
+          isSubjectOpen(n.subject, settings)
+        );
+      });
+  }, [cartNoteIds, displayedNotes, settings]);
+
+  const cartTotals = useMemo(() => {
+    const current = cartNotes.reduce((sum, n) => sum + (Number(n.price) || 0), 0);
+    const original = cartNotes.reduce(
+      (sum, n) =>
+        sum +
+        (n.originalPrice && n.originalPrice > n.price ? n.originalPrice : Number(n.price) || 0),
+      0
+    );
+    return {
+      current,
+      original,
+      savings: Math.max(0, original - current),
+    };
+  }, [cartNotes]);
+
+  const toggleCartNote = useCallback((note: StudyNote) => {
+    if (note.price <= 0) return;
+    setCartNoteIds((prev) =>
+      prev.includes(note.id) ? prev.filter((id) => id !== note.id) : [...prev, note.id]
+    );
+  }, []);
+
+  const removeFromCart = useCallback((noteId: string) => {
+    setCartNoteIds((prev) => prev.filter((id) => id !== noteId));
+  }, []);
+
+  const clearCart = useCallback(() => {
+    setCartNoteIds([]);
+  }, []);
 
   const visibleGrades = useMemo(() => {
     if (selectedStage === 'all') {
@@ -416,6 +493,21 @@ function StorefrontApp() {
               </div>
 
               <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {!settings.isStoreClosed && (
+                  <button
+                    type="button"
+                    onClick={() => setShowCartModal(true)}
+                    className="relative inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <ShoppingCart className="w-3.5 h-3.5 text-[#0F5C4D]" />
+                    <span>السلة</span>
+                    {cartNotes.length > 0 && (
+                      <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 bg-[#0F5C4D] text-white text-[10px] font-bold rounded-full font-mono-num">
+                        {cartNotes.length}
+                      </span>
+                    )}
+                  </button>
+                )}
                 {settings.tiktokHandle && (
                   <a
                     href={tiktokUrl}
@@ -668,6 +760,16 @@ function StorefrontApp() {
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4">
                 {filteredNotes.map((note) => {
                   const noteWaUrl = buildWhatsAppUrl(note, settings);
+                  const isInCart = cartNotes.some((c) => c.id === note.id);
+                  const hasDiscount =
+                    note.price > 0 &&
+                    typeof note.originalPrice === 'number' &&
+                    note.originalPrice > note.price;
+                  const discountPct = hasDiscount
+                    ? Math.round(
+                        ((note.originalPrice! - note.price) / note.originalPrice!) * 100
+                      )
+                    : 0;
                   const displayCover =
                     resolvedCovers[note.id] ||
                     (note.coverUrl && !isLegacyPresetCover(note.coverUrl) ? note.coverUrl : '') ||
@@ -692,6 +794,11 @@ function StorefrontApp() {
                           draggable={false}
                           className="w-full h-full object-contain rounded-sm transition-transform duration-300 group-hover:scale-[1.03]"
                         />
+                        {hasDiscount && discountPct > 0 && (
+                          <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 bg-[#0F5C4D] text-white text-[10px] font-bold rounded font-mono-num">
+                            -{discountPct}%
+                          </span>
+                        )}
                       </button>
 
                       <div className="p-2.5 sm:p-3 flex-1 flex flex-col">
@@ -703,18 +810,25 @@ function StorefrontApp() {
                           {note.title}
                         </h2>
 
-                        <div className="pt-2 border-t border-[#E5E3DC] space-y-2">
+                        <div className="pt-2 border-t border-[#E5E3DC] space-y-1.5">
                           <div className="flex items-baseline justify-between gap-1">
                             {note.price === 0 ? (
                               <span className="text-sm font-extrabold text-[#0F5C4D]">
                                 مجانية
                               </span>
                             ) : (
-                              <span className="text-sm font-extrabold text-[#141413] font-mono-num">
-                                {note.price} {settings.currency}
-                              </span>
+                              <div className="flex items-baseline gap-1.5 flex-wrap">
+                                <span className="text-sm font-extrabold text-[#141413] font-mono-num">
+                                  {note.price} {settings.currency}
+                                </span>
+                                {hasDiscount && (
+                                  <span className="text-[11px] text-[#8E8B82] line-through font-mono-num">
+                                    {note.originalPrice} {settings.currency}
+                                  </span>
+                                )}
+                              </div>
                             )}
-                            <span className="text-[10px] text-[#5C5A54] font-mono-num">
+                            <span className="text-[10px] text-[#5C5A54] font-mono-num shrink-0">
                               {note.pageCount} ص
                             </span>
                           </div>
@@ -760,10 +874,34 @@ function StorefrontApp() {
                                 className="inline-flex items-center justify-center gap-1 px-1.5 py-1.5 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap"
                               >
                                 <MessageCircle className="w-3 h-3 shrink-0" />
-                                <span>شراء</span>
+                                <span>شراء مباشر</span>
                               </a>
                             )}
                           </div>
+
+                          {note.price > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => toggleCartNote(note)}
+                              className={`w-full inline-flex items-center justify-center gap-1.5 px-2 py-1.5 text-[11px] font-semibold rounded-md border transition-colors ${
+                                isInCart
+                                  ? 'bg-[#0F5C4D]/10 border-[#0F5C4D] text-[#0F5C4D]'
+                                  : 'bg-[#FAF9F6] border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413]'
+                              }`}
+                            >
+                              {isInCart ? (
+                                <>
+                                  <Check className="w-3 h-3 shrink-0" />
+                                  <span>في السلة</span>
+                                </>
+                              ) : (
+                                <>
+                                  <ShoppingCart className="w-3 h-3 shrink-0" />
+                                  <span>أضف للسلة</span>
+                                </>
+                              )}
+                            </button>
+                          )}
                         </div>
                       </div>
                     </article>
@@ -798,11 +936,13 @@ function StorefrontApp() {
         <FlipbookViewerModal
           note={previewNote}
           settings={settings}
+          isInCart={cartNotes.some((c) => c.id === previewNote.id)}
+          onToggleCart={toggleCartNote}
           onClose={() => setPreviewNote(null)}
         />
       )}
 
-      {/* Simple Post-Transfer Download Code Modal */}
+      {/* Simple Post-Transfer Download Code Modal (supports single note OR multi-book bundle) */}
       {showCodeModal && (
         <div
           className="fixed inset-0 z-50 bg-[#141413]/75 backdrop-blur-sm flex items-center justify-center p-4"
@@ -810,7 +950,7 @@ function StorefrontApp() {
           aria-modal="true"
           aria-label="تحميل المذكرة بالكود"
         >
-          <div className="bg-white border border-[#E5E3DC] rounded-xl w-full max-w-sm p-6 shadow-xl relative">
+          <div className="bg-white border border-[#E5E3DC] rounded-xl w-full max-w-md p-6 shadow-xl relative max-h-[90vh] overflow-y-auto">
             <button
               type="button"
               onClick={() => setShowCodeModal(false)}
@@ -829,7 +969,7 @@ function StorefrontApp() {
             </div>
 
             <h2 className="text-base font-bold text-[#141413] text-center mb-1">
-              {storeUnlocked ? 'تم تفعيل كود التحميل' : 'تحميل المذكرة بالكود'}
+              {storeUnlocked ? 'تم تفعيل كود التحميل' : 'تحميل المذكرات بالكود'}
             </h2>
             <p className="text-xs text-[#5C5A54] text-center mb-4">
               {storeUnlocked
@@ -840,11 +980,91 @@ function StorefrontApp() {
             {storeUnlocked ? (
               <div className="space-y-3">
                 <div className="bg-[#0F5C4D]/10 border border-[#0F5C4D]/20 rounded-lg p-3 text-xs font-semibold text-[#0F5C4D] text-center">
-                  {storeUnlocked.downloadedDirectly
+                  {storeUnlocked.isBundle
+                    ? storeUnlocked.downloadedDirectly
+                      ? 'تم تنزيل جميع ملفات الباقة على جهازك بنجاح، وتوقف الكود تلقائياً.'
+                      : 'تم تفعيل كود الباقة. تابع تنزيل الملفات من القائمة أدناه:'
+                    : storeUnlocked.downloadedDirectly
                     ? 'تم تنزيل ملف PDF على جهازك بنجاح، وتوقف الكود تلقائياً.'
                     : 'تم التحقق وتوقف الكود تلقائياً. اضغط الزر أدناه لبدء تحميل الملف.'}
                 </div>
-                {storeUnlocked.downloadUrl && (
+
+                {storeUnlocked.isBundle && storeUnlocked.bundleItems && (
+                  <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                    {storeUnlocked.bundleItems.map((item) => (
+                      <div
+                        key={`${item.noteId}-${item.index}`}
+                        className="flex items-center justify-between gap-2 p-2.5 bg-[#FAF9F6] border border-[#E5E3DC] rounded-lg"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-bold text-[#141413] truncate">
+                            {item.noteTitle}
+                          </div>
+                          {item.error && (
+                            <div className="text-[11px] text-red-700 mt-0.5">{item.error}</div>
+                          )}
+                        </div>
+                        {item.status === 'done' ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-1 bg-[#0F5C4D]/10 text-[#0F5C4D] text-[11px] font-semibold rounded-md shrink-0">
+                            <Check className="w-3 h-3" />
+                            تم التنزيل
+                          </span>
+                        ) : item.status === 'redirect' && item.downloadUrl ? (
+                          <a
+                            href={item.downloadUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-[11px] font-semibold rounded-md shrink-0"
+                          >
+                            <Download className="w-3 h-3" />
+                            <span>تنزيل PDF</span>
+                          </a>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={retryingBundleIdx === item.index}
+                            onClick={async () => {
+                              setRetryingBundleIdx(item.index);
+                              try {
+                                const retried = await redeemBundleSingleItem(
+                                  storeCodeInput,
+                                  item.index,
+                                  item.noteId,
+                                  item.noteTitle
+                                );
+                                setStoreUnlocked((prev) => {
+                                  if (!prev?.bundleItems) return prev;
+                                  const nextItems = prev.bundleItems.map((it) =>
+                                    it.index === item.index ? retried : it
+                                  );
+                                  return {
+                                    ...prev,
+                                    bundleItems: nextItems,
+                                    downloadedDirectly: nextItems.every(
+                                      (it) => it.downloadedDirectly
+                                    ),
+                                  };
+                                });
+                              } finally {
+                                setRetryingBundleIdx(null);
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#141413] hover:bg-[#0F5C4D] disabled:opacity-60 text-white text-[11px] font-semibold rounded-md shrink-0"
+                          >
+                            {retryingBundleIdx === item.index ? (
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                            ) : (
+                              <Download className="w-3 h-3" />
+                            )}
+                            <span>إعادة المحاولة</span>
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {storeUnlocked.downloadUrl && !storeUnlocked.isBundle && (
                   <a
                     href={storeUnlocked.downloadUrl}
                     target="_blank"
@@ -970,6 +1190,185 @@ function StorefrontApp() {
                 </a>
               </div>
             ) : null}
+          </div>
+        </div>
+      )}
+
+      {/* Shopping Cart Modal */}
+      {showCartModal && (
+        <div
+          className="fixed inset-0 z-50 bg-[#141413]/75 backdrop-blur-sm flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="سلة المشتريات"
+        >
+          <div className="bg-white border border-[#E5E3DC] rounded-xl w-full max-w-lg p-5 sm:p-6 shadow-xl relative max-h-[90vh] flex flex-col">
+            <div className="flex items-center justify-between pb-3 border-b border-[#E5E3DC]">
+              <div className="flex items-center gap-2">
+                <div className="w-9 h-9 rounded-full bg-[#0F5C4D]/10 text-[#0F5C4D] flex items-center justify-center">
+                  <ShoppingCart className="w-4 h-4" />
+                </div>
+                <div>
+                  <h2 className="text-base font-bold text-[#141413]">سلة المشتريات</h2>
+                  <p className="text-[11px] text-[#5C5A54]">
+                    أرسل طلبك دفعة واحدة لتستلم كود تحميل واحد لجميع المذكرات
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowCartModal(false)}
+                aria-label="إغلاق السلة"
+                className="p-1.5 text-[#5C5A54] hover:text-[#141413] hover:bg-[#F2EFE9] rounded-lg"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {cartNotes.length === 0 ? (
+              <div className="py-10 text-center space-y-3">
+                <ShoppingCart className="w-9 h-9 text-[#8E8B82] mx-auto" />
+                <p className="text-sm font-bold text-[#141413]">السلة فارغة حالياً</p>
+                <p className="text-xs text-[#5C5A54]">
+                  اضغط «أضف للسلة» على المذكرات التي تريدها ثم أرسل الطلب عبر واتساب.
+                </p>
+                <div className="pt-2 flex flex-wrap items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowCartModal(false)}
+                    className="px-4 py-2 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-semibold rounded-lg transition-colors"
+                  >
+                    تصفح المذكرات
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowCartModal(false);
+                      setShowCodeModal(true);
+                      setStoreCodeError('');
+                      setStoreUnlocked(null);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-xs font-semibold rounded-lg transition-colors"
+                  >
+                    <KeyRound className="w-3.5 h-3.5 text-[#0F5C4D]" />
+                    <span>لدي كود تحميل</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                <div className="flex-1 overflow-y-auto py-3 space-y-2.5">
+                  {cartNotes.map((item) => {
+                    const thumb =
+                      resolvedCovers[item.id] ||
+                      (item.coverUrl && !isLegacyPresetCover(item.coverUrl) ? item.coverUrl : '') ||
+                      item.samplePages?.[0] ||
+                      item.coverUrl ||
+                      COVER_PRESETS[0].url;
+                    const itemDiscount =
+                      typeof item.originalPrice === 'number' && item.originalPrice > item.price;
+
+                    return (
+                      <div
+                        key={item.id}
+                        className="flex items-center gap-3 p-2.5 bg-[#FAF9F6] border border-[#E5E3DC] rounded-lg"
+                      >
+                        <img
+                          src={thumb}
+                          alt={item.title}
+                          referrerPolicy="no-referrer"
+                          className="w-11 h-14 object-cover rounded border border-[#E5E3DC] bg-white shrink-0"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-bold text-[#141413] truncate">
+                            {item.title}
+                          </div>
+                          <div className="text-[11px] text-[#5C5A54] truncate mt-0.5">
+                            {normalizeGradeLabel(item.grade)} · {item.subject}
+                          </div>
+                          <div className="flex items-baseline gap-1.5 mt-1">
+                            <span className="text-xs font-extrabold text-[#0F5C4D] font-mono-num">
+                              {item.price} {settings.currency}
+                            </span>
+                            {itemDiscount && (
+                              <span className="text-[11px] text-[#8E8B82] line-through font-mono-num">
+                                {item.originalPrice} {settings.currency}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => removeFromCart(item.id)}
+                          aria-label={`حذف ${item.title} من السلة`}
+                          className="p-1.5 text-[#8E8B82] hover:text-red-700 hover:bg-red-50 rounded-md transition-colors shrink-0"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="pt-3 border-t border-[#E5E3DC] space-y-3">
+                  <div className="bg-[#FAF9F6] border border-[#E5E3DC] rounded-lg p-3 space-y-1.5 text-xs">
+                    <div className="flex items-center justify-between text-[#5C5A54]">
+                      <span>عدد المذكرات</span>
+                      <span className="font-bold text-[#141413] font-mono-num">
+                        {cartNotes.length}
+                      </span>
+                    </div>
+                    {cartTotals.savings > 0 && (
+                      <div className="flex items-center justify-between text-[#5C5A54]">
+                        <span>الإجمالي قبل الخصم</span>
+                        <span className="line-through font-mono-num text-[#8E8B82]">
+                          {cartTotals.original} {settings.currency}
+                        </span>
+                      </div>
+                    )}
+                    <div className="flex items-center justify-between text-sm font-extrabold text-[#141413] pt-1 border-t border-[#E5E3DC]">
+                      <span>الإجمالي النهائي</span>
+                      <span className="text-[#0F5C4D] font-mono-num">
+                        {cartTotals.current} {settings.currency}
+                      </span>
+                    </div>
+                  </div>
+
+                  <a
+                    href={buildWhatsAppCartUrl(cartNotes, settings)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-semibold rounded-lg transition-colors"
+                  >
+                    <MessageCircle className="w-4 h-4" />
+                    <span>إرسال الطلب عبر واتساب ({cartNotes.length})</span>
+                  </a>
+
+                  <div className="flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowCartModal(false);
+                        setShowCodeModal(true);
+                        setStoreCodeError('');
+                        setStoreUnlocked(null);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-xs font-semibold rounded-lg transition-colors"
+                    >
+                      <KeyRound className="w-3.5 h-3.5 text-[#0F5C4D]" />
+                      <span>لدي كود تحميل</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={clearCart}
+                      className="px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50 rounded-lg transition-colors"
+                    >
+                      إفراغ السلة
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}

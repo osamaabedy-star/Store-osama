@@ -22,11 +22,16 @@ export function buildWhatsAppOrderMessage(
   note: StudyNote,
   settings: StoreSettings
 ): string {
+  const priceLine =
+    note.originalPrice && note.originalPrice > note.price
+      ? `السعر: ${note.price} ${settings.currency} (بدلاً من ${note.originalPrice} ${settings.currency})`
+      : `السعر: ${note.price} ${settings.currency}`;
+
   return [
     'السلام عليكم، أرغب في شراء المذكرة:',
     `المذكرة: ${note.title}`,
     `الصف: ${note.grade}`,
-    `السعر: ${note.price} ${settings.currency}`,
+    priceLine,
   ].join('\n');
 }
 
@@ -36,6 +41,48 @@ export function buildWhatsAppUrl(
 ): string {
   const cleanPhone = normalizeWhatsAppInternational(settings.whatsappNumber);
   const message = buildWhatsAppOrderMessage(note, settings);
+  return `https://wa.me/${cleanPhone}?text=${encodeURIComponent(message)}`;
+}
+
+export function buildWhatsAppCartMessage(
+  notes: StudyNote[],
+  settings: StoreSettings
+): string {
+  const totalCurrent = notes.reduce((sum, n) => sum + (Number(n.price) || 0), 0);
+  const totalOriginal = notes.reduce(
+    (sum, n) =>
+      sum + (n.originalPrice && n.originalPrice > n.price ? n.originalPrice : Number(n.price) || 0),
+    0
+  );
+
+  const lines = [
+    'السلام عليكم، أرغب في شراء المذكرات التالية من السلة:',
+    ...notes.map((n, idx) => {
+      const priceText =
+        n.originalPrice && n.originalPrice > n.price
+          ? `${n.price} ${settings.currency} (قبل الخصم ${n.originalPrice})`
+          : `${n.price} ${settings.currency}`;
+      return `${idx + 1}. ${n.title} (${n.grade} - ${n.subject}) — ${priceText}`;
+    }),
+    '──────────',
+    `عدد المذكرات: ${notes.length}`,
+  ];
+
+  if (totalOriginal > totalCurrent) {
+    lines.push(`الإجمالي قبل الخصم: ${totalOriginal} ${settings.currency}`);
+  }
+  lines.push(`الإجمالي المطلوب: ${totalCurrent} ${settings.currency}`);
+  lines.push('يرجى إرسال كود تحميل واحد لجميع المذكرات بعد تأكيد التحويل.');
+
+  return lines.join('\n');
+}
+
+export function buildWhatsAppCartUrl(
+  notes: StudyNote[],
+  settings: StoreSettings
+): string {
+  const cleanPhone = normalizeWhatsAppInternational(settings.whatsappNumber);
+  const message = buildWhatsAppCartMessage(notes, settings);
   return `https://wa.me/${cleanPhone}?text=${encodeURIComponent(message)}`;
 }
 

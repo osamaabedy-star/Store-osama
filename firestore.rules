@@ -163,13 +163,29 @@ service cloud.firestore {
             'expiresAt', 'ownerUid', 'createdAt', 'updatedAt'
           ])
           && data.keys().hasOnly([
-            'noteId', 'noteTitle', 'buyerLabel', 'driveUrl', 'isRevoked',
-            'usedCount', 'expiresAt', 'ownerUid', 'createdAt', 'updatedAt'
+            'noteId', 'noteTitle', 'buyerLabel', 'driveUrl', 'items', 'redeemedIndices',
+            'isRevoked', 'usedCount', 'expiresAt', 'ownerUid', 'createdAt', 'updatedAt'
           ])
           && data.noteId is string && data.noteId.size() >= 1 && data.noteId.size() <= 128
           && data.noteTitle is string && data.noteTitle.size() >= 2 && data.noteTitle.size() <= 120
           && (!('buyerLabel' in data) || (data.buyerLabel is string && data.buyerLabel.size() <= 80))
           && data.driveUrl is string && data.driveUrl.size() >= 10 && data.driveUrl.size() <= 1000
+          && (!('items' in data) || (
+            data.items is list
+            && data.items.size() >= 1
+            && data.items.size() <= 30
+            && data.items[0] is map
+            && data.items[0].keys().hasAll(['noteId', 'noteTitle', 'driveUrl'])
+            && data.items[0].keys().hasOnly(['noteId', 'noteTitle', 'driveUrl'])
+            && data.items[0].noteId is string && data.items[0].noteId.size() >= 1 && data.items[0].noteId.size() <= 128
+            && data.items[0].noteTitle is string && data.items[0].noteTitle.size() >= 2 && data.items[0].noteTitle.size() <= 120
+            && data.items[0].driveUrl is string && data.items[0].driveUrl.size() >= 10 && data.items[0].driveUrl.size() <= 1000
+          ))
+          && (!('redeemedIndices' in data) || (
+            data.redeemedIndices is list
+            && data.redeemedIndices.size() <= 30
+            && (data.redeemedIndices.size() == 0 || data.redeemedIndices[0] is number)
+          ))
           && data.isRevoked is bool
           && (!('usedCount' in data) || (data.usedCount is number && data.usedCount >= 0 && data.usedCount <= 10000))
           && data.expiresAt is timestamp
@@ -188,6 +204,7 @@ service cloud.firestore {
         && request.resource.data.ownerUid == request.auth.uid
         && request.resource.data.createdAt == request.time
         && (!('usedCount' in request.resource.data) || request.resource.data.usedCount == 0)
+        && (!('redeemedIndices' in request.resource.data) || request.resource.data.redeemedIndices.size() == 0)
         && isAdmin();
       allow update: if isValidId(codeId)
         && codeId.size() >= 8
@@ -198,7 +215,8 @@ service cloud.firestore {
             && request.resource.data.createdAt == resource.data.createdAt
             && request.resource.data.noteId == resource.data.noteId
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-              'noteTitle', 'buyerLabel', 'driveUrl', 'isRevoked', 'usedCount', 'expiresAt', 'updatedAt'
+              'noteTitle', 'buyerLabel', 'driveUrl', 'items', 'redeemedIndices',
+              'isRevoked', 'usedCount', 'expiresAt', 'updatedAt'
             ]))
           ||
           (resource != null
@@ -208,7 +226,22 @@ service cloud.firestore {
             && (('usedCount' in resource.data && request.resource.data.usedCount == resource.data.usedCount + 1)
               || (!('usedCount' in resource.data) && request.resource.data.usedCount == 1))
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-              'isRevoked', 'usedCount', 'updatedAt'
+              'isRevoked', 'usedCount', 'redeemedIndices', 'updatedAt'
+            ]))
+          ||
+          (resource != null
+            && resource.data.isRevoked == false
+            && resource.data.expiresAt > request.time
+            && 'items' in resource.data
+            && resource.data.items.size() > 1
+            && request.resource.data.isRevoked == false
+            && request.resource.data.redeemedIndices.size() <= resource.data.items.size()
+            && (
+              (!('redeemedIndices' in resource.data) && request.resource.data.redeemedIndices.size() == 1)
+              || ('redeemedIndices' in resource.data && request.resource.data.redeemedIndices.size() == resource.data.redeemedIndices.size() + 1)
+            )
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'redeemedIndices', 'updatedAt'
             ]))
         );
       allow delete: if isValidId(codeId) && isAdmin();
