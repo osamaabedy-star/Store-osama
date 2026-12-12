@@ -26,6 +26,7 @@ service cloud.firestore {
             'isStoreClosed', 'closedStoreMessage', 'closedSemesters', 'closedSubjects',
             'bundlePromoMode', 'tier2Percent', 'tier3Percent', 'tier4Percent',
             'flatBundlePercent', 'fullGradeBundlePercent',
+            'promoBannerEnabled', 'promoBannerText', 'promoBannerStyle',
             'updatedAt'
           ])
           && data.storeName is string && data.storeName.size() >= 2 && data.storeName.size() <= 80
@@ -50,6 +51,9 @@ service cloud.firestore {
           && (!('tier4Percent' in data) || (data.tier4Percent is number && data.tier4Percent >= 0 && data.tier4Percent <= 90))
           && (!('flatBundlePercent' in data) || (data.flatBundlePercent is number && data.flatBundlePercent >= 0 && data.flatBundlePercent <= 90))
           && (!('fullGradeBundlePercent' in data) || (data.fullGradeBundlePercent is number && data.fullGradeBundlePercent >= 0 && data.fullGradeBundlePercent <= 90))
+          && (!('promoBannerEnabled' in data) || data.promoBannerEnabled is bool)
+          && (!('promoBannerText' in data) || (data.promoBannerText is string && data.promoBannerText.size() <= 800))
+          && (!('promoBannerStyle' in data) || (data.promoBannerStyle is string && data.promoBannerStyle in ['emerald', 'dark', 'warm']))
           && data.updatedAt == request.time;
       }
 
@@ -65,6 +69,7 @@ service cloud.firestore {
           'isStoreClosed', 'closedStoreMessage', 'closedSemesters', 'closedSubjects',
           'bundlePromoMode', 'tier2Percent', 'tier3Percent', 'tier4Percent',
           'flatBundlePercent', 'fullGradeBundlePercent',
+          'promoBannerEnabled', 'promoBannerText', 'promoBannerStyle',
           'updatedAt'
         ]);
       allow delete: if false;
@@ -316,6 +321,10 @@ service cloud.firestore {
     }
 
     match /storeAnalytics/{docId} {
+      function isValidAnalyticsDocId(id) {
+        return id == 'main' || id.matches('^day_[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+      }
+
       function isValidStoreAnalytics(data) {
         return data.keys().hasAll(['visitCount', 'uniqueVisitorCount', 'updatedAt'])
           && data.keys().hasOnly(['visitCount', 'uniqueVisitorCount', 'updatedAt'])
@@ -330,7 +339,7 @@ service cloud.firestore {
 
       allow get: if isValidId(docId) && isAdmin();
       allow list: if isAdmin();
-      allow create: if docId == 'main'
+      allow create: if isValidAnalyticsDocId(docId)
         && isValidStoreAnalytics(request.resource.data)
         && (
           (isAdmin()
@@ -340,7 +349,7 @@ service cloud.firestore {
           (request.resource.data.visitCount == 1
             && request.resource.data.uniqueVisitorCount in [0, 1])
         );
-      allow update: if docId == 'main'
+      allow update: if isValidAnalyticsDocId(docId)
         && isValidStoreAnalytics(request.resource.data)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['visitCount', 'uniqueVisitorCount', 'updatedAt'])
         && (
@@ -351,7 +360,7 @@ service cloud.firestore {
             && (request.resource.data.uniqueVisitorCount == resource.data.uniqueVisitorCount
                 || request.resource.data.uniqueVisitorCount == resource.data.uniqueVisitorCount + 1))
         );
-      allow delete: if false;
+      allow delete: if isValidId(docId) && isAdmin();
     }
 
     match /admins/{uid} {

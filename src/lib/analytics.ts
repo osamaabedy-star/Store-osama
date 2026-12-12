@@ -48,6 +48,19 @@ export function checkAndApplyNotrackParam(): boolean {
   return false;
 }
 
+const UNIQUE_DAY_KEY = 'osama_unique_day_v1';
+
+export function getLocalDateKey(date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function getTodayAnalyticsDocId(): string {
+  return `day_${getLocalDateKey()}`;
+}
+
 export async function recordStoreVisit(currentUserEmail?: string | null): Promise<void> {
   if (typeof window === 'undefined') return;
   if (currentUserEmail && currentUserEmail.toLowerCase() === ADMIN_EMAIL) {
@@ -70,19 +83,47 @@ export async function recordStoreVisit(currentUserEmail?: string | null): Promis
     isNewUnique = false;
   }
 
+  const todayKey = getLocalDateKey();
+  const dayDocId = `day_${todayKey}`;
+  let isNewDailyUnique = true;
   try {
-    await setDoc(
-      doc(db, 'storeAnalytics', 'main'),
-      {
-        visitCount: increment(1),
-        uniqueVisitorCount: increment(isNewUnique ? 1 : 0),
-        updatedAt: serverTimestamp(),
-      },
-      { merge: true }
-    );
+    isNewDailyUnique = window.localStorage.getItem(UNIQUE_DAY_KEY) !== todayKey;
+  } catch {
+    isNewDailyUnique = false;
+  }
+
+  try {
+    await Promise.all([
+      setDoc(
+        doc(db, 'storeAnalytics', 'main'),
+        {
+          visitCount: increment(1),
+          uniqueVisitorCount: increment(isNewUnique ? 1 : 0),
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      ),
+      setDoc(
+        doc(db, 'storeAnalytics', dayDocId),
+        {
+          visitCount: increment(1),
+          uniqueVisitorCount: increment(isNewDailyUnique ? 1 : 0),
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      ),
+    ]);
+
     if (isNewUnique) {
       try {
         window.localStorage.setItem(UNIQUE_VISITOR_KEY, '1');
+      } catch {
+        // Ignore storage error
+      }
+    }
+    if (isNewDailyUnique) {
+      try {
+        window.localStorage.setItem(UNIQUE_DAY_KEY, todayKey);
       } catch {
         // Ignore storage error
       }

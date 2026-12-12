@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BookOpen,
   Check,
   CheckCircle2,
+  ChevronDown,
   Download,
   Eye,
   KeyRound,
@@ -65,6 +67,7 @@ import {
 } from './types';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FlipbookViewerModal } from './components/FlipbookViewerModal';
+import { PromoMarqueeBanner } from './components/PromoMarqueeBanner';
 import { SellerDashboard } from './components/SellerDashboard';
 
 function isAdminRouteRequested(): boolean {
@@ -128,6 +131,14 @@ function StorefrontApp() {
   const secretTapRef = useRef<{ count: number; lastAt: number }>({ count: 0, lastAt: 0 });
 
   const [notrackToast, setNotrackToast] = useState(false);
+  const [dismissedPromoText, setDismissedPromoText] = useState<string>(() => {
+    if (typeof window === 'undefined') return '';
+    try {
+      return window.sessionStorage.getItem('osama_dismissed_promo_v1') || '';
+    } catch {
+      return '';
+    }
+  });
 
   const openHiddenAdmin = useCallback(() => {
     setDeviceExcludedFromAnalytics(true);
@@ -516,6 +527,25 @@ function StorefrontApp() {
         </main>
       ) : (
         <main className="flex-1">
+          {!settings.isStoreClosed &&
+            settings.promoBannerEnabled !== false &&
+            (settings.promoBannerText || '').trim().length > 0 &&
+            dismissedPromoText !== (settings.promoBannerText || '').trim() && (
+              <PromoMarqueeBanner
+                sticky
+                text={settings.promoBannerText || ''}
+                bannerStyle={settings.promoBannerStyle}
+                onDismiss={() => {
+                  const promoText = (settings.promoBannerText || '').trim();
+                  setDismissedPromoText(promoText);
+                  try {
+                    window.sessionStorage.setItem('osama_dismissed_promo_v1', promoText);
+                  } catch {
+                    // Ignore session storage errors
+                  }
+                }}
+              />
+            )}
           {notrackToast && (
             <div className="max-w-6xl mx-auto px-3 sm:px-6 pt-3">
               <div className="bg-[#0F5C4D] text-white text-xs font-semibold rounded-lg px-4 py-2 flex items-center justify-between gap-3">
@@ -531,67 +561,112 @@ function StorefrontApp() {
               </div>
             </div>
           )}
-          {/* Single Identity Header Card (No duplicate top bar) */}
-          <section className="max-w-6xl mx-auto px-3 sm:px-6 pt-4 pb-4">
-            <div className="bg-white border border-[#E5E3DC] rounded-xl px-4 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <h1 className="text-xl sm:text-2xl font-extrabold text-[#141413]">
-                  {settings.storeName}
-                </h1>
-                {settings.tagline && (
-                  <p className="text-xs sm:text-sm text-[#5C5A54] mt-0.5">
-                    {settings.tagline}
-                  </p>
-                )}
-              </div>
+          {/* Simplified Identity Header Card */}
+          <section className="max-w-6xl mx-auto px-3 sm:px-6 pt-3 pb-3">
+            <div className="bg-white border border-[#E5E3DC] rounded-xl px-3.5 sm:px-5 py-3 flex flex-col md:flex-row md:items-center justify-between gap-2.5">
+              {/* Row 1 on mobile: Brand (with red emblem) on right + Cart at far left */}
+              <div className="flex items-center justify-between gap-2.5 min-w-0">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div
+                    aria-hidden="true"
+                    className="w-9 h-9 rounded-lg bg-[#C81E1E] text-white flex items-center justify-center shrink-0"
+                  >
+                    <BookOpen className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <h1 className="text-base sm:text-xl font-extrabold text-[#141413] leading-tight truncate">
+                      {settings.storeName}
+                    </h1>
+                    {settings.tagline && (
+                      <p className="text-[11px] sm:text-xs text-[#5C5A54] mt-0.5 truncate">
+                        {settings.tagline}
+                      </p>
+                    )}
+                  </div>
+                </div>
 
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
                 {!settings.isStoreClosed && (
                   <button
                     type="button"
                     onClick={() => setShowCartModal(true)}
-                    className="relative inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
+                    className="md:hidden relative inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
                   >
-                    <ShoppingCart className="w-3.5 h-3.5 text-[#0F5C4D]" />
+                    <ShoppingCart className="w-4 h-4 text-[#C81E1E]" />
                     <span>السلة</span>
                     {cartNotes.length > 0 && (
-                      <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 bg-[#0F5C4D] text-white text-[10px] font-bold rounded-full font-mono-num">
+                      <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 bg-[#C81E1E] text-white text-[10px] font-bold rounded-full font-mono-num">
                         {cartNotes.length}
                       </span>
                     )}
                   </button>
                 )}
-                {settings.tiktokHandle && (
+              </div>
+
+              {/* Row 2 on mobile / Left cluster on desktop: WhatsApp + TikTok side by side, Lock, and Desktop Cart at far left */}
+              <div className="flex items-center justify-between md:justify-end gap-1.5 sm:gap-2 shrink-0">
+                <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
                   <a
-                    href={tiktokUrl}
+                    href={directWaUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    dir="ltr"
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
+                    className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-[11px] sm:text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
                   >
-                    <span>TikTok: {settings.tiktokHandle}</span>
+                    <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                    <span dir="ltr" className="font-mono-num">
+                      {displayWaNumber}
+                    </span>
                   </a>
-                )}
-                <a
-                  href={directWaUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
-                >
-                  <MessageCircle className="w-3.5 h-3.5" />
-                  <span dir="ltr" className="font-mono-num">
-                    {displayWaNumber}
-                  </span>
-                </a>
-                <button
-                  type="button"
-                  onClick={openHiddenAdmin}
-                  title="دخول الإدارة"
-                  aria-label="دخول الإدارة"
-                  className="p-2 text-[#8E8B82] hover:text-[#141413] hover:bg-[#FAF9F6] border border-transparent hover:border-[#E5E3DC] rounded-lg transition-colors shrink-0"
-                >
-                  <Lock className="w-4 h-4" />
-                </button>
+                  {settings.tiktokHandle && (
+                    <a
+                      href={tiktokUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      dir="ltr"
+                      className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-[11px] sm:text-xs font-semibold rounded-lg transition-colors whitespace-nowrap min-w-0 max-w-[165px] sm:max-w-none"
+                    >
+                      <svg
+                        viewBox="0 0 24 24"
+                        fill="currentColor"
+                        aria-hidden="true"
+                        className="w-3.5 h-3.5 shrink-0"
+                      >
+                        <path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-5.2 1.74 2.89 2.89 0 0 1 2.31-4.64c.29 0 .58.04.86.13V9.4a6.33 6.33 0 0 0-.86-.06A6.34 6.34 0 0 0 3 15.67 6.34 6.34 0 0 0 9.34 22a6.34 6.34 0 0 0 6.34-6.33V8.72a8.18 8.18 0 0 0 4.78 1.53V6.81a4.83 4.83 0 0 1-.87-.12Z" />
+                      </svg>
+                      <span className="truncate">
+                        {settings.tiktokHandle.startsWith('@')
+                          ? settings.tiktokHandle
+                          : `@${settings.tiktokHandle}`}
+                      </span>
+                    </a>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={openHiddenAdmin}
+                    title="دخول الإدارة"
+                    aria-label="دخول الإدارة"
+                    className="p-1.5 sm:p-2 text-[#8E8B82] hover:text-[#141413] hover:bg-[#FAF9F6] border border-transparent hover:border-[#E5E3DC] rounded-lg transition-colors shrink-0"
+                  >
+                    <Lock className="w-4 h-4" />
+                  </button>
+                  {!settings.isStoreClosed && (
+                    <button
+                      type="button"
+                      onClick={() => setShowCartModal(true)}
+                      className="hidden md:inline-flex relative items-center gap-1.5 px-3.5 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
+                    >
+                      <ShoppingCart className="w-4 h-4 text-[#C81E1E]" />
+                      <span>السلة</span>
+                      {cartNotes.length > 0 && (
+                        <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 bg-[#C81E1E] text-white text-[10px] font-bold rounded-full font-mono-num">
+                          {cartNotes.length}
+                        </span>
+                      )}
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
           </section>
@@ -622,135 +697,148 @@ function StorefrontApp() {
             </section>
           ) : (
             <section id="catalog" className="max-w-6xl mx-auto px-3 sm:px-6 pb-10">
-              {/* Compact Cascading Top Filter Bar: Semester -> Stage/Staff -> Grade -> Subject */}
-              <div className="bg-white border border-[#E5E3DC] rounded-xl p-2.5 sm:p-3 mb-4 space-y-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  {/* Semester Selector */}
-                  <div className="inline-flex items-center gap-0.5 p-0.5 bg-[#F2EFE9] rounded-lg overflow-x-auto max-w-full">
-                    <button
-                      type="button"
-                      onClick={() => handleSemesterSelect('all')}
-                      className={`px-2.5 py-1 text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                        selectedSemester === 'all'
-                          ? 'bg-white text-[#141413] shadow-sm'
-                          : 'text-[#5C5A54] hover:text-[#141413]'
-                      }`}
-                    >
-                      كل الفصول
-                    </button>
-                    {SEMESTERS.map((sem) => {
-                      const open = isSemesterOpen(sem.id, settings);
-                      return (
-                        <button
-                          key={sem.id}
-                          type="button"
-                          onClick={() => handleSemesterSelect(sem.id)}
-                          className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                            selectedSemester === sem.id
-                              ? 'bg-white text-[#141413] shadow-sm'
-                              : 'text-[#5C5A54] hover:text-[#141413]'
-                          }`}
-                        >
-                          {!open && <Lock className="w-2.5 h-2.5 text-[#8E8B82]" />}
-                          <span>{sem.id === 'first' ? 'الفصل الأول' : 'الفصل الثاني'}</span>
-                        </button>
-                      );
-                    })}
+              {/* Single-Row Compact Filter Bar + Utility Controls */}
+              <div className="mb-4 space-y-2">
+                <div className="bg-white border border-[#E5E3DC] rounded-xl p-1.5 sm:p-2 flex flex-col lg:flex-row lg:items-center gap-1.5 sm:gap-2">
+                  {/* Single Row Cascading Dropdowns: Semester -> Stage -> Grade -> Subject */}
+                  <div className="grid grid-cols-4 lg:flex lg:items-center gap-1.5 sm:gap-2 flex-1 min-w-0">
+                    <div className="relative min-w-0 lg:w-36">
+                      <select
+                        aria-label="اختيار الفصل"
+                        value={selectedSemester}
+                        onChange={(e) =>
+                          handleSemesterSelect(e.target.value as 'all' | 'first' | 'second')
+                        }
+                        className="w-full appearance-none pr-2 pl-5 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] rounded-lg text-[11px] sm:text-xs font-semibold text-[#141413] truncate focus:outline-none focus:border-[#0F5C4D]"
+                      >
+                        <option value="all">كل الفصول</option>
+                        {SEMESTERS.map((sem) => {
+                          const open = isSemesterOpen(sem.id, settings);
+                          const shortSem = sem.id === 'first' ? 'الفصل الأول' : 'الفصل الثاني';
+                          return (
+                            <option key={sem.id} value={sem.id}>
+                              {shortSem}
+                              {!open ? ' (مغلق)' : ''}
+                            </option>
+                          );
+                        })}
+                      </select>
+                      <ChevronDown className="w-3 h-3 text-[#5C5A54] absolute left-1.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    </div>
+
+                    <div className="relative min-w-0 lg:w-36">
+                      <select
+                        aria-label="اختيار المرحلة"
+                        value={selectedStage}
+                        onChange={(e) => handleStageSelect(e.target.value as 'all' | StageId)}
+                        className="w-full appearance-none pr-2 pl-5 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] rounded-lg text-[11px] sm:text-xs font-semibold text-[#141413] truncate focus:outline-none focus:border-[#0F5C4D]"
+                      >
+                        <option value="all">كل المراحل</option>
+                        {EDUCATION_STAGES.map((stage) => {
+                          const open = isStageOpen(stage.id, settings);
+                          const shortLabel =
+                            stage.id === 'primary'
+                              ? 'الابتدائية'
+                              : stage.id === 'prep'
+                              ? 'المتوسطة'
+                              : stage.id === 'secondary'
+                              ? 'الثانوية'
+                              : stage.label;
+                          return (
+                            <option key={stage.id} value={stage.id}>
+                              {shortLabel}
+                              {!open ? ' (مغلق)' : ''}
+                            </option>
+                          );
+                        })}
+                      </select>
+                      <ChevronDown className="w-3 h-3 text-[#5C5A54] absolute left-1.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    </div>
+
+                    <div className="relative min-w-0 lg:w-40">
+                      <select
+                        aria-label="اختيار الصف"
+                        value={selectedGrade}
+                        onChange={(e) => handleGradeSelect(e.target.value)}
+                        className="w-full appearance-none pr-2 pl-5 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] rounded-lg text-[11px] sm:text-xs font-semibold text-[#141413] truncate focus:outline-none focus:border-[#0F5C4D]"
+                      >
+                        <option value="الكل">
+                          {selectedStage === 'staff' ? 'ملفات الكادر' : 'كل الصفوف'}
+                        </option>
+                        {visibleGrades.map((gradeItem) => {
+                          const open = isGradeOpen(gradeItem, settings);
+                          return (
+                            <option key={gradeItem} value={gradeItem}>
+                              {gradeItem}
+                              {!open ? ' (مغلق)' : ''}
+                            </option>
+                          );
+                        })}
+                      </select>
+                      <ChevronDown className="w-3 h-3 text-[#5C5A54] absolute left-1.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    </div>
+
+                    <div className="relative min-w-0 lg:w-36">
+                      <select
+                        aria-label="اختيار المادة"
+                        value={selectedSubject}
+                        onChange={(e) => setSelectedSubject(e.target.value)}
+                        className="w-full appearance-none pr-2 pl-5 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] rounded-lg text-[11px] sm:text-xs font-semibold text-[#141413] truncate focus:outline-none focus:border-[#0F5C4D]"
+                      >
+                        <option value="الكل">كل المواد</option>
+                        {availableSubjects.map((subj) => {
+                          const open = isSubjectOpen(subj, settings);
+                          return (
+                            <option key={subj} value={subj}>
+                              {subj}
+                              {!open ? ' (مغلق)' : ''}
+                            </option>
+                          );
+                        })}
+                      </select>
+                      <ChevronDown className="w-3 h-3 text-[#5C5A54] absolute left-1.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    </div>
                   </div>
 
-                  {/* Stage + Teaching Staff Selector */}
-                  <div className="inline-flex items-center gap-0.5 p-0.5 bg-[#F2EFE9] rounded-lg overflow-x-auto max-w-full">
+                  {/* Desktop inline search + code */}
+                  <div className="hidden lg:flex items-center gap-2 shrink-0">
+                    <div className="relative w-48">
+                      <Search className="w-3.5 h-3.5 text-[#5C5A54] absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="search"
+                        value={searchTerm}
+                        onChange={(e) => setSearchTerm(e.target.value)}
+                        placeholder="بحث عن مذكرة..."
+                        className="w-full pr-8 pl-2.5 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] rounded-lg text-xs text-[#141413] placeholder:text-[#8E8B82] focus:outline-none focus:border-[#0F5C4D]"
+                      />
+                    </div>
                     <button
                       type="button"
-                      onClick={() => handleStageSelect('all')}
-                      className={`px-2.5 py-1 text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                        selectedStage === 'all'
-                          ? 'bg-white text-[#141413] shadow-sm'
-                          : 'text-[#5C5A54] hover:text-[#141413]'
-                      }`}
+                      onClick={() => {
+                        setShowCodeModal(true);
+                        setStoreCodeError('');
+                        setStoreUnlocked(null);
+                      }}
+                      className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
                     >
-                      كل المراحل
+                      <KeyRound className="w-3.5 h-3.5 text-[#0F5C4D]" />
+                      <span>لدي كود تحميل</span>
                     </button>
-                    {EDUCATION_STAGES.map((stage) => {
-                      const open = isStageOpen(stage.id, settings);
-                      const shortLabel =
-                        stage.id === 'primary'
-                          ? 'الابتدائية'
-                          : stage.id === 'prep'
-                          ? 'المتوسطة'
-                          : stage.id === 'secondary'
-                          ? 'الثانوية'
-                          : stage.label;
-                      return (
-                        <button
-                          key={stage.id}
-                          type="button"
-                          onClick={() => handleStageSelect(stage.id)}
-                          className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                            selectedStage === stage.id
-                              ? 'bg-white text-[#141413] shadow-sm'
-                              : 'text-[#5C5A54] hover:text-[#141413]'
-                          }`}
-                        >
-                          {!open && <Lock className="w-2.5 h-2.5 text-[#8E8B82]" />}
-                          <span>{shortLabel}</span>
-                        </button>
-                      );
-                    })}
                   </div>
                 </div>
 
-                {/* Row 2: Grade Select -> Subject Select -> Search -> Download Code */}
-                <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
-                  <select
-                    aria-label="اختيار الصف"
-                    value={selectedGrade}
-                    onChange={(e) => handleGradeSelect(e.target.value)}
-                    className="w-full sm:w-44 px-2.5 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] rounded-lg text-xs font-semibold text-[#141413] focus:outline-none focus:border-[#0F5C4D]"
-                  >
-                    <option value="الكل">
-                      {selectedStage === 'staff' ? 'كل ملفات الكادر' : 'كل الصفوف'}
-                    </option>
-                    {visibleGrades.map((gradeItem) => {
-                      const open = isGradeOpen(gradeItem, settings);
-                      return (
-                        <option key={gradeItem} value={gradeItem}>
-                          {gradeItem}
-                          {!open ? ' (مغلق)' : ''}
-                        </option>
-                      );
-                    })}
-                  </select>
-
-                  <select
-                    aria-label="اختيار المادة"
-                    value={selectedSubject}
-                    onChange={(e) => setSelectedSubject(e.target.value)}
-                    className="w-full sm:w-40 px-2.5 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] rounded-lg text-xs font-semibold text-[#141413] focus:outline-none focus:border-[#0F5C4D]"
-                  >
-                    <option value="الكل">كل المواد</option>
-                    {availableSubjects.map((subj) => {
-                      const open = isSubjectOpen(subj, settings);
-                      return (
-                        <option key={subj} value={subj}>
-                          {subj}
-                          {!open ? ' (مغلق)' : ''}
-                        </option>
-                      );
-                    })}
-                  </select>
-
-                  <div className="relative col-span-1 sm:flex-1 sm:min-w-[160px]">
+                {/* Mobile & Tablet compact Search + Download Code strip */}
+                <div className="flex lg:hidden items-center gap-1.5">
+                  <div className="relative flex-1 min-w-0">
                     <Search className="w-3.5 h-3.5 text-[#5C5A54] absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
                       type="search"
                       value={searchTerm}
                       onChange={(e) => setSearchTerm(e.target.value)}
                       placeholder="بحث عن مذكرة..."
-                      className="w-full pr-8 pl-2.5 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] rounded-lg text-xs text-[#141413] placeholder:text-[#8E8B82] focus:outline-none focus:border-[#0F5C4D]"
+                      className="w-full pr-8 pl-2.5 py-1.5 bg-white border border-[#E5E3DC] rounded-lg text-xs text-[#141413] placeholder:text-[#8E8B82] focus:outline-none focus:border-[#0F5C4D]"
                     />
                   </div>
-
                   <button
                     type="button"
                     onClick={() => {
@@ -758,7 +846,7 @@ function StorefrontApp() {
                       setStoreCodeError('');
                       setStoreUnlocked(null);
                     }}
-                    className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 bg-white border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
                   >
                     <KeyRound className="w-3.5 h-3.5 text-[#0F5C4D]" />
                     <span>لدي كود تحميل</span>
@@ -766,7 +854,6 @@ function StorefrontApp() {
                 </div>
 
                 {(() => {
-                  const promoHeadline = getStorePromoHeadline(settings);
                   const selectedGradePaidNotes =
                     selectedGrade !== 'الكل' && !isCurrentSelectionClosed
                       ? openPaidCatalogNotes.filter(
@@ -774,12 +861,11 @@ function StorefrontApp() {
                         )
                       : [];
                   const hasGradePackAction = selectedGradePaidNotes.length >= 2;
-                  if (!promoHeadline && cartNotes.length === 0 && !hasGradePackAction) return null;
+                  if (cartNotes.length === 0 && !hasGradePackAction) return null;
 
                   return (
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[11px] text-[#0F5C4D] font-semibold">
+                    <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-[#0F5C4D] font-semibold">
                       <div className="flex flex-wrap items-center gap-2">
-                        {promoHeadline && <span>{promoHeadline}</span>}
                         {hasGradePackAction && (
                           <button
                             type="button"

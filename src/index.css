@@ -41,3 +41,49 @@
     display: none !important;
   }
 }
+
+@keyframes promo-marquee-rtl {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(50%, 0, 0);
+  }
+}
+
+.promo-marquee-track {
+  display: flex;
+  width: max-content;
+  will-change: transform;
+  animation-name: promo-marquee-rtl;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+.promo-marquee-normal {
+  animation-duration: 18s;
+}
+
+.promo-marquee-medium {
+  animation-duration: 26s;
+}
+
+.promo-marquee-slow {
+  animation-duration: 36s;
+}
+
+.promo-marquee-xl {
+  animation-duration: 46s;
+}
+
+.promo-marquee-viewport:hover .promo-marquee-track,
+.promo-marquee-viewport:focus-within .promo-marquee-track {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .promo-marquee-track {
+    animation: none;
+  }
+}
+

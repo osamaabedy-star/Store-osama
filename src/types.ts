@@ -11,6 +11,7 @@ export const FIELD_LIMITS = {
   transferAccountNameMax: 100,
   closedStageMessageMax: 300,
   closedStoreMessageMax: 300,
+  promoBannerMax: 800,
   titleMax: 120,
   gradeMax: 60,
   subjectMax: 60,
@@ -113,6 +114,7 @@ export function getStageForGrade(grade: string): EducationStage | undefined {
 }
 
 export type BundlePromoMode = 'tiered' | 'b2g1' | 'flat' | 'off';
+export type PromoBannerStyle = 'emerald' | 'dark' | 'warm';
 
 export interface StoreSettings {
   storeName: string;
@@ -137,6 +139,9 @@ export interface StoreSettings {
   tier4Percent?: number;
   flatBundlePercent?: number;
   fullGradeBundlePercent?: number;
+  promoBannerEnabled?: boolean;
+  promoBannerText?: string;
+  promoBannerStyle?: PromoBannerStyle;
 }
 
 export function isGradeOpen(grade: string, settings: StoreSettings): boolean {
@@ -238,6 +243,10 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   tier4Percent: 40,
   flatBundlePercent: 30,
   fullGradeBundlePercent: 35,
+  promoBannerEnabled: true,
+  promoBannerText:
+    'عروض الباقات: خصم يصل إلى 40% عند طلب أكثر من مذكرة\nخصم خاص عند شراء باقة الصف الكامل\nتمت إضافة ملخصات ومراجعات جديدة — تصفحها الآن',
+  promoBannerStyle: 'emerald',
 };
 
 export const COVER_PRESETS = [

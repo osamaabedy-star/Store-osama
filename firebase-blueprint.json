@@ -117,6 +117,21 @@
           "type": "number",
           "description": "Bonus discount percentage when ordering all paid notes of an entire grade (at least 3 notes)."
         },
+        "promoBannerEnabled": {
+          "type": "boolean",
+          "description": "Whether the top promotional announcement banner is shown on the storefront."
+        },
+        "promoBannerText": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 800,
+          "description": "Text displayed in the top promotional ticker banner (multiple announcements separated by new lines or ★)."
+        },
+        "promoBannerStyle": {
+          "type": "string",
+          "enum": ["emerald", "dark", "warm"],
+          "description": "Visual accent style for the top promotional banner."
+        },
         "updatedAt": {
           "type": "string",
           "format": "date-time",
@@ -473,7 +488,7 @@
     },
     "/storeAnalytics/{docId}": {
       "schema": { "$ref": "#/entities/StoreAnalytics" },
-      "description": "Admin-only storefront visit and unique visitor counters."
+      "description": "Admin-only storefront total (main) and daily (day_YYYY-MM-DD) visit counters."
     }
   }
 }
