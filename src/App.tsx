@@ -35,7 +35,11 @@ import {
   EDUCATION_STAGES,
   getStageForGrade,
   isGradeOpen,
+  isNoteSemesterOpen,
+  isSemesterOpen,
   isStageOpen,
+  isSubjectOpen,
+  SEMESTERS,
   type StageId,
   type StoreSettings,
   type StudyNote,
@@ -67,8 +71,10 @@ function StorefrontApp() {
   const [resolvedCovers, setResolvedCovers] = useState<Record<string, string>>({});
   const [loadingCatalog, setLoadingCatalog] = useState(true);
 
+  const [selectedSemester, setSelectedSemester] = useState<'all' | 'first' | 'second'>('all');
   const [selectedStage, setSelectedStage] = useState<'all' | StageId>('all');
   const [selectedGrade, setSelectedGrade] = useState<string>('الكل');
+  const [selectedSubject, setSelectedSubject] = useState<string>('الكل');
   const [searchTerm, setSearchTerm] = useState('');
 
   const [previewNote, setPreviewNote] = useState<StudyNote | null>(null);
@@ -228,15 +234,42 @@ function StorefrontApp() {
     return stageObj ? stageObj.grades : [];
   }, [selectedStage, settings]);
 
-  const isCurrentSelectionClosed = useMemo(() => {
+  const availableSubjects = useMemo(() => {
+    const subjects = new Set<string>();
+    displayedNotes.forEach((note) => {
+      const noteSem = note.semester || 'both';
+      const matchesSemester =
+        selectedSemester === 'all' || noteSem === 'both' || noteSem === selectedSemester;
+      const noteStage = getStageForGrade(note.grade);
+      const matchesStage =
+        selectedStage === 'all' || (noteStage && noteStage.id === selectedStage);
+      const matchesGrade = selectedGrade === 'الكل' || note.grade === selectedGrade;
+      if (matchesSemester && matchesStage && matchesGrade && note.subject.trim()) {
+        subjects.add(note.subject.trim());
+      }
+    });
+    return Array.from(subjects);
+  }, [displayedNotes, selectedSemester, selectedStage, selectedGrade]);
+
+  const closedSelectionLabel = useMemo(() => {
+    if (selectedSemester !== 'all' && !isSemesterOpen(selectedSemester, settings)) {
+      const semObj = SEMESTERS.find((s) => s.id === selectedSemester);
+      return `${semObj?.label || 'هذا الفصل الدراسي'} مغلق حالياً`;
+    }
     if (selectedStage !== 'all' && !isStageOpen(selectedStage, settings)) {
-      return true;
+      const stageObj = EDUCATION_STAGES.find((s) => s.id === selectedStage);
+      return `${stageObj?.label || 'هذا القسم'} مغلق حالياً`;
     }
     if (selectedGrade !== 'الكل' && !isGradeOpen(selectedGrade, settings)) {
-      return true;
+      return `${selectedGrade} مغلق حالياً`;
     }
-    return false;
-  }, [selectedStage, selectedGrade, settings]);
+    if (selectedSubject !== 'الكل' && !isSubjectOpen(selectedSubject, settings)) {
+      return `مادة ${selectedSubject} مغلقة حالياً`;
+    }
+    return '';
+  }, [selectedSemester, selectedStage, selectedGrade, selectedSubject, settings]);
+
+  const isCurrentSelectionClosed = Boolean(closedSelectionLabel);
 
   const filteredNotes = useMemo(() => {
     if (isCurrentSelectionClosed) return [];
@@ -244,24 +277,65 @@ function StorefrontApp() {
     const term = searchTerm.trim().toLowerCase();
     return displayedNotes.filter((note) => {
       if (!isGradeOpen(note.grade, settings)) return false;
+      if (!isNoteSemesterOpen(note.semester, settings)) return false;
+      if (!isSubjectOpen(note.subject, settings)) return false;
 
+      const noteSem = note.semester || 'both';
+      const matchesSemester =
+        selectedSemester === 'all' || noteSem === 'both' || noteSem === selectedSemester;
       const noteStage = getStageForGrade(note.grade);
       const matchesStage =
         selectedStage === 'all' || (noteStage && noteStage.id === selectedStage);
       const matchesGrade = selectedGrade === 'الكل' || note.grade === selectedGrade;
+      const matchesSubject =
+        selectedSubject === 'الكل' || note.subject.trim() === selectedSubject;
       const matchesSearch =
         !term ||
         note.title.toLowerCase().includes(term) ||
         note.subject.toLowerCase().includes(term) ||
         note.grade.toLowerCase().includes(term);
 
-      return matchesStage && matchesGrade && matchesSearch;
+      return (
+        matchesSemester &&
+        matchesStage &&
+        matchesGrade &&
+        matchesSubject &&
+        matchesSearch
+      );
     });
-  }, [displayedNotes, selectedStage, selectedGrade, searchTerm, settings, isCurrentSelectionClosed]);
+  }, [
+    displayedNotes,
+    selectedSemester,
+    selectedStage,
+    selectedGrade,
+    selectedSubject,
+    searchTerm,
+    settings,
+    isCurrentSelectionClosed,
+  ]);
+
+  const handleSemesterSelect = (semId: 'all' | 'first' | 'second') => {
+    setSelectedSemester(semId);
+    setSelectedSubject('الكل');
+  };
 
   const handleStageSelect = (stageId: 'all' | StageId) => {
     setSelectedStage(stageId);
     setSelectedGrade('الكل');
+    setSelectedSubject('الكل');
+  };
+
+  const handleGradeSelect = (gradeValue: string) => {
+    setSelectedGrade(gradeValue);
+    setSelectedSubject('الكل');
+  };
+
+  const resetAllFilters = () => {
+    setSelectedSemester('all');
+    setSelectedStage('all');
+    setSelectedGrade('الكل');
+    setSelectedSubject('الكل');
+    setSearchTerm('');
   };
 
   const handleSecretFooterTap = () => {
@@ -373,156 +447,219 @@ function StorefrontApp() {
             </div>
           </section>
 
-          {/* Compact Catalog with Stage & Grade Controls */}
-          <section id="catalog" className="max-w-6xl mx-auto px-3 sm:px-6 pb-10">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-3">
-              {/* Stage Segmented Filter Bar */}
-              <div className="flex items-center gap-1.5 overflow-x-auto">
-                <div className="inline-flex items-center gap-1 p-1 bg-[#F2EFE9] rounded-lg">
-                  <button
-                    type="button"
-                    onClick={() => handleStageSelect('all')}
-                    className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                      selectedStage === 'all'
-                        ? 'bg-white text-[#141413] shadow-sm'
-                        : 'text-[#5C5A54] hover:text-[#141413]'
-                    }`}
-                  >
-                    جميع المراحل
-                  </button>
-                  {EDUCATION_STAGES.map((stage) => {
-                    const open = isStageOpen(stage.id, settings);
-                    return (
-                      <button
-                        key={stage.id}
-                        type="button"
-                        onClick={() => handleStageSelect(stage.id)}
-                        className={`inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                          selectedStage === stage.id
-                            ? 'bg-white text-[#141413] shadow-sm'
-                            : 'text-[#5C5A54] hover:text-[#141413]'
-                        }`}
-                      >
-                        {!open && <Lock className="w-3 h-3 text-[#8E8B82]" />}
-                        <span>{stage.label}</span>
-                      </button>
-                    );
-                  })}
+          {/* Whole-Store Closed Gate OR Compact Catalog */}
+          {settings.isStoreClosed ? (
+            <section className="max-w-6xl mx-auto px-3 sm:px-6 pb-12 pt-4">
+              <div className="bg-white border border-[#E5E3DC] rounded-xl p-8 sm:p-10 text-center max-w-md mx-auto space-y-4">
+                <div className="w-12 h-12 rounded-full bg-[#F2EFE9] text-[#141413] flex items-center justify-center mx-auto">
+                  <Lock className="w-5 h-5" />
                 </div>
-              </div>
-
-              <div className="flex items-center gap-2 w-full md:w-auto">
-                <div className="relative flex-1 md:w-52">
-                  <Search className="w-3.5 h-3.5 text-[#5C5A54] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    type="search"
-                    value={searchTerm}
-                    onChange={(e) => setSearchTerm(e.target.value)}
-                    placeholder="بحث عن مذكرة..."
-                    className="w-full pr-9 pl-3 py-1.5 bg-white border border-[#E5E3DC] rounded-lg text-xs text-[#141413] placeholder:text-[#8E8B82] focus:outline-none focus:border-[#0F5C4D]"
-                  />
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowCodeModal(true);
-                    setStoreCodeError('');
-                    setStoreUnlocked(null);
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
+                <h2 className="text-lg font-extrabold text-[#141413]">
+                  الموقع مغلق مؤقتاً
+                </h2>
+                <p className="text-xs sm:text-sm text-[#5C5A54] leading-relaxed">
+                  {settings.closedStoreMessage || DEFAULT_STORE_SETTINGS.closedStoreMessage}
+                </p>
+                <a
+                  href={directWaUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-semibold rounded-lg transition-colors"
                 >
-                  <KeyRound className="w-3.5 h-3.5 text-[#0F5C4D]" />
-                  <span>لدي كود تحميل</span>
-                </button>
+                  <MessageCircle className="w-4 h-4" />
+                  <span>التواصل عبر واتساب</span>
+                </a>
               </div>
-            </div>
-
-            {/* Grade Filter Bar */}
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 mb-5">
-              <div className="inline-flex items-center gap-1 p-1 bg-white border border-[#E5E3DC] rounded-lg">
-                <button
-                  type="button"
-                  onClick={() => setSelectedGrade('الكل')}
-                  className={`px-2.5 py-1 text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                    selectedGrade === 'الكل'
-                      ? 'bg-[#0F5C4D] text-white'
-                      : 'text-[#5C5A54] hover:text-[#141413]'
-                  }`}
-                >
-                  كل الصفوف
-                </button>
-                {visibleGrades.map((gradeItem) => {
-                  const open = isGradeOpen(gradeItem, settings);
-                  return (
+            </section>
+          ) : (
+            <section id="catalog" className="max-w-6xl mx-auto px-3 sm:px-6 pb-10">
+              {/* Compact Cascading Top Filter Bar: Semester -> Stage/Staff -> Grade -> Subject */}
+              <div className="bg-white border border-[#E5E3DC] rounded-xl p-2.5 sm:p-3 mb-4 space-y-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  {/* Semester Selector */}
+                  <div className="inline-flex items-center gap-0.5 p-0.5 bg-[#F2EFE9] rounded-lg overflow-x-auto max-w-full">
                     <button
-                      key={gradeItem}
                       type="button"
-                      onClick={() => setSelectedGrade(gradeItem)}
-                      className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                        selectedGrade === gradeItem
-                          ? 'bg-[#0F5C4D] text-white'
-                          : open
-                          ? 'text-[#5C5A54] hover:text-[#141413]'
-                          : 'text-[#8E8B82] hover:text-[#5C5A54]'
+                      onClick={() => handleSemesterSelect('all')}
+                      className={`px-2.5 py-1 text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                        selectedSemester === 'all'
+                          ? 'bg-white text-[#141413] shadow-sm'
+                          : 'text-[#5C5A54] hover:text-[#141413]'
                       }`}
                     >
-                      {!open && <Lock className="w-2.5 h-2.5" />}
-                      <span>{gradeItem}</span>
+                      كل الفصول
                     </button>
-                  );
-                })}
-              </div>
-            </div>
+                    {SEMESTERS.map((sem) => {
+                      const open = isSemesterOpen(sem.id, settings);
+                      return (
+                        <button
+                          key={sem.id}
+                          type="button"
+                          onClick={() => handleSemesterSelect(sem.id)}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                            selectedSemester === sem.id
+                              ? 'bg-white text-[#141413] shadow-sm'
+                              : 'text-[#5C5A54] hover:text-[#141413]'
+                          }`}
+                        >
+                          {!open && <Lock className="w-2.5 h-2.5 text-[#8E8B82]" />}
+                          <span>{sem.id === 'first' ? 'الفصل الأول' : 'الفصل الثاني'}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
 
-            {/* Closed Stage / Grade Gate */}
-            {isCurrentSelectionClosed ? (
-              <div className="bg-white border border-[#E5E3DC] rounded-xl p-8 text-center max-w-md mx-auto">
-                <div className="w-10 h-10 rounded-full bg-[#F2EFE9] text-[#141413] flex items-center justify-center mx-auto mb-3">
-                  <Lock className="w-4 h-4" />
+                  {/* Stage + Teaching Staff Selector */}
+                  <div className="inline-flex items-center gap-0.5 p-0.5 bg-[#F2EFE9] rounded-lg overflow-x-auto max-w-full">
+                    <button
+                      type="button"
+                      onClick={() => handleStageSelect('all')}
+                      className={`px-2.5 py-1 text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                        selectedStage === 'all'
+                          ? 'bg-white text-[#141413] shadow-sm'
+                          : 'text-[#5C5A54] hover:text-[#141413]'
+                      }`}
+                    >
+                      كل المراحل
+                    </button>
+                    {EDUCATION_STAGES.map((stage) => {
+                      const open = isStageOpen(stage.id, settings);
+                      const shortLabel =
+                        stage.id === 'primary'
+                          ? 'الابتدائية'
+                          : stage.id === 'prep'
+                          ? 'الإعدادية'
+                          : stage.id === 'secondary'
+                          ? 'الثانوية'
+                          : stage.label;
+                      return (
+                        <button
+                          key={stage.id}
+                          type="button"
+                          onClick={() => handleStageSelect(stage.id)}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                            selectedStage === stage.id
+                              ? 'bg-white text-[#141413] shadow-sm'
+                              : 'text-[#5C5A54] hover:text-[#141413]'
+                          }`}
+                        >
+                          {!open && <Lock className="w-2.5 h-2.5 text-[#8E8B82]" />}
+                          <span>{shortLabel}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-                <h2 className="text-base font-bold text-[#141413] mb-1.5">
-                  {selectedGrade !== 'الكل'
-                    ? `${selectedGrade} مغلق حالياً`
-                    : 'هذه المرحلة مغلقة حالياً'}
-                </h2>
-                <p className="text-xs text-[#5C5A54] mb-4">
-                  {settings.closedStageMessage || DEFAULT_STORE_SETTINGS.closedStageMessage}
-                </p>
-                <button
-                  type="button"
-                  onClick={() => handleStageSelect('all')}
-                  className="px-4 py-2 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-semibold rounded-lg transition-colors"
-                >
-                  عرض المراحل المفتوحة
-                </button>
+
+                {/* Row 2: Grade Select -> Subject Select -> Search -> Download Code */}
+                <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
+                  <select
+                    aria-label="اختيار الصف"
+                    value={selectedGrade}
+                    onChange={(e) => handleGradeSelect(e.target.value)}
+                    className="w-full sm:w-44 px-2.5 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] rounded-lg text-xs font-semibold text-[#141413] focus:outline-none focus:border-[#0F5C4D]"
+                  >
+                    <option value="الكل">
+                      {selectedStage === 'staff' ? 'كل ملفات الكادر' : 'كل الصفوف'}
+                    </option>
+                    {visibleGrades.map((gradeItem) => {
+                      const open = isGradeOpen(gradeItem, settings);
+                      return (
+                        <option key={gradeItem} value={gradeItem}>
+                          {gradeItem}
+                          {!open ? ' (مغلق)' : ''}
+                        </option>
+                      );
+                    })}
+                  </select>
+
+                  <select
+                    aria-label="اختيار المادة"
+                    value={selectedSubject}
+                    onChange={(e) => setSelectedSubject(e.target.value)}
+                    className="w-full sm:w-40 px-2.5 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] rounded-lg text-xs font-semibold text-[#141413] focus:outline-none focus:border-[#0F5C4D]"
+                  >
+                    <option value="الكل">كل المواد</option>
+                    {availableSubjects.map((subj) => {
+                      const open = isSubjectOpen(subj, settings);
+                      return (
+                        <option key={subj} value={subj}>
+                          {subj}
+                          {!open ? ' (مغلق)' : ''}
+                        </option>
+                      );
+                    })}
+                  </select>
+
+                  <div className="relative col-span-1 sm:flex-1 sm:min-w-[160px]">
+                    <Search className="w-3.5 h-3.5 text-[#5C5A54] absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="search"
+                      value={searchTerm}
+                      onChange={(e) => setSearchTerm(e.target.value)}
+                      placeholder="بحث عن مذكرة..."
+                      className="w-full pr-8 pl-2.5 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] rounded-lg text-xs text-[#141413] placeholder:text-[#8E8B82] focus:outline-none focus:border-[#0F5C4D]"
+                    />
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowCodeModal(true);
+                      setStoreCodeError('');
+                      setStoreUnlocked(null);
+                    }}
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <KeyRound className="w-3.5 h-3.5 text-[#0F5C4D]" />
+                    <span>لدي كود تحميل</span>
+                  </button>
+                </div>
               </div>
-            ) : loadingCatalog && liveNotes.length === 0 ? (
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4">
-                {[1, 2, 3, 4, 5].map((i) => (
-                  <div
-                    key={i}
-                    className="bg-white border border-[#E5E3DC] rounded-lg p-2.5 h-64 animate-pulse"
-                  />
-                ))}
-              </div>
-            ) : filteredNotes.length === 0 ? (
-              <div className="bg-white border border-[#E5E3DC] rounded-xl p-8 text-center">
-                <p className="text-sm font-bold text-[#141413] mb-2">
-                  لا توجد مذكرات متاحة في هذا الصف حالياً
-                </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedStage('all');
-                    setSelectedGrade('الكل');
-                    setSearchTerm('');
-                  }}
-                  className="px-4 py-2 bg-[#0F5C4D] text-white text-xs font-semibold rounded-lg hover:bg-[#0A4237] transition-colors"
-                >
-                  عرض جميع المذكرات
-                </button>
-              </div>
-            ) : (
+
+              {/* Closed Semester / Stage / Grade / Subject Gate */}
+              {isCurrentSelectionClosed ? (
+                <div className="bg-white border border-[#E5E3DC] rounded-xl p-8 text-center max-w-md mx-auto">
+                  <div className="w-10 h-10 rounded-full bg-[#F2EFE9] text-[#141413] flex items-center justify-center mx-auto mb-3">
+                    <Lock className="w-4 h-4" />
+                  </div>
+                  <h2 className="text-base font-bold text-[#141413] mb-1.5">
+                    {closedSelectionLabel}
+                  </h2>
+                  <p className="text-xs text-[#5C5A54] mb-4">
+                    {settings.closedStageMessage || DEFAULT_STORE_SETTINGS.closedStageMessage}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={resetAllFilters}
+                    className="px-4 py-2 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-semibold rounded-lg transition-colors"
+                  >
+                    عرض الأقسام المفتوحة
+                  </button>
+                </div>
+              ) : loadingCatalog && liveNotes.length === 0 ? (
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4">
+                  {[1, 2, 3, 4, 5].map((i) => (
+                    <div
+                      key={i}
+                      className="bg-white border border-[#E5E3DC] rounded-lg p-2.5 h-64 animate-pulse"
+                    />
+                  ))}
+                </div>
+              ) : filteredNotes.length === 0 ? (
+                <div className="bg-white border border-[#E5E3DC] rounded-xl p-8 text-center">
+                  <p className="text-sm font-bold text-[#141413] mb-2">
+                    لا توجد مذكرات متاحة وفق هذا الاختيار حالياً
+                  </p>
+                  <button
+                    type="button"
+                    onClick={resetAllFilters}
+                    className="px-4 py-2 bg-[#0F5C4D] text-white text-xs font-semibold rounded-lg hover:bg-[#0A4237] transition-colors"
+                  >
+                    عرض جميع المذكرات
+                  </button>
+                </div>
+              ) : (
               /* Compact Mini Note Cards Grid */
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4">
                 {filteredNotes.map((note) => {
@@ -630,7 +767,8 @@ function StorefrontApp() {
                 })}
               </div>
             )}
-          </section>
+            </section>
+          )}
         </main>
       )}
 

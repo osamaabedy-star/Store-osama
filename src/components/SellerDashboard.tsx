@@ -65,9 +65,14 @@ import {
   EDUCATION_STAGES,
   FIELD_LIMITS,
   isGradeOpen,
+  isSemesterOpen,
   isStageOpen,
+  isSubjectOpen,
+  SEMESTERS,
+  SUBJECT_SUGGESTIONS,
   WHATSAPP_PATTERN,
   type DownloadCodeItem,
+  type SemesterId,
   type StageId,
   type StoreSettings,
   type StudyNote,
@@ -159,6 +164,7 @@ export function SellerDashboard({
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [title, setTitle] = useState('');
   const [grade, setGrade] = useState<string>(ALL_GRADES[0]);
+  const [semester, setSemester] = useState<SemesterId>('first');
   const [subject, setSubject] = useState('');
   const [description, setDescription] = useState('');
   const [price, setPrice] = useState('65');
@@ -182,6 +188,7 @@ export function SellerDashboard({
   const [savingSettings, setSavingSettings] = useState(false);
   const [settingsStatusMsg, setSettingsStatusMsg] = useState('');
   const [stagesStatusMsg, setStagesStatusMsg] = useState('');
+  const [newClosedSubject, setNewClosedSubject] = useState('');
 
   useEffect(() => {
     setSettingsForm(settings);
@@ -279,6 +286,7 @@ export function SellerDashboard({
     setEditingNoteId(null);
     setTitle('');
     setGrade(ALL_GRADES[0]);
+    setSemester('first');
     setSubject('');
     setDescription('');
     setPrice('65');
@@ -536,6 +544,7 @@ export function SellerDashboard({
     setEditingNoteId(note.id);
     setTitle(note.title);
     setGrade(note.grade);
+    setSemester(note.semester || 'both');
     setSubject(note.subject);
     setDescription(note.description || '');
     setPrice(String(note.price));
@@ -644,6 +653,7 @@ export function SellerDashboard({
       const basePayload = {
         title: cleanTitle,
         grade: cleanGrade,
+        semester,
         subject: cleanSubject,
         description: cleanDesc,
         price: numPrice,
@@ -704,6 +714,7 @@ export function SellerDashboard({
         id: noteId,
         title: cleanTitle,
         grade: cleanGrade,
+        semester,
         subject: cleanSubject,
         description: cleanDesc,
         price: numPrice,
@@ -842,10 +853,19 @@ export function SellerDashboard({
         .trim()
         .slice(0, FIELD_LIMITS.transferAccountNameMax),
       closedStages: Array.from(new Set(nextSettings.closedStages || [])).slice(0, 10),
-      closedGrades: Array.from(new Set(nextSettings.closedGrades || [])).slice(0, 20),
+      closedGrades: Array.from(new Set(nextSettings.closedGrades || [])).slice(0, 25),
       closedStageMessage: (nextSettings.closedStageMessage || '')
         .trim()
         .slice(0, FIELD_LIMITS.closedStageMessageMax),
+      isStoreClosed: Boolean(nextSettings.isStoreClosed),
+      closedStoreMessage:
+        (nextSettings.closedStoreMessage || '')
+          .trim()
+          .slice(0, FIELD_LIMITS.closedStoreMessageMax) || 'الموقع مغلق مؤقتاً للتحديث، نعود قريباً.',
+      closedSemesters: Array.from(new Set(nextSettings.closedSemesters || [])).slice(0, 5),
+      closedSubjects: Array.from(
+        new Set((nextSettings.closedSubjects || []).map((s) => s.trim()).filter(Boolean))
+      ).slice(0, 50),
     };
 
     setSavingSettings(true);
@@ -856,11 +876,16 @@ export function SellerDashboard({
         ...payload,
         updatedAt: serverTimestamp(),
       });
+      setSettingsForm(payload);
       onSettingsUpdated(payload);
       if (targetFeedback === 'settings') {
-        setSettingsStatusMsg('تم حفظ الاسم والهوية وحساب تيك توك ورقم الواتساب.');
+        setSettingsStatusMsg(
+          payload.isStoreClosed
+            ? 'تم قفل المتجر مؤقتاً للزوار وحفظ الإعدادات بنجاح.'
+            : 'تم حفظ الإعدادات وحالة المتجر بنجاح.'
+        );
       } else {
-        setStagesStatusMsg('تم تحديث حالة فتح وغلق المراحل والصفوف في المتجر فوراً.');
+        setStagesStatusMsg('تم تحديث حالة فتح وغلق الفصول والمراحل والأقسام والمواد فوراً.');
       }
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, 'storeSettings/main');
@@ -872,6 +897,25 @@ export function SellerDashboard({
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     await persistStoreSettings(settingsForm, 'settings');
+  };
+
+  const handleToggleStoreClosed = async () => {
+    await persistStoreSettings(
+      {
+        ...settingsForm,
+        isStoreClosed: !settingsForm.isStoreClosed,
+      },
+      'settings'
+    );
+  };
+
+  const handleToggleSemester = (semesterId: 'first' | 'second') => {
+    const current = settingsForm.closedSemesters || [];
+    const nextClosedSemesters = current.includes(semesterId)
+      ? current.filter((id) => id !== semesterId)
+      : [...current, semesterId];
+    setSettingsForm({ ...settingsForm, closedSemesters: nextClosedSemesters });
+    setStagesStatusMsg('');
   };
 
   const handleToggleStage = (stageId: StageId) => {
@@ -892,6 +936,32 @@ export function SellerDashboard({
     setStagesStatusMsg('');
   };
 
+  const handleToggleSubject = (subjectName: string) => {
+    const clean = subjectName.trim();
+    if (!clean) return;
+    const current = settingsForm.closedSubjects || [];
+    const nextClosedSubjects = current.includes(clean)
+      ? current.filter((s) => s !== clean)
+      : [...current, clean];
+    setSettingsForm({ ...settingsForm, closedSubjects: nextClosedSubjects });
+    setStagesStatusMsg('');
+  };
+
+  const handleAddAndCloseSubject = (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = newClosedSubject.trim().slice(0, FIELD_LIMITS.subjectMax);
+    if (!clean) return;
+    const current = settingsForm.closedSubjects || [];
+    if (!current.includes(clean)) {
+      setSettingsForm({
+        ...settingsForm,
+        closedSubjects: [...current, clean],
+      });
+    }
+    setNewClosedSubject('');
+    setStagesStatusMsg('');
+  };
+
   const handleOpenPrimaryToSecondSec = () => {
     setSettingsForm({
       ...settingsForm,
@@ -906,6 +976,8 @@ export function SellerDashboard({
       ...settingsForm,
       closedStages: [],
       closedGrades: [],
+      closedSemesters: [],
+      closedSubjects: [],
     });
     setStagesStatusMsg('');
   };
@@ -1085,9 +1157,9 @@ export function SellerDashboard({
       {/* Admin Subheader */}
       <div className="flex flex-wrap items-center justify-between gap-4 pb-6 border-b border-[#E5E3DC]">
         <div>
-          <h1 className="text-2xl font-bold text-[#141413]">لوحة إدارة المذكرات والمراحل</h1>
+          <h1 className="text-2xl font-bold text-[#141413]">لوحة إدارة المذكرات والأقسام</h1>
           <p className="text-sm text-[#5C5A54] mt-1">
-            أضف مذكراتك وتحكم في فتح وغلق المراحل من الصف الأول الابتدائي حتى الثاني الثانوي.
+            أضف مذكراتك وتحكم في فتح وغلق الفصول الدراسية والمراحل والصفوف والمواد وقسم الكادر التعليمي أو قفل الموقع مؤقتاً.
           </p>
         </div>
 
@@ -1126,7 +1198,7 @@ export function SellerDashboard({
               }`}
             >
               <Layers className="w-3.5 h-3.5" />
-              <span>فتح وغلق المراحل</span>
+              <span>فتح وغلق الأقسام</span>
             </button>
             <button
               type="button"
@@ -1138,7 +1210,7 @@ export function SellerDashboard({
               }`}
             >
               <Settings className="w-3.5 h-3.5" />
-              <span>الهوية والواتساب</span>
+              <span>الإعدادات وقفل الموقع</span>
             </button>
           </div>
 
@@ -1281,7 +1353,23 @@ export function SellerDashboard({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <label className="block">
-                  <span className="block text-xs font-semibold text-[#141413] mb-1">الصف الدراسي</span>
+                  <span className="block text-xs font-semibold text-[#141413] mb-1">الفصل الدراسي</span>
+                  <select
+                    value={semester}
+                    onChange={(e) => setSemester(e.target.value as SemesterId)}
+                    className="w-full px-3 py-2 border border-[#E5E3DC] rounded-lg text-sm bg-white focus:outline-none focus:border-[#0F5C4D]"
+                  >
+                    {SEMESTERS.map((sem) => (
+                      <option key={sem.id} value={sem.id}>
+                        {sem.label}
+                      </option>
+                    ))}
+                    <option value="both">الفصلان الأول والثاني (أو عام)</option>
+                  </select>
+                </label>
+
+                <label className="block">
+                  <span className="block text-xs font-semibold text-[#141413] mb-1">المرحلة والصف / القسم</span>
                   <select
                     value={grade}
                     onChange={(e) => setGrade(e.target.value)}
@@ -1298,20 +1386,31 @@ export function SellerDashboard({
                     ))}
                   </select>
                 </label>
-
-                <label className="block">
-                  <span className="block text-xs font-semibold text-[#141413] mb-1">المادة</span>
-                  <input
-                    type="text"
-                    required
-                    maxLength={FIELD_LIMITS.subjectMax}
-                    value={subject}
-                    onChange={(e) => setSubject(e.target.value)}
-                    placeholder="الرياضيات / العلوم / العربي"
-                    className="w-full px-3 py-2 border border-[#E5E3DC] rounded-lg text-sm focus:outline-none focus:border-[#0F5C4D]"
-                  />
-                </label>
               </div>
+
+              <label className="block">
+                <span className="block text-xs font-semibold text-[#141413] mb-1">المادة / التخصص</span>
+                <input
+                  type="text"
+                  required
+                  list="subject-suggestions-list"
+                  maxLength={FIELD_LIMITS.subjectMax}
+                  value={subject}
+                  onChange={(e) => setSubject(e.target.value)}
+                  placeholder="الرياضيات / العلوم / اللغة العربية / تحضير الدروس"
+                  className="w-full px-3 py-2 border border-[#E5E3DC] rounded-lg text-sm focus:outline-none focus:border-[#0F5C4D]"
+                />
+                <datalist id="subject-suggestions-list">
+                  {Array.from(
+                    new Set([
+                      ...SUBJECT_SUGGESTIONS,
+                      ...adminNotes.map((n) => n.subject.trim()).filter(Boolean),
+                    ])
+                  ).map((subj) => (
+                    <option key={subj} value={subj} />
+                  ))}
+                </datalist>
+              </label>
 
               <div className="grid grid-cols-3 gap-3">
                 <label className="block">
@@ -1577,6 +1676,14 @@ export function SellerDashboard({
                         />
                         <div className="min-w-0">
                           <div className="text-xs text-[#5C5A54] flex flex-wrap items-center gap-1.5">
+                            <span>
+                              {note.semester === 'first'
+                                ? 'فصل ١'
+                                : note.semester === 'second'
+                                ? 'فصل ٢'
+                                : 'فصل ١+٢'}
+                            </span>
+                            <span aria-hidden="true">·</span>
                             <span>{note.grade}</span>
                             <span aria-hidden="true">·</span>
                             <span>{note.subject}</span>
@@ -1900,15 +2007,15 @@ export function SellerDashboard({
           </div>
         </div>
       ) : activeTab === 'stages' ? (
-        /* Stages & Grades Open / Close Control Panel */
+        /* Semesters, Stages, Teaching Staff, Grades & Subjects Open / Close Control Panel */
         <div className="space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-4 bg-white border border-[#E5E3DC] rounded-xl p-5">
             <div>
               <h2 className="text-lg font-bold text-[#141413]">
-                التحكم في فتح وغلق المراحل والصفوف الدراسية
+                التحكم في فتح وغلق الفصول والمراحل والصفوف والمواد
               </h2>
               <p className="text-xs text-[#5C5A54] mt-1">
-                يمكنك فتح أو غلق أي مرحلة بالكامل أو أي صف دراسي محدد (من الأول الابتدائي حتى الثاني الثانوي). الصفوف المغلقة تُمنع من المعاينة والشراء للزوار.
+                يمكنك فتح أو غلق الفصل الدراسي الأول أو الثاني، وأي مرحلة أو صف أو مادة أو قسم الكادر التعليمي بالكامل.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -1924,41 +2031,77 @@ export function SellerDashboard({
                 onClick={handleOpenAllStagesAndGrades}
                 className="px-3.5 py-2 bg-[#F2EFE9] hover:bg-[#E5E3DC] text-[#141413] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
               >
-                فتح كل المراحل
+                فتح كل الأقسام والمواد
               </button>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          {/* Semesters Control */}
+          <div className="bg-white border border-[#E5E3DC] rounded-xl p-5 space-y-3">
+            <h3 className="text-sm font-bold text-[#141413]">الفصل الدراسي الأول والثاني</h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {SEMESTERS.map((sem) => {
+                const open = isSemesterOpen(sem.id, settingsForm);
+                return (
+                  <div
+                    key={sem.id}
+                    className="flex items-center justify-between gap-3 px-4 py-3 bg-[#FAF9F6] border border-[#E5E3DC] rounded-lg"
+                  >
+                    <div>
+                      <span className="block text-sm font-bold text-[#141413]">{sem.label}</span>
+                      <span className="block text-[11px] text-[#5C5A54]">
+                        {open ? 'مفتوح للعرض في الشريط العلوي' : 'مغلق حالياً عن الزوار'}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleSemester(sem.id)}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                        open
+                          ? 'bg-[#0F5C4D] text-white hover:bg-[#0A4237]'
+                          : 'bg-[#141413] text-white hover:bg-[#2A2926]'
+                      }`}
+                    >
+                      {open ? <LockOpen className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
+                      <span>{open ? 'مفتوح' : 'مغلق'}</span>
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Stages, Teaching Staff & Grades Control */}
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-5">
             {EDUCATION_STAGES.map((stage) => {
               const stageOpen = isStageOpen(stage.id, settingsForm);
               return (
                 <div
                   key={stage.id}
-                  className="bg-white border border-[#E5E3DC] rounded-xl p-5 flex flex-col gap-4"
+                  className="bg-white border border-[#E5E3DC] rounded-xl p-4 flex flex-col gap-3.5"
                 >
-                  <div className="flex items-center justify-between gap-3 pb-3.5 border-b border-[#E5E3DC]">
-                    <div>
-                      <h3 className="text-base font-bold text-[#141413]">{stage.label}</h3>
-                      <p className="text-xs text-[#5C5A54] mt-0.5">
-                        {stageOpen ? 'المرحلة مفتوحة للطلاب' : 'المرحلة مغلقة بالكامل'}
+                  <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#E5E3DC]">
+                    <div className="min-w-0">
+                      <h3 className="text-sm font-bold text-[#141413] truncate">{stage.label}</h3>
+                      <p className="text-[11px] text-[#5C5A54] mt-0.5">
+                        {stageOpen ? 'القسم مفتوح للزوار' : 'القسم مغلق بالكامل'}
                       </p>
                     </div>
                     <button
                       type="button"
                       onClick={() => handleToggleStage(stage.id)}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                      className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 ${
                         stageOpen
                           ? 'bg-[#0F5C4D] text-white hover:bg-[#0A4237]'
                           : 'bg-[#141413] text-white hover:bg-[#2A2926]'
                       }`}
                     >
                       {stageOpen ? (
-                        <LockOpen className="w-3.5 h-3.5" />
+                        <LockOpen className="w-3 h-3" />
                       ) : (
-                        <Lock className="w-3.5 h-3.5" />
+                        <Lock className="w-3 h-3" />
                       )}
-                      <span>{stageOpen ? 'مفتوحة' : 'مغلقة'}</span>
+                      <span>{stageOpen ? 'مفتوح' : 'مغلق'}</span>
                     </button>
                   </div>
 
@@ -1972,10 +2115,10 @@ export function SellerDashboard({
                       return (
                         <div
                           key={gradeLabel}
-                          className="flex items-center justify-between gap-2 px-3 py-2.5 bg-[#FAF9F6] border border-[#E5E3DC] rounded-lg"
+                          className="flex items-center justify-between gap-2 px-2.5 py-2 bg-[#FAF9F6] border border-[#E5E3DC] rounded-lg"
                         >
                           <span
-                            className={`text-xs font-semibold ${
+                            className={`text-xs font-semibold truncate ${
                               gradeOpen ? 'text-[#141413]' : 'text-[#5C5A54]'
                             }`}
                           >
@@ -1985,7 +2128,7 @@ export function SellerDashboard({
                             type="button"
                             disabled={!stageOpen}
                             onClick={() => handleToggleGrade(gradeLabel)}
-                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 disabled:opacity-50 ${
+                            className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 disabled:opacity-50 ${
                               gradeIndividuallyOpen
                                 ? 'bg-white border border-[#0F5C4D]/30 text-[#0F5C4D] hover:bg-[#0F5C4D]/10'
                                 : 'bg-[#E5E3DC] text-[#5C5A54] hover:text-[#141413]'
@@ -2012,10 +2155,65 @@ export function SellerDashboard({
             })}
           </div>
 
+          {/* Subjects Control */}
+          <div className="bg-white border border-[#E5E3DC] rounded-xl p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-bold text-[#141413]">التحكم في المواد الدراسية والتخصصات</h3>
+                <p className="text-xs text-[#5C5A54] mt-0.5">
+                  اضغط على أي مادة لغلقها أو فتحها في المتجر.
+                </p>
+              </div>
+              <form onSubmit={handleAddAndCloseSubject} className="flex items-center gap-2">
+                <input
+                  type="text"
+                  maxLength={FIELD_LIMITS.subjectMax}
+                  value={newClosedSubject}
+                  onChange={(e) => setNewClosedSubject(e.target.value)}
+                  placeholder="إضافة اسم مادة لغلقها..."
+                  className="px-3 py-1.5 border border-[#E5E3DC] rounded-lg text-xs focus:outline-none focus:border-[#0F5C4D]"
+                />
+                <button
+                  type="submit"
+                  className="px-3 py-1.5 bg-[#141413] hover:bg-[#2A2926] text-white text-xs font-semibold rounded-lg whitespace-nowrap"
+                >
+                  غلق المادة
+                </button>
+              </form>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              {Array.from(
+                new Set([
+                  ...adminNotes.map((n) => n.subject.trim()).filter(Boolean),
+                  ...(settingsForm.closedSubjects || []),
+                  ...SUBJECT_SUGGESTIONS,
+                ])
+              ).map((subjectName) => {
+                const open = isSubjectOpen(subjectName, settingsForm);
+                return (
+                  <button
+                    key={subjectName}
+                    type="button"
+                    onClick={() => handleToggleSubject(subjectName)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
+                      open
+                        ? 'bg-[#FAF9F6] border-[#0F5C4D]/30 text-[#0F5C4D] hover:bg-[#0F5C4D]/10'
+                        : 'bg-[#141413] border-[#141413] text-white hover:bg-[#2A2926]'
+                    }`}
+                  >
+                    {open ? <LockOpen className="w-3 h-3" /> : <Lock className="w-3 h-3" />}
+                    <span>{subjectName}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           <div className="bg-white border border-[#E5E3DC] rounded-xl p-6 space-y-4">
             <label className="block">
               <span className="block text-xs font-semibold text-[#141413] mb-1.5">
-                الرسالة التي تظهر للطلاب عند فتح مرحلة أو صف مغلق
+                الرسالة التي تظهر للطلاب عند فتح قسم أو مادة مغلقة
               </span>
               <input
                 type="text"
@@ -2024,7 +2222,7 @@ export function SellerDashboard({
                 onChange={(e) =>
                   setSettingsForm({ ...settingsForm, closedStageMessage: e.target.value })
                 }
-                placeholder="هذه المرحلة مغلقة حالياً من إدارة المتجر..."
+                placeholder="هذا القسم مغلق حالياً من إدارة المتجر..."
                 className="w-full px-3.5 py-2.5 border border-[#E5E3DC] rounded-lg text-sm focus:outline-none focus:border-[#0F5C4D]"
               />
             </label>
@@ -2046,115 +2244,195 @@ export function SellerDashboard({
               ) : (
                 <Save className="w-4 h-4" />
               )}
-              <span>حفظ حالة المراحل والصفوف</span>
+              <span>حفظ حالة الفصول والمراحل والمواد</span>
             </button>
           </div>
         </div>
       ) : (
-        /* Simplified Store Identity & WhatsApp Settings Form */
-        <form
-          onSubmit={handleSaveSettings}
-          className="max-w-xl bg-white border border-[#E5E3DC] rounded-xl p-6 sm:p-8 space-y-5"
-        >
-          <div>
-            <h2 className="text-lg font-bold text-[#141413]">
-              الهوية وحساب تيك توك ورقم الواتساب
-            </h2>
-            <p className="text-xs text-[#5C5A54] mt-1">
-              تظهر هذه البيانات في أعلى المتجر، ويُحوَّل الطلاب عند الشراء مباشرة إلى رقم الواتساب برسالة تشمل اسم المذكرة والسعر.
-            </p>
-          </div>
+        /* Settings: Site Lock Control + Store Identity & WhatsApp */
+        <div className="max-w-2xl space-y-6">
+          {/* Whole-Site Lock / Unlock Card */}
+          <div
+            className={`border rounded-xl p-6 space-y-4 ${
+              settingsForm.isStoreClosed
+                ? 'bg-red-50/70 border-red-200'
+                : 'bg-white border-[#E5E3DC]'
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-bold text-[#141413]">
+                  حالة الموقع (قفل أو فتح المتجر بالكامل)
+                </h2>
+                <p className="text-xs text-[#5C5A54] mt-1">
+                  {settingsForm.isStoreClosed
+                    ? 'الموقع مغلق حالياً أمام الزوار وتظهر لهم رسالة الإغلاق، ويمكنك الدخول للوحة الإدارة في أي وقت لإعادة فتحه.'
+                    : 'الموقع مفتوح حالياً للزوار. اضغط زر القفل إذا رغبت بإغلاق الموقع مؤقتاً.'}
+                </p>
+              </div>
+              <span
+                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-bold ${
+                  settingsForm.isStoreClosed
+                    ? 'bg-red-100 text-red-800'
+                    : 'bg-[#0F5C4D]/10 text-[#0F5C4D]'
+                }`}
+              >
+                {settingsForm.isStoreClosed ? (
+                  <Lock className="w-3.5 h-3.5" />
+                ) : (
+                  <LockOpen className="w-3.5 h-3.5" />
+                )}
+                <span>{settingsForm.isStoreClosed ? 'مغلق مؤقتاً' : 'مفتوح للزوار'}</span>
+              </span>
+            </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <label className="block">
-              <span className="block text-xs font-semibold text-[#141413] mb-1">اسمك / اسم المتجر</span>
-              <input
-                type="text"
-                required
-                maxLength={FIELD_LIMITS.storeNameMax}
-                value={settingsForm.storeName}
-                onChange={(e) => setSettingsForm({ ...settingsForm, storeName: e.target.value })}
-                className="w-full px-3.5 py-2 border border-[#E5E3DC] rounded-lg text-sm focus:outline-none focus:border-[#0F5C4D]"
-              />
-            </label>
-
-            <label className="block">
-              <span className="block text-xs font-semibold text-[#141413] mb-1">حساب تيك توك</span>
-              <input
-                type="text"
-                maxLength={FIELD_LIMITS.tiktokHandleMax}
-                value={settingsForm.tiktokHandle}
-                onChange={(e) => setSettingsForm({ ...settingsForm, tiktokHandle: e.target.value })}
-                placeholder="@username"
-                dir="ltr"
-                className="w-full px-3.5 py-2 border border-[#E5E3DC] rounded-lg text-sm focus:outline-none focus:border-[#0F5C4D]"
-              />
-            </label>
-          </div>
-
-          <label className="block">
-            <span className="block text-xs font-semibold text-[#141413] mb-1">الهوية / نبذة مختصرة</span>
-            <input
-              type="text"
-              maxLength={FIELD_LIMITS.taglineMax}
-              value={settingsForm.tagline}
-              onChange={(e) => setSettingsForm({ ...settingsForm, tagline: e.target.value })}
-              className="w-full px-3.5 py-2 border border-[#E5E3DC] rounded-lg text-sm focus:outline-none focus:border-[#0F5C4D]"
-            />
-          </label>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <label className="block">
               <span className="block text-xs font-semibold text-[#141413] mb-1">
-                رقم الواتساب (بالمفتاح الدولي بدون +)
+                الرسالة التي تظهر للزوار عند قفل الموقع
               </span>
               <input
                 type="text"
-                required
-                dir="ltr"
-                maxLength={FIELD_LIMITS.whatsappMax}
-                value={settingsForm.whatsappNumber}
+                maxLength={FIELD_LIMITS.closedStoreMessageMax}
+                value={settingsForm.closedStoreMessage || ''}
                 onChange={(e) =>
-                  setSettingsForm({ ...settingsForm, whatsappNumber: e.target.value })
+                  setSettingsForm({ ...settingsForm, closedStoreMessage: e.target.value })
                 }
-                placeholder="966541334071"
-                className="w-full px-3.5 py-2 border border-[#E5E3DC] rounded-lg text-sm font-mono-num focus:outline-none focus:border-[#0F5C4D]"
+                placeholder="مغلق مؤقتاً"
+                className="w-full px-3.5 py-2 bg-white border border-[#E5E3DC] rounded-lg text-sm focus:outline-none focus:border-[#0F5C4D]"
               />
             </label>
 
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                disabled={savingSettings}
+                onClick={handleToggleStoreClosed}
+                className={`inline-flex items-center gap-2 px-5 py-2.5 text-white text-sm font-semibold rounded-lg transition-colors disabled:opacity-60 ${
+                  settingsForm.isStoreClosed
+                    ? 'bg-[#0F5C4D] hover:bg-[#0A4237]'
+                    : 'bg-[#141413] hover:bg-[#2A2926]'
+                }`}
+              >
+                {savingSettings ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : settingsForm.isStoreClosed ? (
+                  <LockOpen className="w-4 h-4" />
+                ) : (
+                  <Lock className="w-4 h-4" />
+                )}
+                <span>
+                  {settingsForm.isStoreClosed
+                    ? 'إعادة فتح الموقع الآن'
+                    : 'قفل الموقع مؤقتاً الآن'}
+                </span>
+              </button>
+            </div>
+          </div>
+
+          <form
+            onSubmit={handleSaveSettings}
+            className="bg-white border border-[#E5E3DC] rounded-xl p-6 sm:p-8 space-y-5"
+          >
+            <div>
+              <h2 className="text-lg font-bold text-[#141413]">
+                الهوية وحساب تيك توك ورقم الواتساب
+              </h2>
+              <p className="text-xs text-[#5C5A54] mt-1">
+                تظهر هذه البيانات في أعلى المتجر، ويُحوَّل الطلاب عند الشراء مباشرة إلى رقم الواتساب برسالة تشمل اسم المذكرة والسعر.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <label className="block">
+                <span className="block text-xs font-semibold text-[#141413] mb-1">اسمك / اسم المتجر</span>
+                <input
+                  type="text"
+                  required
+                  maxLength={FIELD_LIMITS.storeNameMax}
+                  value={settingsForm.storeName}
+                  onChange={(e) => setSettingsForm({ ...settingsForm, storeName: e.target.value })}
+                  className="w-full px-3.5 py-2 border border-[#E5E3DC] rounded-lg text-sm focus:outline-none focus:border-[#0F5C4D]"
+                />
+              </label>
+
+              <label className="block">
+                <span className="block text-xs font-semibold text-[#141413] mb-1">حساب تيك توك</span>
+                <input
+                  type="text"
+                  maxLength={FIELD_LIMITS.tiktokHandleMax}
+                  value={settingsForm.tiktokHandle}
+                  onChange={(e) => setSettingsForm({ ...settingsForm, tiktokHandle: e.target.value })}
+                  placeholder="@username"
+                  dir="ltr"
+                  className="w-full px-3.5 py-2 border border-[#E5E3DC] rounded-lg text-sm focus:outline-none focus:border-[#0F5C4D]"
+                />
+              </label>
+            </div>
+
             <label className="block">
-              <span className="block text-xs font-semibold text-[#141413] mb-1">العملة</span>
+              <span className="block text-xs font-semibold text-[#141413] mb-1">الهوية / نبذة مختصرة</span>
               <input
                 type="text"
-                required
-                maxLength={FIELD_LIMITS.currencyMax}
-                value={settingsForm.currency}
-                onChange={(e) => setSettingsForm({ ...settingsForm, currency: e.target.value })}
-                placeholder="ر.س / ج.م"
+                maxLength={FIELD_LIMITS.taglineMax}
+                value={settingsForm.tagline}
+                onChange={(e) => setSettingsForm({ ...settingsForm, tagline: e.target.value })}
                 className="w-full px-3.5 py-2 border border-[#E5E3DC] rounded-lg text-sm focus:outline-none focus:border-[#0F5C4D]"
               />
             </label>
-          </div>
 
-          {settingsStatusMsg && (
-            <p className="text-xs font-medium text-[#0F5C4D] bg-[#0F5C4D]/10 rounded-lg p-3">
-              {settingsStatusMsg}
-            </p>
-          )}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <label className="block">
+                <span className="block text-xs font-semibold text-[#141413] mb-1">
+                  رقم الواتساب (بالمفتاح الدولي بدون +)
+                </span>
+                <input
+                  type="text"
+                  required
+                  dir="ltr"
+                  maxLength={FIELD_LIMITS.whatsappMax}
+                  value={settingsForm.whatsappNumber}
+                  onChange={(e) =>
+                    setSettingsForm({ ...settingsForm, whatsappNumber: e.target.value })
+                  }
+                  placeholder="966541334071"
+                  className="w-full px-3.5 py-2 border border-[#E5E3DC] rounded-lg text-sm font-mono-num focus:outline-none focus:border-[#0F5C4D]"
+                />
+              </label>
 
-          <button
-            type="submit"
-            disabled={savingSettings}
-            className="inline-flex items-center gap-2 px-6 py-3 bg-[#0F5C4D] hover:bg-[#0A4237] disabled:opacity-60 text-white text-sm font-semibold rounded-lg transition-colors"
-          >
-            {savingSettings ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : (
-              <Save className="w-4 h-4" />
+              <label className="block">
+                <span className="block text-xs font-semibold text-[#141413] mb-1">العملة</span>
+                <input
+                  type="text"
+                  required
+                  maxLength={FIELD_LIMITS.currencyMax}
+                  value={settingsForm.currency}
+                  onChange={(e) => setSettingsForm({ ...settingsForm, currency: e.target.value })}
+                  placeholder="ر.س / ج.م"
+                  className="w-full px-3.5 py-2 border border-[#E5E3DC] rounded-lg text-sm focus:outline-none focus:border-[#0F5C4D]"
+                />
+              </label>
+            </div>
+
+            {settingsStatusMsg && (
+              <p className="text-xs font-medium text-[#0F5C4D] bg-[#0F5C4D]/10 rounded-lg p-3">
+                {settingsStatusMsg}
+              </p>
             )}
-            <span>حفظ البيانات</span>
-          </button>
-        </form>
+
+            <button
+              type="submit"
+              disabled={savingSettings}
+              className="inline-flex items-center gap-2 px-6 py-3 bg-[#0F5C4D] hover:bg-[#0A4237] disabled:opacity-60 text-white text-sm font-semibold rounded-lg transition-colors"
+            >
+              {savingSettings ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Save className="w-4 h-4" />
+              )}
+              <span>حفظ البيانات</span>
+            </button>
+          </form>
+        </div>
       )}
     </div>
   );

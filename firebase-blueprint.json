@@ -74,6 +74,24 @@
           "maxLength": 300,
           "description": "Message shown to visitors when a stage or grade is closed."
         },
+        "isStoreClosed": {
+          "type": "boolean",
+          "description": "Whether the entire storefront is temporarily closed by the seller."
+        },
+        "closedStoreMessage": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300,
+          "description": "Message displayed to visitors when the whole store is closed."
+        },
+        "closedSemesters": {
+          "type": "array",
+          "description": "Semester IDs (first, second) currently closed by the seller."
+        },
+        "closedSubjects": {
+          "type": "array",
+          "description": "Subject labels currently closed by the seller."
+        },
         "updatedAt": {
           "type": "string",
           "format": "date-time",
@@ -110,6 +128,11 @@
           "minLength": 2,
           "maxLength": 60,
           "description": "Academic subject."
+        },
+        "semester": {
+          "type": "string",
+          "enum": ["first", "second", "both"],
+          "description": "Academic semester (first, second, or both)."
         },
         "description": {
           "type": "string",

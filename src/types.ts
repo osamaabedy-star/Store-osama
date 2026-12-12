@@ -10,6 +10,7 @@ export const FIELD_LIMITS = {
   transferAccountMax: 120,
   transferAccountNameMax: 100,
   closedStageMessageMax: 300,
+  closedStoreMessageMax: 300,
   titleMax: 120,
   gradeMax: 60,
   subjectMax: 60,
@@ -21,7 +22,30 @@ export const FIELD_LIMITS = {
 
 export const WHATSAPP_PATTERN = /^[0-9]{8,20}$/;
 
-export type StageId = 'primary' | 'prep' | 'secondary';
+export type StageId = 'primary' | 'prep' | 'secondary' | 'staff';
+
+export type SemesterId = 'first' | 'second' | 'both';
+
+export const SEMESTERS: Array<{ id: 'first' | 'second'; label: string }> = [
+  { id: 'first', label: 'الفصل الدراسي الأول' },
+  { id: 'second', label: 'الفصل الدراسي الثاني' },
+];
+
+export const SUBJECT_SUGGESTIONS: string[] = [
+  'الرياضيات',
+  'العلوم',
+  'اللغة العربية',
+  'اللغة الإنجليزية',
+  'الدراسات الاجتماعية',
+  'التربية الإسلامية',
+  'الفيزياء',
+  'الكيمياء',
+  'الأحياء',
+  'الحاسب الآلي',
+  'تحضير الدروس',
+  'أوراق عمل',
+  'اختبارات ومراجعات',
+];
 
 export interface EducationStage {
   id: StageId;
@@ -60,6 +84,16 @@ export const EDUCATION_STAGES: EducationStage[] = [
       'الصف الثالث الثانوي',
     ],
   },
+  {
+    id: 'staff',
+    label: 'الكادر التعليمي',
+    grades: [
+      'ملفات الكادر التعليمي',
+      'تحضير الدروس',
+      'اختبارات ونماذج',
+      'استراتيجيات وأوراق عمل',
+    ],
+  },
 ];
 
 export const ALL_GRADES = EDUCATION_STAGES.flatMap((s) => s.grades);
@@ -81,6 +115,10 @@ export interface StoreSettings {
   closedStages: string[];
   closedGrades: string[];
   closedStageMessage: string;
+  isStoreClosed?: boolean;
+  closedStoreMessage?: string;
+  closedSemesters?: string[];
+  closedSubjects?: string[];
 }
 
 export function isGradeOpen(grade: string, settings: StoreSettings): boolean {
@@ -94,11 +132,29 @@ export function isStageOpen(stageId: StageId, settings: StoreSettings): boolean 
   return !settings.closedStages?.includes(stageId);
 }
 
+export function isSemesterOpen(semesterId: 'first' | 'second', settings: StoreSettings): boolean {
+  return !(settings.closedSemesters || []).includes(semesterId);
+}
+
+export function isSubjectOpen(subject: string, settings: StoreSettings): boolean {
+  const clean = subject.trim();
+  if (!clean) return true;
+  return !(settings.closedSubjects || []).includes(clean);
+}
+
+export function isNoteSemesterOpen(semester: SemesterId | undefined, settings: StoreSettings): boolean {
+  const sem = semester || 'both';
+  if (sem === 'first') return isSemesterOpen('first', settings);
+  if (sem === 'second') return isSemesterOpen('second', settings);
+  return isSemesterOpen('first', settings) || isSemesterOpen('second', settings);
+}
+
 export interface StudyNote {
   id: string;
   title: string;
   grade: string;
   subject: string;
+  semester?: SemesterId;
   description: string;
   price: number;
   originalPrice?: number;
@@ -142,7 +198,11 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   transferAccountName: '',
   closedStages: [],
   closedGrades: ['الصف الثالث الثانوي'],
-  closedStageMessage: 'هذه المرحلة مغلقة حالياً من إدارة المتجر.',
+  closedStageMessage: 'هذا القسم مغلق حالياً من إدارة المتجر.',
+  isStoreClosed: false,
+  closedStoreMessage: 'الموقع مغلق مؤقتاً للتحديث، نعود قريباً.',
+  closedSemesters: [],
+  closedSubjects: [],
 };
 
 export const COVER_PRESETS = [

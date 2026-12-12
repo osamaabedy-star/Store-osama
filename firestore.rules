@@ -22,7 +22,9 @@ service cloud.firestore {
             'storeName', 'tagline', 'tiktokHandle', 'whatsappNumber',
             'currency', 'transferTitle', 'transferInstructions',
             'transferAccountNumber', 'transferAccountName',
-            'closedStages', 'closedGrades', 'closedStageMessage', 'updatedAt'
+            'closedStages', 'closedGrades', 'closedStageMessage',
+            'isStoreClosed', 'closedStoreMessage', 'closedSemesters', 'closedSubjects',
+            'updatedAt'
           ])
           && data.storeName is string && data.storeName.size() >= 2 && data.storeName.size() <= 80
           && (!('tagline' in data) || (data.tagline is string && data.tagline.size() <= 160))
@@ -36,6 +38,10 @@ service cloud.firestore {
           && (!('closedStages' in data) || (data.closedStages is list && data.closedStages.size() <= 10))
           && (!('closedGrades' in data) || (data.closedGrades is list && data.closedGrades.size() <= 20))
           && (!('closedStageMessage' in data) || (data.closedStageMessage is string && data.closedStageMessage.size() <= 300))
+          && (!('isStoreClosed' in data) || data.isStoreClosed is bool)
+          && (!('closedStoreMessage' in data) || (data.closedStoreMessage is string && data.closedStoreMessage.size() <= 300))
+          && (!('closedSemesters' in data) || (data.closedSemesters is list && data.closedSemesters.size() <= 5))
+          && (!('closedSubjects' in data) || (data.closedSubjects is list && data.closedSubjects.size() <= 50))
           && data.updatedAt == request.time;
       }
 
@@ -47,7 +53,9 @@ service cloud.firestore {
           'storeName', 'tagline', 'tiktokHandle', 'whatsappNumber',
           'currency', 'transferTitle', 'transferInstructions',
           'transferAccountNumber', 'transferAccountName',
-          'closedStages', 'closedGrades', 'closedStageMessage', 'updatedAt'
+          'closedStages', 'closedGrades', 'closedStageMessage',
+          'isStoreClosed', 'closedStoreMessage', 'closedSemesters', 'closedSubjects',
+          'updatedAt'
         ]);
       allow delete: if false;
     }
@@ -60,7 +68,7 @@ service cloud.firestore {
             'ownerUid', 'createdAt', 'updatedAt'
           ])
           && data.keys().hasOnly([
-            'title', 'grade', 'subject', 'description', 'price',
+            'title', 'grade', 'subject', 'semester', 'description', 'price',
             'originalPrice', 'pageCount', 'previewCount', 'coverUrl',
             'isPublished', 'hasDriveSource', 'freeDownloadUrl',
             'ownerUid', 'createdAt', 'updatedAt'
@@ -68,6 +76,7 @@ service cloud.firestore {
           && data.title is string && data.title.size() >= 2 && data.title.size() <= 120
           && data.grade is string && data.grade.size() >= 2 && data.grade.size() <= 60
           && data.subject is string && data.subject.size() >= 2 && data.subject.size() <= 60
+          && (!('semester' in data) || (data.semester is string && data.semester in ['first', 'second', 'both']))
           && (!('description' in data) || (data.description is string && data.description.size() <= 800))
           && data.price is number && data.price >= 0 && data.price <= 1000000
           && (!('originalPrice' in data) || (data.originalPrice is number && data.originalPrice >= 0 && data.originalPrice <= 1000000))
@@ -95,7 +104,7 @@ service cloud.firestore {
         && request.resource.data.ownerUid == resource.data.ownerUid
         && request.resource.data.createdAt == resource.data.createdAt
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'title', 'grade', 'subject', 'description', 'price',
+          'title', 'grade', 'subject', 'semester', 'description', 'price',
           'originalPrice', 'pageCount', 'previewCount', 'coverUrl',
           'isPublished', 'hasDriveSource', 'freeDownloadUrl', 'updatedAt'
         ]);
