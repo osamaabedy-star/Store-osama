@@ -189,19 +189,17 @@ export function FlipbookViewerModal({
               <span>{note.subject}</span>
               <span aria-hidden="true">·</span>
               <span className="font-mono-num inline-flex items-center gap-1.5">
+                {note.originalPrice && note.originalPrice > note.price && (
+                  <span className="line-through text-[#8E8B82]">
+                    {note.originalPrice} {settings.currency}
+                  </span>
+                )}
                 {isFree ? (
-                  'مجانية'
+                  <span className="font-bold text-[#0F5C4D]">مجانية</span>
                 ) : (
-                  <>
-                    {note.originalPrice && note.originalPrice > note.price && (
-                      <span className="line-through text-[#8E8B82]">
-                        {note.originalPrice} {settings.currency}
-                      </span>
-                    )}
-                    <span className="font-bold text-[#141413]">
-                      {note.price} {settings.currency}
-                    </span>
-                  </>
+                  <span className="font-bold text-[#141413]">
+                    {note.price} {settings.currency}
+                  </span>
                 )}
               </span>
             </div>

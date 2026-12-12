@@ -112,6 +112,8 @@ export function getStageForGrade(grade: string): EducationStage | undefined {
   return EDUCATION_STAGES.find((stage) => stage.grades.includes(normalized));
 }
 
+export type BundlePromoMode = 'tiered' | 'b2g1' | 'flat' | 'off';
+
 export interface StoreSettings {
   storeName: string;
   tagline: string;
@@ -129,6 +131,12 @@ export interface StoreSettings {
   closedStoreMessage?: string;
   closedSemesters?: string[];
   closedSubjects?: string[];
+  bundlePromoMode?: BundlePromoMode;
+  tier2Percent?: number;
+  tier3Percent?: number;
+  tier4Percent?: number;
+  flatBundlePercent?: number;
+  fullGradeBundlePercent?: number;
 }
 
 export function isGradeOpen(grade: string, settings: StoreSettings): boolean {
@@ -224,6 +232,12 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   closedStoreMessage: 'الموقع مغلق مؤقتاً للتحديث، نعود قريباً.',
   closedSemesters: [],
   closedSubjects: [],
+  bundlePromoMode: 'tiered',
+  tier2Percent: 15,
+  tier3Percent: 30,
+  tier4Percent: 40,
+  flatBundlePercent: 30,
+  fullGradeBundlePercent: 35,
 };
 
 export const COVER_PRESETS = [

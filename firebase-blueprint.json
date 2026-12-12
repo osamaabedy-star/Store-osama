@@ -92,6 +92,31 @@
           "type": "array",
           "description": "Subject labels currently closed by the seller."
         },
+        "bundlePromoMode": {
+          "type": "string",
+          "enum": ["tiered", "b2g1", "flat", "off"],
+          "description": "Multi-note cart discount strategy."
+        },
+        "tier2Percent": {
+          "type": "number",
+          "description": "Discount percentage for 2 notes in tiered mode."
+        },
+        "tier3Percent": {
+          "type": "number",
+          "description": "Discount percentage for 3 notes in tiered mode."
+        },
+        "tier4Percent": {
+          "type": "number",
+          "description": "Discount percentage for 4 or more notes in tiered mode."
+        },
+        "flatBundlePercent": {
+          "type": "number",
+          "description": "Flat discount percentage for 2 or more notes in flat mode."
+        },
+        "fullGradeBundlePercent": {
+          "type": "number",
+          "description": "Bonus discount percentage when ordering all paid notes of an entire grade (at least 3 notes)."
+        },
         "updatedAt": {
           "type": "string",
           "format": "date-time",

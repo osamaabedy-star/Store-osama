@@ -58,6 +58,7 @@ import {
   renderBase64PdfPreviewInBrowser,
   renderLocalPdfPreviewInBrowser,
 } from '../lib/localPdfPreview';
+import { calculateCartPricing } from '../lib/whatsapp';
 import { SAMPLE_NOTES } from '../data/sampleNotes';
 import {
   ALL_GRADES,
@@ -73,6 +74,7 @@ import {
   SEMESTERS,
   SUBJECT_SUGGESTIONS,
   WHATSAPP_PATTERN,
+  type BundlePromoMode,
   type DownloadCodeItem,
   type SemesterId,
   type StageId,
@@ -667,7 +669,7 @@ export function SellerDashboard({
         subject: cleanSubject,
         description: cleanDesc,
         price: numPrice,
-        ...(numOrigPrice > numPrice ? { originalPrice: numOrigPrice } : {}),
+        originalPrice: numOrigPrice > numPrice ? numOrigPrice : 0,
         pageCount: numPages,
         previewCount,
         coverUrl: finalCoverUrl,
@@ -876,6 +878,18 @@ export function SellerDashboard({
       closedSubjects: Array.from(
         new Set((nextSettings.closedSubjects || []).map((s) => s.trim()).filter(Boolean))
       ).slice(0, 50),
+      bundlePromoMode: nextSettings.bundlePromoMode || 'tiered',
+      tier2Percent: Math.max(0, Math.min(90, Math.round(Number(nextSettings.tier2Percent ?? 15)))),
+      tier3Percent: Math.max(0, Math.min(90, Math.round(Number(nextSettings.tier3Percent ?? 30)))),
+      tier4Percent: Math.max(0, Math.min(90, Math.round(Number(nextSettings.tier4Percent ?? 40)))),
+      flatBundlePercent: Math.max(
+        0,
+        Math.min(90, Math.round(Number(nextSettings.flatBundlePercent ?? 30)))
+      ),
+      fullGradeBundlePercent: Math.max(
+        0,
+        Math.min(90, Math.round(Number(nextSettings.fullGradeBundlePercent ?? 35)))
+      ),
     };
 
     setSavingSettings(true);
@@ -1762,19 +1776,17 @@ export function SellerDashboard({
                             <span>{note.subject}</span>
                             <span aria-hidden="true">·</span>
                             <span className="font-mono-num">
+                              {note.originalPrice && note.originalPrice > note.price && (
+                                <span className="line-through text-[#8E8B82] ms-1">
+                                  {note.originalPrice}
+                                </span>
+                              )}
                               {note.price === 0 ? (
-                                'مجانية'
+                                <span className="text-[#0F5C4D] font-bold">مجانية</span>
                               ) : (
-                                <>
-                                  {note.originalPrice && note.originalPrice > note.price && (
-                                    <span className="line-through text-[#8E8B82] ms-1">
-                                      {note.originalPrice}
-                                    </span>
-                                  )}
-                                  <span>
-                                    {note.price} {settingsForm.currency}
-                                  </span>
-                                </>
+                                <span>
+                                  {note.price} {settingsForm.currency}
+                                </span>
                               )}
                             </span>
                             <span aria-hidden="true">·</span>
@@ -1935,6 +1947,36 @@ export function SellerDashboard({
                     })
                 )}
               </div>
+
+              {selectedCodeNoteIds.length > 0 && (() => {
+                const chosen = adminNotes.filter((n) => selectedCodeNoteIds.includes(n.id));
+                const paidPublishedNotes = adminNotes.filter((n) => n.isPublished && n.price > 0);
+                const pricing = calculateCartPricing(chosen, settingsForm, paidPublishedNotes);
+                return (
+                  <div className="bg-[#FAF9F6] border border-[#E5E3DC] rounded-lg p-2.5 text-xs space-y-1">
+                    <div className="flex items-center justify-between text-[#5C5A54]">
+                      <span>المختارة ({chosen.length})</span>
+                      <span className="font-mono-num">
+                        {pricing.catalogSum} {settingsForm.currency}
+                      </span>
+                    </div>
+                    {pricing.hasBundleDiscount && (
+                      <div className="flex items-center justify-between text-[#0F5C4D] font-semibold">
+                        <span>{pricing.bundleDiscountLabel}</span>
+                        <span className="font-mono-num">
+                          -{pricing.bundleDiscountAmount} {settingsForm.currency}
+                        </span>
+                      </div>
+                    )}
+                    <div className="flex items-center justify-between font-bold text-[#141413] pt-1 border-t border-[#E5E3DC]">
+                      <span>الإجمالي بعد الخصم</span>
+                      <span className="text-[#0F5C4D] font-mono-num">
+                        {pricing.finalTotal} {settingsForm.currency}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -2575,6 +2617,144 @@ export function SellerDashboard({
                   className="w-full px-3.5 py-2 border border-[#E5E3DC] rounded-lg text-sm focus:outline-none focus:border-[#0F5C4D]"
                 />
               </label>
+            </div>
+
+            {/* Multi-Note & Full-Grade Cart Discount Settings */}
+            <div className="pt-4 border-t border-[#E5E3DC] space-y-4">
+              <div>
+                <h3 className="text-sm font-bold text-[#141413]">
+                  نظام خصومات السلة وطلب أكثر من مذكرة
+                </h3>
+                <p className="text-xs text-[#5C5A54] mt-0.5">
+                  اختر نوع الخصم الذي يناسب مواسم الدراسة والاختبارات، ويُطبّق تلقائياً داخل سلة الزبون.
+                </p>
+              </div>
+
+              <label className="block">
+                <span className="block text-xs font-semibold text-[#141413] mb-1">نوع العرض التلقائي في السلة</span>
+                <select
+                  value={settingsForm.bundlePromoMode || 'tiered'}
+                  onChange={(e) =>
+                    setSettingsForm({
+                      ...settingsForm,
+                      bundlePromoMode: e.target.value as BundlePromoMode,
+                    })
+                  }
+                  className="w-full px-3.5 py-2 border border-[#E5E3DC] rounded-lg text-sm bg-white focus:outline-none focus:border-[#0F5C4D]"
+                >
+                  <option value="tiered">خصم متدرج حسب العدد (مذكرتان / 3 / 4 فأكثر)</option>
+                  <option value="b2g1">اشترِ مذكرتين واحصل على الثالثة مجاناً (الأقل سعراً)</option>
+                  <option value="flat">نسبة خصم ثابتة عند طلب أكثر من مذكرة</option>
+                  <option value="off">إيقاف خصومات السلة حالياً</option>
+                </select>
+              </label>
+
+              {(settingsForm.bundlePromoMode || 'tiered') === 'tiered' && (
+                <div className="grid grid-cols-3 gap-3">
+                  <label className="block">
+                    <span className="block text-[11px] font-semibold text-[#141413] mb-1">
+                      خصم مذكرتين (%)
+                    </span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={90}
+                      value={settingsForm.tier2Percent ?? 15}
+                      onChange={(e) =>
+                        setSettingsForm({
+                          ...settingsForm,
+                          tier2Percent: Math.max(0, Math.min(90, Number(e.target.value) || 0)),
+                        })
+                      }
+                      className="w-full px-3 py-2 border border-[#E5E3DC] rounded-lg text-sm font-mono-num focus:outline-none focus:border-[#0F5C4D]"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="block text-[11px] font-semibold text-[#141413] mb-1">
+                      خصم 3 مذكرات (%)
+                    </span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={90}
+                      value={settingsForm.tier3Percent ?? 30}
+                      onChange={(e) =>
+                        setSettingsForm({
+                          ...settingsForm,
+                          tier3Percent: Math.max(0, Math.min(90, Number(e.target.value) || 0)),
+                        })
+                      }
+                      className="w-full px-3 py-2 border border-[#E5E3DC] rounded-lg text-sm font-mono-num focus:outline-none focus:border-[#0F5C4D]"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="block text-[11px] font-semibold text-[#141413] mb-1">
+                      خصم 4+ مذكرات (%)
+                    </span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={90}
+                      value={settingsForm.tier4Percent ?? 40}
+                      onChange={(e) =>
+                        setSettingsForm({
+                          ...settingsForm,
+                          tier4Percent: Math.max(0, Math.min(90, Number(e.target.value) || 0)),
+                        })
+                      }
+                      className="w-full px-3 py-2 border border-[#E5E3DC] rounded-lg text-sm font-mono-num focus:outline-none focus:border-[#0F5C4D]"
+                    />
+                  </label>
+                </div>
+              )}
+
+              {settingsForm.bundlePromoMode === 'flat' && (
+                <label className="block max-w-xs">
+                  <span className="block text-xs font-semibold text-[#141413] mb-1">
+                    نسبة الخصم الثابتة لأكثر من مذكرة (%)
+                  </span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={90}
+                    value={settingsForm.flatBundlePercent ?? 30}
+                    onChange={(e) =>
+                      setSettingsForm({
+                        ...settingsForm,
+                        flatBundlePercent: Math.max(0, Math.min(90, Number(e.target.value) || 0)),
+                      })
+                    }
+                    className="w-full px-3 py-2 border border-[#E5E3DC] rounded-lg text-sm font-mono-num focus:outline-none focus:border-[#0F5C4D]"
+                  />
+                </label>
+              )}
+
+              {settingsForm.bundlePromoMode !== 'off' && (
+                <label className="block">
+                  <span className="block text-xs font-semibold text-[#141413] mb-1">
+                    خصم باقة الصف الكامل (%) — عند شراء كل مواد صف واحد (3 مذكرات فأكثر)
+                  </span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={90}
+                    value={settingsForm.fullGradeBundlePercent ?? 35}
+                    onChange={(e) =>
+                      setSettingsForm({
+                        ...settingsForm,
+                        fullGradeBundlePercent: Math.max(
+                          0,
+                          Math.min(90, Number(e.target.value) || 0)
+                        ),
+                      })
+                    }
+                    className="w-full max-w-xs px-3 py-2 border border-[#E5E3DC] rounded-lg text-sm font-mono-num focus:outline-none focus:border-[#0F5C4D]"
+                  />
+                  <span className="block text-[11px] text-[#5C5A54] mt-1">
+                    ضع 0 لإلغاء ميزة خصم باقة الصف الكامل، أو 35% لتشجيع أولياء الأمور على شراء كامل الصف.
+                  </span>
+                </label>
+              )}
             </div>
 
             {settingsStatusMsg && (

@@ -34,7 +34,9 @@ import {
   buildDirectWhatsAppUrl,
   buildWhatsAppCartUrl,
   buildWhatsAppUrl,
+  calculateCartPricing,
   formatWhatsAppDisplay,
+  getStorePromoHeadline,
 } from './lib/whatsapp';
 import { SAMPLE_NOTES } from './data/sampleNotes';
 import {
@@ -260,41 +262,40 @@ function StorefrontApp() {
     }
   }, [cartNoteIds]);
 
+  const openPaidCatalogNotes = useMemo(() => {
+    return displayedNotes.filter(
+      (n) =>
+        n.price > 0 &&
+        isGradeOpen(n.grade, settings) &&
+        isNoteSemesterOpen(n.semester, settings) &&
+        isSubjectOpen(n.subject, settings)
+    );
+  }, [displayedNotes, settings]);
+
   const cartNotes = useMemo(() => {
-    const byId = new Map(displayedNotes.map((n) => [n.id, n]));
+    const byId = new Map(openPaidCatalogNotes.map((n) => [n.id, n]));
     return cartNoteIds
       .map((id) => byId.get(id))
-      .filter((n): n is StudyNote => {
-        if (!n) return false;
-        return (
-          n.price > 0 &&
-          isGradeOpen(n.grade, settings) &&
-          isNoteSemesterOpen(n.semester, settings) &&
-          isSubjectOpen(n.subject, settings)
-        );
-      });
-  }, [cartNoteIds, displayedNotes, settings]);
+      .filter((n): n is StudyNote => Boolean(n));
+  }, [cartNoteIds, openPaidCatalogNotes]);
 
-  const cartTotals = useMemo(() => {
-    const current = cartNotes.reduce((sum, n) => sum + (Number(n.price) || 0), 0);
-    const original = cartNotes.reduce(
-      (sum, n) =>
-        sum +
-        (n.originalPrice && n.originalPrice > n.price ? n.originalPrice : Number(n.price) || 0),
-      0
-    );
-    return {
-      current,
-      original,
-      savings: Math.max(0, original - current),
-    };
-  }, [cartNotes]);
+  const cartPricing = useMemo(
+    () => calculateCartPricing(cartNotes, settings, openPaidCatalogNotes),
+    [cartNotes, settings, openPaidCatalogNotes]
+  );
 
   const toggleCartNote = useCallback((note: StudyNote) => {
     if (note.price <= 0) return;
     setCartNoteIds((prev) =>
       prev.includes(note.id) ? prev.filter((id) => id !== note.id) : [...prev, note.id]
     );
+  }, []);
+
+  const addGradeNotesToCart = useCallback((notesToAdd: StudyNote[]) => {
+    const ids = notesToAdd.filter((n) => n.price > 0).map((n) => n.id);
+    if (ids.length === 0) return;
+    setCartNoteIds((prev) => Array.from(new Set([...prev, ...ids])));
+    setShowCartModal(true);
   }, []);
 
   const removeFromCart = useCallback((noteId: string) => {
@@ -711,6 +712,47 @@ function StorefrontApp() {
                     <span>لدي كود تحميل</span>
                   </button>
                 </div>
+
+                {(() => {
+                  const promoHeadline = getStorePromoHeadline(settings);
+                  const selectedGradePaidNotes =
+                    selectedGrade !== 'الكل' && !isCurrentSelectionClosed
+                      ? openPaidCatalogNotes.filter(
+                          (n) => normalizeGradeLabel(n.grade) === selectedGrade
+                        )
+                      : [];
+                  const hasGradePackAction = selectedGradePaidNotes.length >= 2;
+                  if (!promoHeadline && cartNotes.length === 0 && !hasGradePackAction) return null;
+
+                  return (
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[11px] text-[#0F5C4D] font-semibold">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {promoHeadline && <span>{promoHeadline}</span>}
+                        {hasGradePackAction && (
+                          <button
+                            type="button"
+                            onClick={() => addGradeNotesToCart(selectedGradePaidNotes)}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 bg-[#0F5C4D]/10 hover:bg-[#0F5C4D]/15 text-[#0F5C4D] rounded transition-colors"
+                          >
+                            <ShoppingCart className="w-3 h-3" />
+                            <span>
+                              أضف كل مذكرات {selectedGrade} للسلة ({selectedGradePaidNotes.length})
+                            </span>
+                          </button>
+                        )}
+                      </div>
+                      {cartNotes.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setShowCartModal(true)}
+                          className="underline hover:text-[#0A4237] shrink-0"
+                        >
+                          عرض السلة ({cartNotes.length})
+                        </button>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
 
               {/* Closed Semester / Stage / Grade / Subject Gate */}
@@ -762,9 +804,7 @@ function StorefrontApp() {
                   const noteWaUrl = buildWhatsAppUrl(note, settings);
                   const isInCart = cartNotes.some((c) => c.id === note.id);
                   const hasDiscount =
-                    note.price > 0 &&
-                    typeof note.originalPrice === 'number' &&
-                    note.originalPrice > note.price;
+                    typeof note.originalPrice === 'number' && note.originalPrice > note.price;
                   const discountPct = hasDiscount
                     ? Math.round(
                         ((note.originalPrice! - note.price) / note.originalPrice!) * 100
@@ -813,9 +853,16 @@ function StorefrontApp() {
                         <div className="pt-2 border-t border-[#E5E3DC] space-y-1.5">
                           <div className="flex items-baseline justify-between gap-1">
                             {note.price === 0 ? (
-                              <span className="text-sm font-extrabold text-[#0F5C4D]">
-                                مجانية
-                              </span>
+                              <div className="flex items-baseline gap-1.5 flex-wrap">
+                                <span className="text-sm font-extrabold text-[#0F5C4D]">
+                                  مجانية
+                                </span>
+                                {hasDiscount && (
+                                  <span className="text-[11px] text-[#8E8B82] line-through font-mono-num">
+                                    {note.originalPrice} {settings.currency}
+                                  </span>
+                                )}
+                              </div>
                             ) : (
                               <div className="flex items-baseline gap-1.5 flex-wrap">
                                 <span className="text-sm font-extrabold text-[#141413] font-mono-num">
@@ -1211,7 +1258,8 @@ function StorefrontApp() {
                 <div>
                   <h2 className="text-base font-bold text-[#141413]">سلة المشتريات</h2>
                   <p className="text-[11px] text-[#5C5A54]">
-                    أرسل طلبك دفعة واحدة لتستلم كود تحميل واحد لجميع المذكرات
+                    {getStorePromoHeadline(settings) ||
+                      'أرسل طلبك دفعة واحدة لتستلم كود تحميل واحد لجميع المذكرات'}
                   </p>
                 </div>
               </div>
@@ -1230,7 +1278,9 @@ function StorefrontApp() {
                 <ShoppingCart className="w-9 h-9 text-[#8E8B82] mx-auto" />
                 <p className="text-sm font-bold text-[#141413]">السلة فارغة حالياً</p>
                 <p className="text-xs text-[#5C5A54]">
-                  اضغط «أضف للسلة» على المذكرات التي تريدها ثم أرسل الطلب عبر واتساب.
+                  {getStorePromoHeadline(settings)
+                    ? `اضغط «أضف للسلة» على المذكرات التي تريدها (${getStorePromoHeadline(settings)}).`
+                    : 'اضغط «أضف للسلة» على المذكرات التي تريدها ثم أرسل الطلب عبر واتساب.'}
                 </p>
                 <div className="pt-2 flex flex-wrap items-center justify-center gap-2">
                   <button
@@ -1258,6 +1308,26 @@ function StorefrontApp() {
             ) : (
               <>
                 <div className="flex-1 overflow-y-auto py-3 space-y-2.5">
+                  {cartPricing.upsellHint && (
+                    <div
+                      className={`rounded-lg px-3 py-2.5 text-xs border space-y-1.5 ${
+                        cartPricing.hasBundleDiscount
+                          ? 'bg-[#0F5C4D]/10 border-[#0F5C4D]/25 text-[#0F5C4D]'
+                          : 'bg-amber-50 border-amber-200/80 text-amber-900'
+                      }`}
+                    >
+                      <div className="font-bold text-center">{cartPricing.upsellHint}</div>
+                      <div className="w-full h-1.5 bg-white/80 rounded-full overflow-hidden">
+                        <div
+                          className={`h-full rounded-full transition-all duration-300 ${
+                            cartPricing.hasBundleDiscount ? 'bg-[#0F5C4D]' : 'bg-amber-500'
+                          }`}
+                          style={{ width: `${cartPricing.progressPercent}%` }}
+                        />
+                      </div>
+                    </div>
+                  )}
+
                   {cartNotes.map((item) => {
                     const thumb =
                       resolvedCovers[item.id] ||
@@ -1315,27 +1385,43 @@ function StorefrontApp() {
                     <div className="flex items-center justify-between text-[#5C5A54]">
                       <span>عدد المذكرات</span>
                       <span className="font-bold text-[#141413] font-mono-num">
-                        {cartNotes.length}
+                        {cartPricing.itemCount}
                       </span>
                     </div>
-                    {cartTotals.savings > 0 && (
+                    {cartPricing.hasItemDiscounts && (
                       <div className="flex items-center justify-between text-[#5C5A54]">
                         <span>الإجمالي قبل الخصم</span>
                         <span className="line-through font-mono-num text-[#8E8B82]">
-                          {cartTotals.original} {settings.currency}
+                          {cartPricing.originalSum} {settings.currency}
                         </span>
                       </div>
+                    )}
+                    {cartPricing.hasBundleDiscount && (
+                      <>
+                        <div className="flex items-center justify-between text-[#5C5A54]">
+                          <span>مجموع أسعار المذكرات</span>
+                          <span className="font-mono-num text-[#141413]">
+                            {cartPricing.catalogSum} {settings.currency}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between text-[#0F5C4D] font-bold">
+                          <span>{cartPricing.bundleDiscountLabel}</span>
+                          <span className="font-mono-num">
+                            -{cartPricing.bundleDiscountAmount} {settings.currency}
+                          </span>
+                        </div>
+                      </>
                     )}
                     <div className="flex items-center justify-between text-sm font-extrabold text-[#141413] pt-1 border-t border-[#E5E3DC]">
                       <span>الإجمالي النهائي</span>
                       <span className="text-[#0F5C4D] font-mono-num">
-                        {cartTotals.current} {settings.currency}
+                        {cartPricing.finalTotal} {settings.currency}
                       </span>
                     </div>
                   </div>
 
                   <a
-                    href={buildWhatsAppCartUrl(cartNotes, settings)}
+                    href={buildWhatsAppCartUrl(cartNotes, settings, openPaidCatalogNotes)}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-semibold rounded-lg transition-colors"

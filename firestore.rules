@@ -24,6 +24,8 @@ service cloud.firestore {
             'transferAccountNumber', 'transferAccountName',
             'closedStages', 'closedGrades', 'closedStageMessage',
             'isStoreClosed', 'closedStoreMessage', 'closedSemesters', 'closedSubjects',
+            'bundlePromoMode', 'tier2Percent', 'tier3Percent', 'tier4Percent',
+            'flatBundlePercent', 'fullGradeBundlePercent',
             'updatedAt'
           ])
           && data.storeName is string && data.storeName.size() >= 2 && data.storeName.size() <= 80
@@ -42,6 +44,12 @@ service cloud.firestore {
           && (!('closedStoreMessage' in data) || (data.closedStoreMessage is string && data.closedStoreMessage.size() <= 300))
           && (!('closedSemesters' in data) || (data.closedSemesters is list && data.closedSemesters.size() <= 5))
           && (!('closedSubjects' in data) || (data.closedSubjects is list && data.closedSubjects.size() <= 50))
+          && (!('bundlePromoMode' in data) || (data.bundlePromoMode is string && data.bundlePromoMode in ['tiered', 'b2g1', 'flat', 'off']))
+          && (!('tier2Percent' in data) || (data.tier2Percent is number && data.tier2Percent >= 0 && data.tier2Percent <= 90))
+          && (!('tier3Percent' in data) || (data.tier3Percent is number && data.tier3Percent >= 0 && data.tier3Percent <= 90))
+          && (!('tier4Percent' in data) || (data.tier4Percent is number && data.tier4Percent >= 0 && data.tier4Percent <= 90))
+          && (!('flatBundlePercent' in data) || (data.flatBundlePercent is number && data.flatBundlePercent >= 0 && data.flatBundlePercent <= 90))
+          && (!('fullGradeBundlePercent' in data) || (data.fullGradeBundlePercent is number && data.fullGradeBundlePercent >= 0 && data.fullGradeBundlePercent <= 90))
           && data.updatedAt == request.time;
       }
 
@@ -55,6 +63,8 @@ service cloud.firestore {
           'transferAccountNumber', 'transferAccountName',
           'closedStages', 'closedGrades', 'closedStageMessage',
           'isStoreClosed', 'closedStoreMessage', 'closedSemesters', 'closedSubjects',
+          'bundlePromoMode', 'tier2Percent', 'tier3Percent', 'tier4Percent',
+          'flatBundlePercent', 'fullGradeBundlePercent',
           'updatedAt'
         ]);
       allow delete: if false;
