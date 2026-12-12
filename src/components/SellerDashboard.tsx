@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import {
   Ban,
+  BarChart3,
+  BookOpen,
   Check,
   Copy,
   Download,
@@ -16,6 +18,8 @@ import {
   LockOpen,
   LogIn,
   LogOut,
+  MonitorCheck,
+  MonitorOff,
   Pencil,
   Plus,
   RotateCcw,
@@ -25,6 +29,8 @@ import {
   Sparkles,
   Store,
   Trash2,
+  TrendingUp,
+  Users,
 } from 'lucide-react';
 import { signInWithPopup, signOut, type User } from 'firebase/auth';
 import {
@@ -50,6 +56,10 @@ import {
   handleFirestoreError,
   OperationType,
 } from '../lib/firebase';
+import {
+  isDeviceExcludedFromAnalytics,
+  setDeviceExcludedFromAnalytics,
+} from '../lib/analytics';
 import {
   formatDownloadCodeDisplay,
   generateSimpleDownloadCode,
@@ -147,9 +157,25 @@ export function SellerDashboard({
   onPreviewNote,
   onOpenStorefront,
 }: SellerDashboardProps) {
-  const [activeTab, setActiveTab] = useState<'notes' | 'codes' | 'stages' | 'settings'>('notes');
+  const [activeTab, setActiveTab] = useState<'notes' | 'codes' | 'stages' | 'analytics' | 'settings'>('notes');
   const [adminNotes, setAdminNotes] = useState<StudyNote[]>([]);
   const [noteDownloadCounts, setNoteDownloadCounts] = useState<Record<string, number>>({});
+  const [noteViewCounts, setNoteViewCounts] = useState<Record<string, number>>({});
+  const [storeAnalytics, setStoreAnalytics] = useState<{
+    visitCount: number;
+    uniqueVisitorCount: number;
+    updatedAtMs: number;
+  }>({
+    visitCount: 0,
+    uniqueVisitorCount: 0,
+    updatedAtMs: 0,
+  });
+  const [loadingAnalytics, setLoadingAnalytics] = useState(false);
+  const [deviceExcluded, setDeviceExcluded] = useState(() => isDeviceExcludedFromAnalytics());
+  const [copiedNotrackLink, setCopiedNotrackLink] = useState(false);
+  const [confirmResetAnalytics, setConfirmResetAnalytics] = useState(false);
+  const [resettingAnalytics, setResettingAnalytics] = useState(false);
+  const [analyticsStatusMsg, setAnalyticsStatusMsg] = useState('');
   const [loadingNotes, setLoadingNotes] = useState(false);
   const [authError, setAuthError] = useState('');
 
@@ -218,22 +244,72 @@ export function SellerDashboard({
       setAdminNotes(list);
 
       try {
-        const statsSnap = await getDocs(query(collection(db, 'noteStats'), limit(100)));
-        const counts: Record<string, number> = {};
+        const statsSnap = await getDocs(query(collection(db, 'noteStats'), limit(150)));
+        const downloads: Record<string, number> = {};
+        const views: Record<string, number> = {};
         statsSnap.docs.forEach((d) => {
-          const val = (d.data() as { downloadCount?: unknown }).downloadCount;
-          if (typeof val === 'number' && Number.isFinite(val)) {
-            counts[d.id] = val;
+          const data = d.data() as { downloadCount?: unknown; viewCount?: unknown };
+          if (typeof data.downloadCount === 'number' && Number.isFinite(data.downloadCount)) {
+            downloads[d.id] = data.downloadCount;
+          }
+          if (typeof data.viewCount === 'number' && Number.isFinite(data.viewCount)) {
+            views[d.id] = data.viewCount;
           }
         });
-        setNoteDownloadCounts(counts);
+        setNoteDownloadCounts(downloads);
+        setNoteViewCounts(views);
       } catch {
-        // Admin stats optional until first download
+        // Admin stats optional until first view or download
       }
     } catch (err) {
       handleFirestoreError(err, OperationType.LIST, 'notes');
     } finally {
       setLoadingNotes(false);
+    }
+  };
+
+  const loadAnalytics = async () => {
+    if (!isVerifiedAdmin) return;
+    setLoadingAnalytics(true);
+    try {
+      const [statsSnap, storeSnap] = await Promise.all([
+        getDocs(query(collection(db, 'noteStats'), limit(150))),
+        getDoc(doc(db, 'storeAnalytics', 'main')),
+      ]);
+
+      const downloads: Record<string, number> = {};
+      const views: Record<string, number> = {};
+      statsSnap.docs.forEach((d) => {
+        const data = d.data() as { downloadCount?: unknown; viewCount?: unknown };
+        if (typeof data.downloadCount === 'number' && Number.isFinite(data.downloadCount)) {
+          downloads[d.id] = data.downloadCount;
+        }
+        if (typeof data.viewCount === 'number' && Number.isFinite(data.viewCount)) {
+          views[d.id] = data.viewCount;
+        }
+      });
+      setNoteDownloadCounts(downloads);
+      setNoteViewCounts(views);
+
+      if (storeSnap.exists()) {
+        const sData = storeSnap.data() as {
+          visitCount?: unknown;
+          uniqueVisitorCount?: unknown;
+          updatedAt?: Timestamp;
+        };
+        setStoreAnalytics({
+          visitCount: typeof sData.visitCount === 'number' ? sData.visitCount : 0,
+          uniqueVisitorCount:
+            typeof sData.uniqueVisitorCount === 'number' ? sData.uniqueVisitorCount : 0,
+          updatedAtMs: sData.updatedAt?.toMillis ? sData.updatedAt.toMillis() : 0,
+        });
+      } else {
+        setStoreAnalytics({ visitCount: 0, uniqueVisitorCount: 0, updatedAtMs: 0 });
+      }
+    } catch {
+      // Analytics optional until first visit or open
+    } finally {
+      setLoadingAnalytics(false);
     }
   };
 
@@ -282,6 +358,8 @@ export function SellerDashboard({
     if (authReady && isVerifiedAdmin) {
       loadAdminNotes();
       loadDownloadCodes();
+      loadAnalytics();
+      setDeviceExcluded(isDeviceExcludedFromAnalytics());
     }
   }, [authReady, isVerifiedAdmin]);
 
@@ -1155,6 +1233,66 @@ export function SellerDashboard({
     }
   };
 
+  const handleToggleDeviceExclusion = () => {
+    const next = !deviceExcluded;
+    setDeviceExcludedFromAnalytics(next);
+    setDeviceExcluded(next);
+    setAnalyticsStatusMsg(
+      next
+        ? 'تم تفعيل استثناء هذا الجهاز: لن تُحتسب زياراتك أو فتحاتك للمذكرات.'
+        : 'تم إيقاف استثناء هذا الجهاز مؤقتاً للاختبار (ستُحتسب زياراته كزائر عادي).'
+    );
+  };
+
+  const handleCopyNotrackLink = async () => {
+    if (typeof window === 'undefined') return;
+    const url = `${window.location.origin}/?notrack=1`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedNotrackLink(true);
+      setTimeout(() => setCopiedNotrackLink(false), 2500);
+    } catch {
+      // Clipboard blocked
+    }
+  };
+
+  const handleResetAnalytics = async () => {
+    if (!isVerifiedAdmin) return;
+    setResettingAnalytics(true);
+    setAnalyticsStatusMsg('');
+    try {
+      await setDoc(doc(db, 'storeAnalytics', 'main'), {
+        visitCount: 0,
+        uniqueVisitorCount: 0,
+        updatedAt: serverTimestamp(),
+      });
+
+      const statsSnap = await getDocs(query(collection(db, 'noteStats'), limit(200)));
+      if (!statsSnap.empty) {
+        const batch = writeBatch(db);
+        statsSnap.docs.forEach((d) => {
+          batch.set(d.ref, {
+            downloadCount: 0,
+            viewCount: 0,
+            updatedAt: serverTimestamp(),
+          });
+        });
+        await batch.commit();
+      }
+
+      setStoreAnalytics({ visitCount: 0, uniqueVisitorCount: 0, updatedAtMs: Date.now() });
+      setNoteDownloadCounts({});
+      setNoteViewCounts({});
+      setConfirmResetAnalytics(false);
+      setAnalyticsStatusMsg('تم تصفير عدادات الدخول والمشاهدات والتحميلات بنجاح.');
+    } catch (err) {
+      setAnalyticsStatusMsg('تعذر تصفير العدادات. تأكد من صلاحيات الإدارة.');
+      handleFirestoreError(err, OperationType.WRITE, 'storeAnalytics/main');
+    } finally {
+      setResettingAnalytics(false);
+    }
+  };
+
   if (!authReady) {
     return (
       <div className="max-w-3xl mx-auto px-6 py-20 text-center">
@@ -1261,6 +1399,21 @@ export function SellerDashboard({
             >
               <Layers className="w-3.5 h-3.5" />
               <span>فتح وغلق الأقسام</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('analytics');
+                loadAnalytics();
+              }}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                activeTab === 'analytics'
+                  ? 'bg-white text-[#141413] shadow-sm'
+                  : 'text-[#5C5A54] hover:text-[#141413]'
+              }`}
+            >
+              <BarChart3 className="w-3.5 h-3.5" />
+              <span>الإحصائيات</span>
             </button>
             <button
               type="button"
@@ -1692,25 +1845,41 @@ export function SellerDashboard({
                   المذكرات المحفوظة ({adminNotes.length})
                 </h2>
                 {adminNotes.length > 0 && (
-                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#0F5C4D]/10 text-[#0F5C4D] text-xs font-bold font-mono-num">
-                    <Download className="w-3.5 h-3.5" />
-                    <span>
-                      إجمالي التحميلات:{' '}
-                      {adminNotes.reduce((sum, n) => sum + (noteDownloadCounts[n.id] || 0), 0)}
+                  <>
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#F2EFE9] text-[#141413] text-xs font-bold font-mono-num">
+                      <Eye className="w-3.5 h-3.5 text-[#5C5A54]" />
+                      <span>
+                        إجمالي الفتح:{' '}
+                        {adminNotes.reduce((sum, n) => sum + (noteViewCounts[n.id] || 0), 0)}
+                      </span>
                     </span>
-                  </span>
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#0F5C4D]/10 text-[#0F5C4D] text-xs font-bold font-mono-num">
+                      <Download className="w-3.5 h-3.5" />
+                      <span>
+                        إجمالي التحميلات:{' '}
+                        {adminNotes.reduce((sum, n) => sum + (noteDownloadCounts[n.id] || 0), 0)}
+                      </span>
+                    </span>
+                  </>
                 )}
               </div>
               <div className="flex items-center gap-2">
                 {adminNotes.length > 0 && (
                   <button
                     type="button"
-                    onClick={loadAdminNotes}
-                    disabled={loadingNotes}
-                    title="تحديث عداد التحميلات"
+                    onClick={() => {
+                      loadAdminNotes();
+                      loadAnalytics();
+                    }}
+                    disabled={loadingNotes || loadingAnalytics}
+                    title="تحديث عداد المشاهدات والتحميلات"
                     className="inline-flex items-center gap-1 px-3 py-1.5 bg-white border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#5C5A54] hover:text-[#141413] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
                   >
-                    <RotateCcw className={`w-3.5 h-3.5 ${loadingNotes ? 'animate-spin' : ''}`} />
+                    <RotateCcw
+                      className={`w-3.5 h-3.5 ${
+                        loadingNotes || loadingAnalytics ? 'animate-spin' : ''
+                      }`}
+                    />
                     <span>تحديث العداد</span>
                   </button>
                 )}
@@ -1749,6 +1918,7 @@ export function SellerDashboard({
                 {adminNotes.map((note) => {
                   const gradeCurrentlyOpen = isGradeOpen(note.grade, settings);
                   const downloadCount = noteDownloadCounts[note.id] || 0;
+                  const viewCount = noteViewCounts[note.id] || 0;
                   return (
                     <div
                       key={note.id}
@@ -1798,6 +1968,10 @@ export function SellerDashboard({
                                 : 'المرحلة مغلقة'}
                             </span>
                             <span aria-hidden="true">·</span>
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#F2EFE9] text-[#141413] font-bold font-mono-num">
+                              <Eye className="w-3 h-3 text-[#5C5A54]" />
+                              <span>{viewCount} فتح</span>
+                            </span>
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#0F5C4D]/10 text-[#0F5C4D] font-bold font-mono-num">
                               <Download className="w-3 h-3" />
                               <span>{downloadCount} تحميل</span>
@@ -2454,6 +2628,469 @@ export function SellerDashboard({
             </button>
           </div>
         </div>
+      ) : activeTab === 'analytics' ? (
+        /* Admin-Only Analytics Dashboard: Visits, Unique Visitors, Top Viewed Notes/Subjects/Grades & Device Exclusion */
+        (() => {
+          const totalViews = adminNotes.reduce((sum, n) => sum + (noteViewCounts[n.id] || 0), 0);
+          const totalDownloads = adminNotes.reduce(
+            (sum, n) => sum + (noteDownloadCounts[n.id] || 0),
+            0
+          );
+
+          const rankedNotes = [...adminNotes].sort((a, b) => {
+            const viewDiff = (noteViewCounts[b.id] || 0) - (noteViewCounts[a.id] || 0);
+            if (viewDiff !== 0) return viewDiff;
+            return (noteDownloadCounts[b.id] || 0) - (noteDownloadCounts[a.id] || 0);
+          });
+          const maxNoteViews = Math.max(
+            1,
+            ...rankedNotes.map((n) => noteViewCounts[n.id] || 0)
+          );
+
+          const subjectMap = new Map<
+            string,
+            { subject: string; views: number; downloads: number; count: number }
+          >();
+          const gradeMap = new Map<
+            string,
+            { grade: string; views: number; downloads: number; count: number }
+          >();
+
+          adminNotes.forEach((n) => {
+            const views = noteViewCounts[n.id] || 0;
+            const downloads = noteDownloadCounts[n.id] || 0;
+
+            const subjKey = n.subject.trim() || 'أخرى';
+            const prevSubj = subjectMap.get(subjKey) || {
+              subject: subjKey,
+              views: 0,
+              downloads: 0,
+              count: 0,
+            };
+            prevSubj.views += views;
+            prevSubj.downloads += downloads;
+            prevSubj.count += 1;
+            subjectMap.set(subjKey, prevSubj);
+
+            const gradeKey = normalizeGradeLabel(n.grade);
+            const prevGrade = gradeMap.get(gradeKey) || {
+              grade: gradeKey,
+              views: 0,
+              downloads: 0,
+              count: 0,
+            };
+            prevGrade.views += views;
+            prevGrade.downloads += downloads;
+            prevGrade.count += 1;
+            gradeMap.set(gradeKey, prevGrade);
+          });
+
+          const rankedSubjects = Array.from(subjectMap.values()).sort((a, b) => {
+            if (b.views !== a.views) return b.views - a.views;
+            return b.downloads - a.downloads;
+          });
+          const maxSubjectViews = Math.max(1, ...rankedSubjects.map((s) => s.views));
+
+          const rankedGrades = Array.from(gradeMap.values()).sort((a, b) => {
+            if (b.views !== a.views) return b.views - a.views;
+            return b.downloads - a.downloads;
+          });
+          const maxGradeViews = Math.max(1, ...rankedGrades.map((g) => g.views));
+
+          return (
+            <div className="space-y-6">
+              {/* Top Header + Refresh & Reset Actions */}
+              <div className="bg-white border border-[#E5E3DC] rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <h2 className="text-base font-bold text-[#141413]">
+                    إحصائيات الدخول وأكثر المواضيع رؤية وفتحاً
+                  </h2>
+                  <p className="text-xs text-[#5C5A54] mt-1">
+                    تظهر هذه الإحصائيات لك وحدك في لوحة الإدارة ولا يراها زوار المتجر.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={loadAnalytics}
+                    disabled={loadingAnalytics}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#F2EFE9] hover:bg-[#E5E3DC] text-[#141413] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
+                  >
+                    <RotateCcw className={`w-3.5 h-3.5 ${loadingAnalytics ? 'animate-spin' : ''}`} />
+                    <span>تحديث الإحصائيات</span>
+                  </button>
+
+                  {!confirmResetAnalytics ? (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmResetAnalytics(true)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-[#E5E3DC] bg-white hover:bg-red-50 hover:text-red-700 hover:border-red-200 text-[#5C5A54] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>تصفير العدادات</span>
+                    </button>
+                  ) : (
+                    <div className="inline-flex items-center gap-1.5 bg-red-50 border border-red-200 rounded-lg px-2.5 py-1.5">
+                      <span className="text-[11px] font-semibold text-red-700">تأكيد التصفير؟</span>
+                      <button
+                        type="button"
+                        disabled={resettingAnalytics}
+                        onClick={handleResetAnalytics}
+                        className="px-2.5 py-1 bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white text-[11px] font-bold rounded transition-colors"
+                      >
+                        {resettingAnalytics ? 'جارٍ التصفير...' : 'نعم، صفّر'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmResetAnalytics(false)}
+                        className="px-2 py-1 bg-white border border-[#E5E3DC] text-[#5C5A54] hover:text-[#141413] text-[11px] font-semibold rounded"
+                      >
+                        إلغاء
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {analyticsStatusMsg && (
+                <p className="text-xs font-medium text-[#0F5C4D] bg-[#0F5C4D]/10 border border-[#0F5C4D]/20 rounded-xl px-4 py-3">
+                  {analyticsStatusMsg}
+                </p>
+              )}
+
+              {/* Device Exclusion Control Card */}
+              <div
+                className={`border rounded-xl p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 ${
+                  deviceExcluded
+                    ? 'bg-[#0F5C4D]/5 border-[#0F5C4D]/30'
+                    : 'bg-amber-50 border-amber-200'
+                }`}
+              >
+                <div className="flex items-start gap-3">
+                  {deviceExcluded ? (
+                    <MonitorOff className="w-5 h-5 text-[#0F5C4D] shrink-0 mt-0.5" />
+                  ) : (
+                    <MonitorCheck className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+                  )}
+                  <div>
+                    <h3 className="text-sm font-bold text-[#141413]">
+                      {deviceExcluded
+                        ? 'جهازك الحالي مستثنى من العداد تلقائياً ✓'
+                        : 'تنبيه: جهازك الحالي غير مستثنى حالياً (وضع الاختبار)'}
+                    </h3>
+                    <p className="text-xs text-[#5C5A54] mt-1 leading-relaxed">
+                      {deviceExcluded
+                        ? 'دخولك للمتجر أو فتحك لأي مذكرة من هذا المتصفح لا يزيد العدادات. وإذا كنت تستخدم جوالاً أو جهازاً آخر بدون تسجيل دخول الإدارة، انسخ رابط الاستثناء وافتحه مرة واحدة على ذلك الجهاز.'
+                        : 'هذا المتصفح سيُحسب حالياً عند دخول المتجر. أعد تفعيل الاستثناء فور انتهاء الاختبار.'}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleToggleDeviceExclusion}
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                      deviceExcluded
+                        ? 'bg-white border border-[#E5E3DC] text-[#5C5A54] hover:text-[#141413]'
+                        : 'bg-[#0F5C4D] hover:bg-[#0A4237] text-white'
+                    }`}
+                  >
+                    {deviceExcluded ? (
+                      <span>تضمين جهازي مؤقتاً للاختبار</span>
+                    ) : (
+                      <span>استثناء جهازي الآن</span>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleCopyNotrackLink}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#141413] hover:bg-[#2A2926] text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
+                  >
+                    {copiedNotrackLink ? (
+                      <>
+                        <Check className="w-3.5 h-3.5" />
+                        <span>تم نسخ رابط الاستثناء</span>
+                      </>
+                    ) : (
+                      <>
+                        <Link2 className="w-3.5 h-3.5" />
+                        <span>نسخ رابط استثناء جهاز آخر</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {/* 4 KPI Summary Cards */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+                <div className="bg-white border border-[#E5E3DC] rounded-xl p-5">
+                  <div className="flex items-center justify-between text-xs font-semibold text-[#5C5A54]">
+                    <span>مرات الدخول للمتجر</span>
+                    <TrendingUp className="w-4 h-4 text-[#0F5C4D]" />
+                  </div>
+                  <div className="mt-2.5 text-3xl font-bold text-[#141413] font-mono-num">
+                    {storeAnalytics.visitCount.toLocaleString('en-US')}
+                  </div>
+                  <p className="text-[11px] text-[#5C5A54] mt-1">
+                    إجمالي جلسات الدخول (باستثناء جهازك)
+                  </p>
+                </div>
+
+                <div className="bg-white border border-[#E5E3DC] rounded-xl p-5">
+                  <div className="flex items-center justify-between text-xs font-semibold text-[#5C5A54]">
+                    <span>الزوار الفريدون</span>
+                    <Users className="w-4 h-4 text-[#0F5C4D]" />
+                  </div>
+                  <div className="mt-2.5 text-3xl font-bold text-[#141413] font-mono-num">
+                    {storeAnalytics.uniqueVisitorCount.toLocaleString('en-US')}
+                  </div>
+                  <p className="text-[11px] text-[#5C5A54] mt-1">
+                    عدد المتصفحات والأجهزة المختلفة
+                  </p>
+                </div>
+
+                <div className="bg-white border border-[#E5E3DC] rounded-xl p-5">
+                  <div className="flex items-center justify-between text-xs font-semibold text-[#5C5A54]">
+                    <span>إجمالي رؤية وفتح المذكرات</span>
+                    <Eye className="w-4 h-4 text-[#0F5C4D]" />
+                  </div>
+                  <div className="mt-2.5 text-3xl font-bold text-[#141413] font-mono-num">
+                    {totalViews.toLocaleString('en-US')}
+                  </div>
+                  <p className="text-[11px] text-[#5C5A54] mt-1">
+                    مرات فتح المعاينة والصفحات للطلاب
+                  </p>
+                </div>
+
+                <div className="bg-white border border-[#E5E3DC] rounded-xl p-5">
+                  <div className="flex items-center justify-between text-xs font-semibold text-[#5C5A54]">
+                    <span>إجمالي التحميلات</span>
+                    <Download className="w-4 h-4 text-[#0F5C4D]" />
+                  </div>
+                  <div className="mt-2.5 text-3xl font-bold text-[#0F5C4D] font-mono-num">
+                    {totalDownloads.toLocaleString('en-US')}
+                  </div>
+                  <p className="text-[11px] text-[#5C5A54] mt-1">
+                    المجانية والمفعلة بكود التحميل
+                  </p>
+                </div>
+              </div>
+
+              {/* Ranked Most Viewed / Opened Notes */}
+              <div className="bg-white border border-[#E5E3DC] rounded-xl p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#E5E3DC]">
+                  <div>
+                    <h3 className="text-sm font-bold text-[#141413]">
+                      أكثر المذكرات والمواضيع رؤية وفتحاً
+                    </h3>
+                    <p className="text-xs text-[#5C5A54] mt-0.5">
+                      مرتبة من الأكثر فتحاً ومعاينةً من قبل الطلاب، مع مقارنة التحميلات.
+                    </p>
+                  </div>
+                  <span className="text-xs font-semibold text-[#5C5A54] font-mono-num">
+                    {rankedNotes.length} مذكرة
+                  </span>
+                </div>
+
+                {rankedNotes.length === 0 ? (
+                  <p className="text-xs text-[#5C5A54] py-6 text-center">
+                    لا توجد مذكرات محفوظة لعرض إحصائياتها بعد.
+                  </p>
+                ) : (
+                  <div className="divide-y divide-[#F2EFE9]">
+                    {rankedNotes.map((note, idx) => {
+                      const views = noteViewCounts[note.id] || 0;
+                      const downloads = noteDownloadCounts[note.id] || 0;
+                      const barPercent = views > 0 ? Math.max(4, Math.round((views / maxNoteViews) * 100)) : 0;
+
+                      return (
+                        <div key={note.id} className="py-3.5 first:pt-1 last:pb-1 space-y-2">
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div className="flex items-center gap-3 min-w-0">
+                              <span
+                                className={`w-7 h-7 rounded-full inline-flex items-center justify-center text-xs font-bold font-mono-num shrink-0 ${
+                                  idx === 0 && views > 0
+                                    ? 'bg-[#0F5C4D] text-white'
+                                    : idx < 3 && views > 0
+                                    ? 'bg-[#0F5C4D]/15 text-[#0F5C4D]'
+                                    : 'bg-[#F2EFE9] text-[#5C5A54]'
+                                }`}
+                              >
+                                {idx + 1}
+                              </span>
+                              <img
+                                src={note.coverUrl || COVER_PRESETS[0].url}
+                                alt={note.title}
+                                referrerPolicy="no-referrer"
+                                className="w-9 h-12 rounded object-contain bg-[#FAF9F6] border border-[#E5E3DC] shrink-0"
+                              />
+                              <div className="min-w-0">
+                                <h4 className="text-sm font-bold text-[#141413] truncate">
+                                  {note.title}
+                                </h4>
+                                <div className="text-[11px] text-[#5C5A54] flex flex-wrap items-center gap-1.5 mt-0.5">
+                                  <span>{normalizeGradeLabel(note.grade)}</span>
+                                  <span aria-hidden="true">·</span>
+                                  <span>{note.subject}</span>
+                                  <span aria-hidden="true">·</span>
+                                  <span>
+                                    {note.semester === 'first'
+                                      ? 'فصل ١'
+                                      : note.semester === 'second'
+                                      ? 'فصل ٢'
+                                      : 'فصل ١+٢'}
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-2 shrink-0">
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#F2EFE9] text-[#141413] text-xs font-bold font-mono-num">
+                                <Eye className="w-3.5 h-3.5 text-[#5C5A54]" />
+                                <span>{views} فتح / رؤية</span>
+                              </span>
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#0F5C4D]/10 text-[#0F5C4D] text-xs font-bold font-mono-num">
+                                <Download className="w-3.5 h-3.5" />
+                                <span>{downloads} تحميل</span>
+                              </span>
+                            </div>
+                          </div>
+
+                          <svg
+                            className="w-full h-1.5 rounded-full bg-[#F2EFE9] block"
+                            viewBox="0 0 100 4"
+                            preserveAspectRatio="none"
+                            aria-hidden="true"
+                          >
+                            <rect
+                              x={100 - barPercent}
+                              y="0"
+                              width={barPercent}
+                              height="4"
+                              rx="2"
+                              fill="#0F5C4D"
+                            />
+                          </svg>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Subjects & Grades Breakdown */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <div className="bg-white border border-[#E5E3DC] rounded-xl p-5 space-y-4">
+                  <div className="flex items-center justify-between pb-3 border-b border-[#E5E3DC]">
+                    <div className="flex items-center gap-2">
+                      <BookOpen className="w-4 h-4 text-[#0F5C4D]" />
+                      <h3 className="text-sm font-bold text-[#141413]">أكثر المواد مشاهدةً وفتحاً</h3>
+                    </div>
+                  </div>
+                  {rankedSubjects.length === 0 ? (
+                    <p className="text-xs text-[#5C5A54] py-4 text-center">لا توجد بيانات بعد.</p>
+                  ) : (
+                    <div className="space-y-3">
+                      {rankedSubjects.map((item) => {
+                        const barPercent =
+                          item.views > 0
+                            ? Math.max(5, Math.round((item.views / maxSubjectViews) * 100))
+                            : 0;
+                        return (
+                          <div key={item.subject} className="space-y-1.5">
+                            <div className="flex items-center justify-between text-xs">
+                              <span className="font-bold text-[#141413]">
+                                {item.subject}{' '}
+                                <span className="font-normal text-[#5C5A54]">
+                                  ({item.count} مذكرة)
+                                </span>
+                              </span>
+                              <span className="font-mono-num text-[#5C5A54]">
+                                <strong className="text-[#141413]">{item.views}</strong> فتح ·{' '}
+                                <strong className="text-[#0F5C4D]">{item.downloads}</strong> تحميل
+                              </span>
+                            </div>
+                            <svg
+                              className="w-full h-1.5 rounded-full bg-[#F2EFE9] block"
+                              viewBox="0 0 100 4"
+                              preserveAspectRatio="none"
+                              aria-hidden="true"
+                            >
+                              <rect
+                                x={100 - barPercent}
+                                y="0"
+                                width={barPercent}
+                                height="4"
+                                rx="2"
+                                fill="#0F5C4D"
+                              />
+                            </svg>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                <div className="bg-white border border-[#E5E3DC] rounded-xl p-5 space-y-4">
+                  <div className="flex items-center justify-between pb-3 border-b border-[#E5E3DC]">
+                    <div className="flex items-center gap-2">
+                      <Layers className="w-4 h-4 text-[#0F5C4D]" />
+                      <h3 className="text-sm font-bold text-[#141413]">
+                        أكثر الصفوف والأقسام مشاهدةً
+                      </h3>
+                    </div>
+                  </div>
+                  {rankedGrades.length === 0 ? (
+                    <p className="text-xs text-[#5C5A54] py-4 text-center">لا توجد بيانات بعد.</p>
+                  ) : (
+                    <div className="space-y-3">
+                      {rankedGrades.map((item) => {
+                        const barPercent =
+                          item.views > 0
+                            ? Math.max(5, Math.round((item.views / maxGradeViews) * 100))
+                            : 0;
+                        return (
+                          <div key={item.grade} className="space-y-1.5">
+                            <div className="flex items-center justify-between text-xs">
+                              <span className="font-bold text-[#141413]">
+                                {item.grade}{' '}
+                                <span className="font-normal text-[#5C5A54]">
+                                  ({item.count} مذكرة)
+                                </span>
+                              </span>
+                              <span className="font-mono-num text-[#5C5A54]">
+                                <strong className="text-[#141413]">{item.views}</strong> فتح ·{' '}
+                                <strong className="text-[#0F5C4D]">{item.downloads}</strong> تحميل
+                              </span>
+                            </div>
+                            <svg
+                              className="w-full h-1.5 rounded-full bg-[#F2EFE9] block"
+                              viewBox="0 0 100 4"
+                              preserveAspectRatio="none"
+                              aria-hidden="true"
+                            >
+                              <rect
+                                x={100 - barPercent}
+                                y="0"
+                                width={barPercent}
+                                height="4"
+                                rx="2"
+                                fill="#0F5C4D"
+                              />
+                            </svg>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          );
+        })()
       ) : (
         /* Settings: Site Lock Control + Store Identity & WhatsApp */
         <div className="max-w-2xl space-y-6">

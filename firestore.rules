@@ -260,10 +260,11 @@ service cloud.firestore {
     match /noteStats/{noteId} {
       function isValidNoteStats(data) {
         return data.keys().hasAll(['downloadCount', 'updatedAt'])
-          && data.keys().hasOnly(['downloadCount', 'updatedAt'])
+          && data.keys().hasOnly(['downloadCount', 'viewCount', 'updatedAt'])
           && data.downloadCount is number
           && data.downloadCount >= 0
           && data.downloadCount <= 100000000
+          && (!('viewCount' in data) || (data.viewCount is number && data.viewCount >= 0 && data.viewCount <= 100000000))
           && data.updatedAt == request.time;
       }
 
@@ -272,24 +273,85 @@ service cloud.firestore {
       allow create: if isValidId(noteId)
         && isValidNoteStats(request.resource.data)
         && (
-          (isAdmin() && request.resource.data.downloadCount == 0)
+          (isAdmin()
+            && request.resource.data.downloadCount == 0
+            && (!('viewCount' in request.resource.data) || request.resource.data.viewCount == 0))
           ||
-          (request.resource.data.downloadCount == 1
-            && exists(/databases/$(database)/documents/notes/$(noteId))
-            && get(/databases/$(database)/documents/notes/$(noteId)).data.isPublished == true)
+          (exists(/databases/$(database)/documents/notes/$(noteId))
+            && get(/databases/$(database)/documents/notes/$(noteId)).data.isPublished == true
+            && (
+              (request.resource.data.downloadCount == 1
+                && (!('viewCount' in request.resource.data) || request.resource.data.viewCount == 0))
+              ||
+              (request.resource.data.downloadCount == 0
+                && 'viewCount' in request.resource.data
+                && request.resource.data.viewCount == 1)
+            ))
         );
       allow update: if isValidId(noteId)
         && isValidNoteStats(request.resource.data)
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['downloadCount', 'updatedAt'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['downloadCount', 'viewCount', 'updatedAt'])
         && (
           isAdmin()
           ||
           (resource != null
             && exists(/databases/$(database)/documents/notes/$(noteId))
             && get(/databases/$(database)/documents/notes/$(noteId)).data.isPublished == true
-            && request.resource.data.downloadCount == resource.data.downloadCount + 1)
+            && (
+              (request.resource.data.downloadCount == resource.data.downloadCount + 1
+                && (
+                  (!('viewCount' in resource.data) && !('viewCount' in request.resource.data))
+                  || ('viewCount' in resource.data && 'viewCount' in request.resource.data && request.resource.data.viewCount == resource.data.viewCount)
+                ))
+              ||
+              (request.resource.data.downloadCount == resource.data.downloadCount
+                && 'viewCount' in request.resource.data
+                && (
+                  (!('viewCount' in resource.data) && request.resource.data.viewCount == 1)
+                  || ('viewCount' in resource.data && request.resource.data.viewCount == resource.data.viewCount + 1)
+                ))
+            ))
         );
       allow delete: if isValidId(noteId) && isAdmin();
+    }
+
+    match /storeAnalytics/{docId} {
+      function isValidStoreAnalytics(data) {
+        return data.keys().hasAll(['visitCount', 'uniqueVisitorCount', 'updatedAt'])
+          && data.keys().hasOnly(['visitCount', 'uniqueVisitorCount', 'updatedAt'])
+          && data.visitCount is number
+          && data.visitCount >= 0
+          && data.visitCount <= 100000000
+          && data.uniqueVisitorCount is number
+          && data.uniqueVisitorCount >= 0
+          && data.uniqueVisitorCount <= 100000000
+          && data.updatedAt == request.time;
+      }
+
+      allow get: if isValidId(docId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if docId == 'main'
+        && isValidStoreAnalytics(request.resource.data)
+        && (
+          (isAdmin()
+            && request.resource.data.visitCount == 0
+            && request.resource.data.uniqueVisitorCount == 0)
+          ||
+          (request.resource.data.visitCount == 1
+            && request.resource.data.uniqueVisitorCount in [0, 1])
+        );
+      allow update: if docId == 'main'
+        && isValidStoreAnalytics(request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['visitCount', 'uniqueVisitorCount', 'updatedAt'])
+        && (
+          isAdmin()
+          ||
+          (resource != null
+            && request.resource.data.visitCount == resource.data.visitCount + 1
+            && (request.resource.data.uniqueVisitorCount == resource.data.uniqueVisitorCount
+                || request.resource.data.uniqueVisitorCount == resource.data.uniqueVisitorCount + 1))
+        );
+      allow delete: if false;
     }
 
     match /admins/{uid} {

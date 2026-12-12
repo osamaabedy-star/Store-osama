@@ -23,7 +23,13 @@ import {
   query,
   where,
 } from 'firebase/firestore';
-import { auth, db, handleFirestoreError, OperationType, testConnection } from './lib/firebase';
+import { ADMIN_EMAIL, auth, db, handleFirestoreError, OperationType, testConnection } from './lib/firebase';
+import {
+  checkAndApplyNotrackParam,
+  recordNoteView,
+  recordStoreVisit,
+  setDeviceExcludedFromAnalytics,
+} from './lib/analytics';
 import {
   downloadFreeNote,
   redeemBundleSingleItem,
@@ -121,7 +127,10 @@ function StorefrontApp() {
 
   const secretTapRef = useRef<{ count: number; lastAt: number }>({ count: 0, lastAt: 0 });
 
+  const [notrackToast, setNotrackToast] = useState(false);
+
   const openHiddenAdmin = useCallback(() => {
+    setDeviceExcludedFromAnalytics(true);
     setViewMode('admin');
     if (typeof window !== 'undefined' && window.location.hash !== '#admin') {
       window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#admin`);
@@ -140,8 +149,19 @@ function StorefrontApp() {
   }, [settings.storeName]);
 
   useEffect(() => {
+    if (checkAndApplyNotrackParam()) {
+      setNotrackToast(true);
+      const timer = setTimeout(() => setNotrackToast(false), 5000);
+      return () => clearTimeout(timer);
+    }
+  }, []);
+
+  useEffect(() => {
     testConnection();
     const unsub = onAuthStateChanged(auth, (currentUser) => {
+      if (currentUser?.email && currentUser.email.toLowerCase() === ADMIN_EMAIL) {
+        setDeviceExcludedFromAnalytics(true);
+      }
       setUser(currentUser);
       setAuthReady(true);
     });
@@ -149,8 +169,14 @@ function StorefrontApp() {
   }, []);
 
   useEffect(() => {
+    if (!authReady || viewMode !== 'store') return;
+    void recordStoreVisit(user?.email);
+  }, [authReady, viewMode, user?.email]);
+
+  useEffect(() => {
     const onHashChange = () => {
       if (isAdminRouteRequested()) {
+        setDeviceExcludedFromAnalytics(true);
         setViewMode('admin');
       }
     };
@@ -162,6 +188,7 @@ function StorefrontApp() {
             window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
             return 'store';
           }
+          setDeviceExcludedFromAnalytics(true);
           window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#admin`);
           return 'admin';
         });
@@ -434,6 +461,16 @@ function StorefrontApp() {
     }
   };
 
+  const handleOpenPreviewNote = useCallback(
+    (note: StudyNote) => {
+      setPreviewNote(note);
+      if (!note.isSample && authReady) {
+        void recordNoteView(note.id, user?.email);
+      }
+    },
+    [authReady, user?.email]
+  );
+
   const handleFreeDownload = async (note: StudyNote) => {
     if (downloadingNoteId) return;
     setDownloadingNoteId(note.id);
@@ -479,6 +516,21 @@ function StorefrontApp() {
         </main>
       ) : (
         <main className="flex-1">
+          {notrackToast && (
+            <div className="max-w-6xl mx-auto px-3 sm:px-6 pt-3">
+              <div className="bg-[#0F5C4D] text-white text-xs font-semibold rounded-lg px-4 py-2 flex items-center justify-between gap-3">
+                <span>تم استثناء هذا الجهاز من عداد الزيارات والمشاهدات بنجاح ✓</span>
+                <button
+                  type="button"
+                  onClick={() => setNotrackToast(false)}
+                  className="text-white/80 hover:text-white"
+                  aria-label="إغلاق"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
           {/* Single Identity Header Card (No duplicate top bar) */}
           <section className="max-w-6xl mx-auto px-3 sm:px-6 pt-4 pb-4">
             <div className="bg-white border border-[#E5E3DC] rounded-xl px-4 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -824,7 +876,7 @@ function StorefrontApp() {
                     >
                       <button
                         type="button"
-                        onClick={() => setPreviewNote(note)}
+                        onClick={() => handleOpenPreviewNote(note)}
                         className="relative h-36 sm:h-40 w-full bg-[#F2EFE9] p-1.5 overflow-hidden flex items-center justify-center focus:outline-none"
                       >
                         <img
@@ -883,7 +935,7 @@ function StorefrontApp() {
                           <div className="grid grid-cols-2 gap-1.5">
                             <button
                               type="button"
-                              onClick={() => setPreviewNote(note)}
+                              onClick={() => handleOpenPreviewNote(note)}
                               className="inline-flex items-center justify-center gap-1 px-1.5 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap"
                             >
                               <Eye className="w-3 h-3 shrink-0" />
@@ -907,7 +959,7 @@ function StorefrontApp() {
                             ) : note.price === 0 ? (
                               <button
                                 type="button"
-                                onClick={() => setPreviewNote(note)}
+                                onClick={() => handleOpenPreviewNote(note)}
                                 className="inline-flex items-center justify-center gap-1 px-1.5 py-1.5 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap"
                               >
                                 <Eye className="w-3 h-3 shrink-0" />

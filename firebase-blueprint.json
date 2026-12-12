@@ -394,21 +394,50 @@
     },
     "NoteStats": {
       "title": "NoteStats",
-      "description": "Admin-only download counter statistics per study note, hidden from public visitors.",
+      "description": "Admin-only download and view counter statistics per study note, hidden from public visitors.",
       "type": "object",
       "properties": {
         "downloadCount": {
           "type": "number",
           "description": "Total number of times the PDF has been downloaded."
         },
+        "viewCount": {
+          "type": "number",
+          "description": "Total number of times the note preview has been opened/viewed."
+        },
         "updatedAt": {
           "type": "string",
           "format": "date-time",
-          "description": "Server timestamp of the latest download."
+          "description": "Server timestamp of the latest download or view."
         }
       },
       "required": [
         "downloadCount",
+        "updatedAt"
+      ]
+    },
+    "StoreAnalytics": {
+      "title": "StoreAnalytics",
+      "description": "Admin-only storefront entry/visit counters.",
+      "type": "object",
+      "properties": {
+        "visitCount": {
+          "type": "number",
+          "description": "Total storefront visitor sessions."
+        },
+        "uniqueVisitorCount": {
+          "type": "number",
+          "description": "Estimated unique visitor browsers."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest visit."
+        }
+      },
+      "required": [
+        "visitCount",
+        "uniqueVisitorCount",
         "updatedAt"
       ]
     }
@@ -440,7 +469,11 @@
     },
     "/noteStats/{noteId}": {
       "schema": { "$ref": "#/entities/NoteStats" },
-      "description": "Admin-only download counters per study note."
+      "description": "Admin-only download and view counters per study note."
+    },
+    "/storeAnalytics/{docId}": {
+      "schema": { "$ref": "#/entities/StoreAnalytics" },
+      "description": "Admin-only storefront visit and unique visitor counters."
     }
   }
 }
