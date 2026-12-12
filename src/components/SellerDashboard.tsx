@@ -7,7 +7,6 @@ import {
   Calendar,
   Check,
   Copy,
-  Download,
   Eye,
   EyeOff,
   FileUp,
@@ -34,8 +33,6 @@ import {
   Store,
   Tag,
   Trash2,
-  TrendingUp,
-  Users,
 } from 'lucide-react';
 import { signInWithPopup, signOut, type User } from 'firebase/auth';
 import {
@@ -1448,48 +1445,40 @@ export function SellerDashboard({
     label: string;
     meta?: string;
     icon: typeof BarChart3;
-    section: 'overview' | 'manage';
   }> = [
     {
       id: 'notes',
-      label: 'المذكرات والملخصات',
+      label: 'المذكرات',
       meta: `${adminNotes.length}`,
       icon: BookOpen,
-      section: 'overview',
     },
     {
       id: 'analytics',
-      label: 'الإحصائيات والتقارير',
-      meta: `${storeAnalytics.visitCount}`,
+      label: 'الإحصائيات',
       icon: BarChart3,
-      section: 'overview',
     },
     {
       id: 'codes',
-      label: 'أكواد التحميل',
+      label: 'الأكواد',
       meta: `${activeCodesCount} نشط`,
       icon: KeyRound,
-      section: 'overview',
     },
     {
       id: 'promo',
-      label: 'الشريط الدعائي والخصومات',
+      label: 'الشريط الدعائي',
       meta: settingsForm.promoBannerEnabled !== false ? 'مفعّل' : 'مخفي',
       icon: Megaphone,
-      section: 'manage',
     },
     {
       id: 'stages',
-      label: 'فتح وغلق الأقسام',
+      label: 'الأقسام',
       icon: Layers,
-      section: 'manage',
     },
     {
       id: 'settings',
-      label: 'الإعدادات وقفل الموقع',
+      label: 'الإعدادات',
       meta: settingsForm.isStoreClosed ? 'مغلق' : undefined,
       icon: Settings,
-      section: 'manage',
     },
   ];
 
@@ -1501,34 +1490,25 @@ export function SellerDashboard({
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
-      {/* Clean Top Admin Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-[#E5E3DC]">
-        <div>
-          <div className="flex flex-wrap items-center gap-2 text-xs text-[#5C5A54] mb-1">
-            <span>{settingsForm.storeName || 'لوحة الإدارة'}</span>
-            <span aria-hidden="true">·</span>
-            <span className={deviceExcluded ? 'text-[#0F5C4D] font-semibold' : 'text-amber-700 font-semibold'}>
-              {deviceExcluded ? 'جهازك مستثنى من العداد' : 'وضع الاختبار (يحسب جهازك)'}
-            </span>
-          </div>
-          <h1 className="text-xl sm:text-2xl font-bold text-[#141413]">لوحة التحكم والإدارة</h1>
-        </div>
+    <div className="max-w-5xl mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-4">
+      {/* Minimal Admin Header */}
+      <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#E5E3DC]">
+        <h1 className="text-lg sm:text-xl font-bold text-[#141413]">لوحة الإدارة</h1>
 
-        <div className="flex items-center gap-2.5 shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={onOpenStorefront}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#141413] hover:bg-[#F2EFE9] border border-[#E5E3DC] bg-white rounded-lg transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#141413] hover:bg-[#F2EFE9] border border-[#E5E3DC] bg-white rounded-lg transition-colors whitespace-nowrap shrink-0"
           >
             <Store className="w-3.5 h-3.5" />
-            <span>العودة للمتجر</span>
+            <span>المتجر</span>
           </button>
 
           <button
             type="button"
             onClick={() => signOut(auth)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#5C5A54] hover:text-[#141413] border border-[#E5E3DC] bg-white rounded-lg transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#5C5A54] hover:text-[#141413] border border-[#E5E3DC] bg-white rounded-lg transition-colors whitespace-nowrap shrink-0"
           >
             <LogOut className="w-3.5 h-3.5" />
             <span>خروج</span>
@@ -1536,198 +1516,73 @@ export function SellerDashboard({
         </div>
       </div>
 
-      {/* Always-Visible Visit Counter & Store Pulse Box */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
-        {/* Primary Highlighted Visit Counter Box */}
-        <div className="bg-[#0F5C4D] text-white rounded-xl p-4 flex flex-col justify-between gap-2">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-white/90 inline-flex items-center gap-1.5">
-              <TrendingUp className="w-4 h-4" />
-              <span>مرات الدخول للموقع</span>
-            </span>
-            <button
-              type="button"
-              onClick={loadAnalytics}
-              disabled={loadingAnalytics}
-              title="تحديث الإحصائيات"
-              className="p-1 rounded-md text-white/80 hover:text-white hover:bg-white/10 transition-colors"
-            >
-              <RotateCcw className={`w-3.5 h-3.5 ${loadingAnalytics ? 'animate-spin' : ''}`} />
-            </button>
-          </div>
-          <div className="flex items-baseline justify-between gap-2">
-            <span className="text-3xl font-extrabold font-mono-num tabular-nums">
+      {/* Compact Visit Counter Box: Total + Today */}
+      <div className="bg-[#0F5C4D] text-white rounded-xl px-4 py-2.5 flex items-center justify-between gap-4 max-w-sm">
+        <div className="flex items-center gap-5">
+          <div>
+            <span className="block text-[11px] text-white/80">العداد</span>
+            <span className="text-xl font-extrabold font-mono-num tabular-nums">
               {storeAnalytics.visitCount.toLocaleString('en-US')}
             </span>
-            <button
-              type="button"
-              onClick={() => handleSelectNavTab('analytics')}
-              className="text-[11px] font-semibold text-white/90 hover:text-white underline underline-offset-2 whitespace-nowrap"
-            >
-              التفاصيل ←
-            </button>
           </div>
-          <div className="text-[11px] text-white/85 flex items-center gap-2 font-mono-num tabular-nums">
-            <span>اليوم: {todayVisits ? todayVisits.visitCount : 0}</span>
-            <span aria-hidden="true">·</span>
-            <span>فريدون: {storeAnalytics.uniqueVisitorCount}</span>
+          <div className="w-px h-8 bg-white/20" aria-hidden="true" />
+          <div>
+            <span className="block text-[11px] text-white/80">اليوم</span>
+            <span className="text-xl font-extrabold font-mono-num tabular-nums">
+              {(todayVisits ? todayVisits.visitCount : 0).toLocaleString('en-US')}
+            </span>
           </div>
         </div>
-
-        <div className="bg-white border border-[#E5E3DC] rounded-xl p-4 flex flex-col justify-between gap-2">
-          <div className="flex items-center justify-between text-xs font-semibold text-[#5C5A54]">
-            <span>الزوار الفريدون</span>
-            <Users className="w-4 h-4 text-[#0F5C4D]" />
-          </div>
-          <div className="text-2xl font-bold text-[#141413] font-mono-num tabular-nums">
-            {storeAnalytics.uniqueVisitorCount.toLocaleString('en-US')}
-          </div>
-          <div className="text-[11px] text-[#5C5A54] font-mono-num tabular-nums">
-            زوار اليوم: {todayVisits ? todayVisits.visitCount : 0} · جدد اليوم:{' '}
-            {todayVisits ? todayVisits.uniqueVisitorCount : 0}
-          </div>
-        </div>
-
-        <div className="bg-white border border-[#E5E3DC] rounded-xl p-4 flex flex-col justify-between gap-2">
-          <div className="flex items-center justify-between text-xs font-semibold text-[#5C5A54]">
-            <span>فتح ومعاينة المذكرات</span>
-            <Eye className="w-4 h-4 text-[#0F5C4D]" />
-          </div>
-          <div className="text-2xl font-bold text-[#141413] font-mono-num tabular-nums">
-            {totalNoteViews.toLocaleString('en-US')}
-          </div>
-          <div className="text-[11px] text-[#5C5A54] font-mono-num tabular-nums">
-            معدل التحميل للفتح: {conversionRate}%
-          </div>
-        </div>
-
-        <div className="bg-white border border-[#E5E3DC] rounded-xl p-4 flex flex-col justify-between gap-2">
-          <div className="flex items-center justify-between text-xs font-semibold text-[#5C5A54]">
-            <span>التحميلات والكتالوج</span>
-            <Download className="w-4 h-4 text-[#0F5C4D]" />
-          </div>
-          <div className="text-2xl font-bold text-[#0F5C4D] font-mono-num tabular-nums">
-            {totalNoteDownloads.toLocaleString('en-US')}
-          </div>
-          <div className="text-[11px] text-[#5C5A54] font-mono-num tabular-nums">
-            منشور: {publishedNotesCount} مذكرة · أكواد نشطة: {activeCodesCount}
-          </div>
-        </div>
+        <button
+          type="button"
+          onClick={loadAnalytics}
+          disabled={loadingAnalytics}
+          title="تحديث العداد"
+          aria-label="تحديث العداد"
+          className="p-2 rounded-lg text-white/85 hover:text-white hover:bg-white/10 transition-colors shrink-0"
+        >
+          <RotateCcw className={`w-4 h-4 ${loadingAnalytics ? 'animate-spin' : ''}`} />
+        </button>
       </div>
 
-      {/* Organized Workspace: Sidebar + Focused Viewport */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Navigation Sidebar */}
-        <aside className="lg:col-span-3 lg:sticky lg:top-6">
-          {/* Mobile Horizontal Nav */}
-          <div className="flex lg:hidden items-center gap-1.5 p-1.5 bg-white border border-[#E5E3DC] rounded-xl overflow-x-auto">
-            {navItems.map((item) => {
-              const Icon = item.icon;
-              const isActive = activeTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => handleSelectNavTab(item.id)}
-                  className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+      {/* Compact Section Tiles Grid */}
+      <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+        {navItems.map((item) => {
+          const Icon = item.icon;
+          const isActive = activeTab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => handleSelectNavTab(item.id)}
+              className={`p-2.5 rounded-xl border text-center flex flex-col items-center justify-center gap-1 transition-colors ${
+                isActive
+                  ? 'bg-[#0F5C4D] text-white border-[#0F5C4D]'
+                  : 'bg-white text-[#141413] border-[#E5E3DC] hover:bg-[#FAF9F6]'
+              }`}
+            >
+              <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-white' : 'text-[#0F5C4D]'}`} />
+              <span className="text-[11px] sm:text-xs font-bold leading-tight">{item.label}</span>
+              {item.meta && (
+                <span
+                  className={`text-[10px] font-mono-num tabular-nums leading-none ${
                     isActive
-                      ? 'bg-[#0F5C4D] text-white'
-                      : 'text-[#5C5A54] hover:text-[#141413] hover:bg-[#FAF9F6]'
+                      ? 'text-white/85'
+                      : item.meta === 'مغلق'
+                      ? 'text-red-600 font-bold'
+                      : 'text-[#5C5A54]'
                   }`}
                 >
-                  <Icon className="w-3.5 h-3.5" />
-                  <span>{item.label}</span>
-                </button>
-              );
-            })}
-          </div>
+                  {item.meta}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
 
-          {/* Desktop Clean Sidebar */}
-          <nav className="hidden lg:flex flex-col bg-white border border-[#E5E3DC] rounded-xl p-3 space-y-4">
-            <div className="space-y-1">
-              <div className="px-2.5 pb-1 text-[11px] font-bold text-[#8E8B82]">
-                المحتوى والإحصائيات
-              </div>
-              {navItems
-                .filter((i) => i.section === 'overview')
-                .map((item) => {
-                  const Icon = item.icon;
-                  const isActive = activeTab === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => handleSelectNavTab(item.id)}
-                      className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
-                        isActive
-                          ? 'bg-[#0F5C4D] text-white'
-                          : 'text-[#141413] hover:bg-[#FAF9F6]'
-                      }`}
-                    >
-                      <span className="inline-flex items-center gap-2 truncate">
-                        <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-white' : 'text-[#5C5A54]'}`} />
-                        <span className="truncate">{item.label}</span>
-                      </span>
-                      {item.meta && (
-                        <span
-                          className={`text-[11px] font-mono-num tabular-nums shrink-0 ${
-                            isActive ? 'text-white/90' : 'text-[#8E8B82]'
-                          }`}
-                        >
-                          {item.meta}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-            </div>
-
-            <div className="pt-3 border-t border-[#F2EFE9] space-y-1">
-              <div className="px-2.5 pb-1 text-[11px] font-bold text-[#8E8B82]">
-                التسويق والتحكم
-              </div>
-              {navItems
-                .filter((i) => i.section === 'manage')
-                .map((item) => {
-                  const Icon = item.icon;
-                  const isActive = activeTab === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => handleSelectNavTab(item.id)}
-                      className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
-                        isActive
-                          ? 'bg-[#0F5C4D] text-white'
-                          : 'text-[#141413] hover:bg-[#FAF9F6]'
-                      }`}
-                    >
-                      <span className="inline-flex items-center gap-2 truncate">
-                        <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-white' : 'text-[#5C5A54]'}`} />
-                        <span className="truncate">{item.label}</span>
-                      </span>
-                      {item.meta && (
-                        <span
-                          className={`text-[11px] shrink-0 ${
-                            isActive
-                              ? 'text-white/90'
-                              : item.meta === 'مغلق'
-                              ? 'text-red-700 font-bold'
-                              : 'text-[#0F5C4D]'
-                          }`}
-                        >
-                          {item.meta}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-            </div>
-          </nav>
-        </aside>
-
-        {/* Main Active Panel */}
-        <div className="lg:col-span-9 min-w-0">
+      {/* Active Section Content */}
+      <div className="min-w-0">
 
       {activeTab === 'notes' ? (
         showNoteForm || editingNoteId ? (
@@ -4089,7 +3944,6 @@ export function SellerDashboard({
           </form>
         </div>
       )}
-        </div>
       </div>
     </div>
   );
