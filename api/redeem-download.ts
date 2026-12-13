@@ -1,11 +1,22 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { FieldValue } from 'firebase-admin/firestore';
+import { getAdminDb } from './_firebaseAdmin.js';
 import {
-  consumeDownloadCodeInFirestore,
+  buildPrivateStoragePath,
+  checkRedeemRateLimit,
+  consumeDownloadCodeAtomically,
+  createShortLivedPdfSignedUrl,
+  extractDriveSource,
   fetchLimitedBuffer,
-  incrementNoteDownloadCountInFirestore,
+  getClientIpHash,
+  isForbiddenExternalDriveUrl,
   readNodeJsonBody,
+  recordRedeemFailure,
   sendNodeJson,
-  verifyDownloadCodeFromFirestore,
+  SIGNED_URL_TTL_SECONDS,
+  storageFileExists,
+  uploadPrivatePdfToStorage,
+  verifyDownloadCodeWithAdmin,
 } from './_shared.js';
 
 export default async function handler(
@@ -18,6 +29,16 @@ export default async function handler(
       return;
     }
 
+    const ipHash = getClientIpHash(req);
+    const rateCheck = await checkRedeemRateLimit(ipHash);
+    if (!rateCheck.allowed) {
+      res.setHeader('Retry-After', String(rateCheck.retryAfterSec));
+      sendNodeJson(res, 429, {
+        error: 'تم تجاوز الحد المسموح من المحاولات. يرجى الانتظار قليلاً ثم المحاولة مرة أخرى.',
+      });
+      return;
+    }
+
     const body = await readNodeJsonBody(req);
     const rawCode = typeof body.code === 'string' ? body.code : '';
     const expectedNoteId = typeof body.noteId === 'string' ? body.noteId : '';
@@ -26,13 +47,16 @@ export default async function handler(
       (typeof body.itemIndex === 'string' && body.itemIndex.trim() !== '');
     const requestedItemIndex = hasItemIndex ? Number(body.itemIndex) : undefined;
 
-    const check = await verifyDownloadCodeFromFirestore(rawCode, expectedNoteId);
+    const check = await verifyDownloadCodeWithAdmin(rawCode, expectedNoteId);
     if (!check.ok) {
+      if (check.status === 400 || check.status === 403 || check.status === 404) {
+        await recordRedeemFailure(ipHash);
+      }
       sendNodeJson(res, check.status, { error: check.error });
       return;
     }
 
-    // For multi-note bundle codes without a specific itemIndex, return the manifest first
+    // For multi-note bundle codes without a specific itemIndex, return the manifest first (no source URLs)
     if (check.items.length > 1 && requestedItemIndex === undefined) {
       sendNodeJson(res, 200, {
         mode: 'bundle-manifest',
@@ -61,34 +85,131 @@ export default async function handler(
     }
 
     const targetItem = check.items[targetIdx];
+
+    // Prepare protected delivery without ever returning raw Google Drive links to the client
+    let deliveryMode: 'signed-url' | 'buffer' | null = null;
+    let resolvedStoragePath = targetItem.storagePath || '';
     let pdfBuffer: Buffer | null = null;
-    try {
-      pdfBuffer = await fetchLimitedBuffer(targetItem.downloadUrl);
-    } catch {
-      pdfBuffer = null;
+
+    if (resolvedStoragePath) {
+      try {
+        if (await storageFileExists(resolvedStoragePath)) {
+          deliveryMode = 'signed-url';
+        } else {
+          resolvedStoragePath = '';
+        }
+      } catch {
+        resolvedStoragePath = '';
+      }
     }
 
-    const consumed = await consumeDownloadCodeInFirestore(
-      check,
-      isBundleItem ? targetIdx : undefined
-    );
-    if (!consumed) {
-      sendNodeJson(res, 409, {
-        error: 'تم استخدام هذا الكود بالفعل. تواصل مع أستاذ أسامة لإعادة تفعيله عند الحاجة.',
+    if (!deliveryMode) {
+      if (!targetItem.downloadUrl) {
+        sendNodeJson(res, 503, {
+          error: 'تعذر الوصول إلى الملف المحمي حالياً. يرجى التواصل مع أستاذ أسامة.',
+        });
+        return;
+      }
+
+      try {
+        pdfBuffer = await fetchLimitedBuffer(targetItem.downloadUrl);
+      } catch {
+        // Fail closed: never expose the permanent Google Drive link on fetch failure
+        sendNodeJson(res, 502, {
+          error: 'تعذر تجهيز ملف PDF من المصدر حالياً. يرجى المحاولة لاحقاً دون خسارة الكود.',
+        });
+        return;
+      }
+
+      // On Vercel serverless responses (>4MB payload cap), mirror to private Firebase Storage
+      // and deliver strictly through a short-lived signed URL (never a Drive redirect)
+      if (process.env.VERCEL === '1' && pdfBuffer.length > 4_000_000) {
+        const driveFileId = extractDriveSource(targetItem.driveUrl)?.fileId;
+        const candidatePath = buildPrivateStoragePath(targetItem.noteId, driveFileId);
+        try {
+          await uploadPrivatePdfToStorage(candidatePath, pdfBuffer);
+          resolvedStoragePath = candidatePath;
+          deliveryMode = 'signed-url';
+
+          if (targetItem.noteId && targetItem.noteId !== 'bundle') {
+            await getAdminDb()
+              .collection('noteSecrets')
+              .doc(targetItem.noteId)
+              .set(
+                {
+                  storagePath: candidatePath,
+                  updatedAt: FieldValue.serverTimestamp(),
+                },
+                { merge: true }
+              )
+              .catch(() => {});
+          }
+        } catch {
+          sendNodeJson(res, 503, {
+            error:
+              'حجم الملف يتجاوز حد الاستجابة المباشرة ويتطلب تفعيل خدمة التخزين المحمي (Firebase Storage) لتسليمه عبر رابط مؤقت.',
+          });
+          return;
+        }
+      } else {
+        deliveryMode = 'buffer';
+      }
+    }
+
+    // Prepare & verify delivery payload BEFORE consuming the code so transient Storage signing errors never waste a code
+    let preSignedUrl = '';
+    if (deliveryMode === 'signed-url') {
+      try {
+        preSignedUrl = await createShortLivedPdfSignedUrl(
+          resolvedStoragePath,
+          targetItem.noteTitle,
+          SIGNED_URL_TTL_SECONDS
+        );
+      } catch {
+        sendNodeJson(res, 503, {
+          error: 'تعذر تجهيز رابط التحميل المؤقت حالياً. يرجى المحاولة مرة أخرى دون خسارة الكود.',
+        });
+        return;
+      }
+      if (isForbiddenExternalDriveUrl(preSignedUrl)) {
+        sendNodeJson(res, 500, { error: 'تم حظر رابط غير آمن.' });
+        return;
+      }
+    } else if (!pdfBuffer) {
+      sendNodeJson(res, 500, { error: 'تعذر قراءة بيانات الملف.' });
+      return;
+    }
+
+    // Atomically consume the code (or bundle item index) inside a Firestore transaction
+    const consumed = await consumeDownloadCodeAtomically({
+      code: check.code,
+      targetItemIndex: isBundleItem ? targetIdx : undefined,
+      isBundle: isBundleItem,
+      itemsCount: check.items.length,
+      targetNoteId: targetItem.noteId,
+    });
+
+    if (!consumed.ok) {
+      if (consumed.status === 403 || consumed.status === 404) {
+        await recordRedeemFailure(ipHash);
+      }
+      sendNodeJson(res, consumed.status, { error: consumed.error });
+      return;
+    }
+
+    if (deliveryMode === 'signed-url') {
+      sendNodeJson(res, 200, {
+        mode: 'signed-url',
+        noteId: targetItem.noteId,
+        noteTitle: targetItem.noteTitle,
+        downloadUrl: preSignedUrl,
+        expiresInSeconds: SIGNED_URL_TTL_SECONDS,
       });
       return;
     }
 
-    await incrementNoteDownloadCountInFirestore(targetItem.noteId);
-
-    // Keep below Vercel's 4.5MB serverless HTTP response limit; fall back cleanly to direct link if larger
-    if (!pdfBuffer || (process.env.VERCEL === '1' && pdfBuffer.length > 4_000_000)) {
-      sendNodeJson(res, 200, {
-        mode: 'redirect',
-        noteId: targetItem.noteId,
-        noteTitle: targetItem.noteTitle,
-        downloadUrl: targetItem.downloadUrl,
-      });
+    if (!pdfBuffer) {
+      sendNodeJson(res, 500, { error: 'تعذر قراءة بيانات الملف.' });
       return;
     }
 

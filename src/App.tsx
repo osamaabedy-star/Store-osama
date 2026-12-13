@@ -42,9 +42,11 @@ import {
   buildDirectWhatsAppUrl,
   buildWhatsAppCartUrl,
   buildWhatsAppUrl,
+  calculateBundlePricing,
   calculateCartPricing,
   formatWhatsAppDisplay,
   getStorePromoHeadline,
+  resolveCartPricingWithBundles,
 } from './lib/whatsapp';
 import { SAMPLE_NOTES } from './data/sampleNotes';
 import {
@@ -62,6 +64,7 @@ import {
   normalizeGradeLabel,
   SEMESTERS,
   type StageId,
+  type StoreBundle,
   type StoreSettings,
   type StudyNote,
 } from './types';
@@ -81,6 +84,19 @@ function isLegacyPresetCover(coverUrl?: string): boolean {
   return !coverUrl || coverUrl.startsWith('/src/assets/images/cover_');
 }
 
+function getNoteDisplayCover(
+  note: StudyNote,
+  resolvedCovers: Record<string, string>
+): string {
+  return (
+    resolvedCovers[note.id] ||
+    (note.coverUrl && !isLegacyPresetCover(note.coverUrl) ? note.coverUrl : '') ||
+    note.samplePages?.[0] ||
+    note.coverUrl ||
+    COVER_PRESETS[0].url
+  );
+}
+
 function StorefrontApp() {
   const [viewMode, setViewMode] = useState<'store' | 'admin'>(() =>
     isAdminRouteRequested() ? 'admin' : 'store'
@@ -90,6 +106,7 @@ function StorefrontApp() {
 
   const [settings, setSettings] = useState<StoreSettings>(DEFAULT_STORE_SETTINGS);
   const [liveNotes, setLiveNotes] = useState<StudyNote[]>([]);
+  const [liveBundles, setLiveBundles] = useState<StoreBundle[]>([]);
   const [resolvedCovers, setResolvedCovers] = useState<Record<string, string>>({});
   const [loadingCatalog, setLoadingCatalog] = useState(true);
 
@@ -245,6 +262,22 @@ function StorefrontApp() {
     } finally {
       setLoadingCatalog(false);
     }
+
+    try {
+      const bq = query(
+        collection(db, 'bundles'),
+        where('isActive', '==', true),
+        limit(25)
+      );
+      const bSnap = await getDocs(bq);
+      const loadedBundles = bSnap.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<StoreBundle, 'id'>),
+      }));
+      setLiveBundles(loadedBundles);
+    } catch {
+      setLiveBundles([]);
+    }
   }, []);
 
   useEffect(() => {
@@ -318,9 +351,133 @@ function StorefrontApp() {
   }, [cartNoteIds, openPaidCatalogNotes]);
 
   const cartPricing = useMemo(
-    () => calculateCartPricing(cartNotes, settings, openPaidCatalogNotes),
-    [cartNotes, settings, openPaidCatalogNotes]
+    () =>
+      resolveCartPricingWithBundles(
+        cartNotes,
+        settings,
+        openPaidCatalogNotes,
+        liveBundles
+      ),
+    [cartNotes, settings, openPaidCatalogNotes, liveBundles]
   );
+
+  const readyBundles = useMemo(() => {
+    const cartSet = new Set(cartNoteIds);
+    const notesById = new Map(openPaidCatalogNotes.map((n) => [n.id, n]));
+
+    const matchesCurrentSemAndStage = (note: StudyNote) => {
+      const noteSem = note.semester || 'both';
+      if (selectedSemester !== 'all' && noteSem !== 'both' && noteSem !== selectedSemester) {
+        return false;
+      }
+      const noteStage = getStageForGrade(note.grade);
+      if (selectedStage !== 'all' && (!noteStage || noteStage.id !== selectedStage)) {
+        return false;
+      }
+      return true;
+    };
+
+    // 1. Admin-created custom bundles
+    const customItems = liveBundles
+      .filter((b) => b.isActive !== false)
+      .map((bundle) => {
+        const resolved = (bundle.noteIds || [])
+          .map((id) => notesById.get(id))
+          .filter((n): n is StudyNote => Boolean(n));
+        if (resolved.length < 2) return null;
+        if (!resolved.every(matchesCurrentSemAndStage)) return null;
+
+        const pricing = calculateBundlePricing(
+          bundle,
+          resolved,
+          settings,
+          openPaidCatalogNotes
+        );
+        const allInCart = resolved.every((n) => cartSet.has(n.id));
+        const totalPages = resolved.reduce((sum, n) => sum + (Number(n.pageCount) || 0), 0);
+        const distinctStages = Array.from(
+          new Set(
+            resolved
+              .map((n) => getStageForGrade(n.grade)?.label || '')
+              .filter(Boolean)
+          )
+        );
+        const stageLabel = distinctStages.length === 1 ? distinctStages[0] : 'باقة مخصصة';
+        const subjectsPreview = Array.from(
+          new Set(resolved.map((n) => n.subject.trim()).filter(Boolean))
+        ).slice(0, 3);
+
+        return {
+          key: `custom_${bundle.id}`,
+          title: bundle.title,
+          subtitle: bundle.subtitle || '',
+          notes: resolved,
+          pricing,
+          allInCart,
+          totalPages,
+          stageLabel,
+          subjectsPreview,
+          customBundle: bundle,
+        };
+      })
+      .filter((item): item is NonNullable<typeof item> => Boolean(item));
+
+    // 2. Automatic grade bundles (excluding grades hidden/removed by admin)
+    const hiddenGrades = new Set(
+      (settings.hiddenAutoBundleGrades || []).map((g) => normalizeGradeLabel(g))
+    );
+    const groups = new Map<string, StudyNote[]>();
+    for (const note of openPaidCatalogNotes) {
+      if (!matchesCurrentSemAndStage(note)) continue;
+      const gLabel = normalizeGradeLabel(note.grade);
+      if (hiddenGrades.has(gLabel)) continue;
+      const list = groups.get(gLabel) || [];
+      list.push(note);
+      groups.set(gLabel, list);
+    }
+
+    const autoItems = Array.from(groups.entries())
+      .filter(([, list]) => list.length >= 2)
+      .map(([gradeLabel, notes]) => {
+        const pricing = calculateCartPricing(notes, settings, openPaidCatalogNotes);
+        const allInCart = notes.every((n) => cartSet.has(n.id));
+        const totalPages = notes.reduce((sum, n) => sum + (Number(n.pageCount) || 0), 0);
+        const stageLabel = getStageForGrade(notes[0]?.grade || gradeLabel)?.label || '';
+        const subjectsPreview = Array.from(
+          new Set(notes.map((n) => n.subject.trim()).filter(Boolean))
+        ).slice(0, 3);
+        return {
+          key: `auto_${gradeLabel}`,
+          title: `باقة ${gradeLabel}`,
+          subtitle: '',
+          notes,
+          pricing,
+          allInCart,
+          totalPages,
+          stageLabel,
+          subjectsPreview,
+          customBundle: null as StoreBundle | null,
+        };
+      })
+      .filter((b) => settings.bundlePromoMode !== 'off' || b.pricing.totalSavings > 0);
+
+    autoItems.sort((a, b) => {
+      const aGrade = a.notes[0]?.grade ? normalizeGradeLabel(a.notes[0].grade) : '';
+      const bGrade = b.notes[0]?.grade ? normalizeGradeLabel(b.notes[0].grade) : '';
+      const ia = ALL_GRADES.indexOf(aGrade as (typeof ALL_GRADES)[number]);
+      const ib = ALL_GRADES.indexOf(bGrade as (typeof ALL_GRADES)[number]);
+      return (ia === -1 ? 999 : ia) - (ib === -1 ? 999 : ib);
+    });
+
+    return [...customItems, ...autoItems.slice(0, Math.max(0, 9 - customItems.length))];
+  }, [
+    liveBundles,
+    openPaidCatalogNotes,
+    selectedSemester,
+    selectedStage,
+    cartNoteIds,
+    settings,
+  ]);
 
   const toggleCartNote = useCallback((note: StudyNote) => {
     if (note.price <= 0) return;
@@ -521,6 +678,7 @@ function StorefrontApp() {
             settings={settings}
             onSettingsUpdated={(next) => setSettings(next)}
             onNotesChanged={fetchStoreData}
+            onBundlesChanged={fetchStoreData}
             onPreviewNote={(note) => setPreviewNote(note)}
             onOpenStorefront={returnToStorefront}
           />
@@ -870,7 +1028,7 @@ function StorefrontApp() {
                           <button
                             type="button"
                             onClick={() => addGradeNotesToCart(selectedGradePaidNotes)}
-                            className="inline-flex items-center gap-1 px-2 py-0.5 bg-[#0F5C4D]/10 hover:bg-[#0F5C4D]/15 text-[#0F5C4D] rounded transition-colors"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#0F5C4D]/10 hover:bg-[#0F5C4D]/15 text-[#0F5C4D] rounded-md transition-colors whitespace-nowrap"
                           >
                             <ShoppingCart className="w-3 h-3" />
                             <span>
@@ -883,9 +1041,14 @@ function StorefrontApp() {
                         <button
                           type="button"
                           onClick={() => setShowCartModal(true)}
-                          className="underline hover:text-[#0A4237] shrink-0"
+                          className="inline-flex items-center gap-1.5 text-[#0F5C4D] hover:text-[#0A4237] underline shrink-0"
                         >
-                          عرض السلة ({cartNotes.length})
+                          <span className="font-mono-num">
+                            السلة ({cartNotes.length}) · {cartPricing.finalTotal} {settings.currency}
+                            {cartPricing.totalSavings > 0
+                              ? ` — وفّرت ${cartPricing.totalSavings} ${settings.currency}`
+                              : ''}
+                          </span>
                         </button>
                       )}
                     </div>
@@ -948,12 +1111,7 @@ function StorefrontApp() {
                         ((note.originalPrice! - note.price) / note.originalPrice!) * 100
                       )
                     : 0;
-                  const displayCover =
-                    resolvedCovers[note.id] ||
-                    (note.coverUrl && !isLegacyPresetCover(note.coverUrl) ? note.coverUrl : '') ||
-                    note.samplePages?.[0] ||
-                    note.coverUrl ||
-                    COVER_PRESETS[0].url;
+                  const displayCover = getNoteDisplayCover(note, resolvedCovers);
 
                   return (
                     <article
@@ -1094,6 +1252,300 @@ function StorefrontApp() {
                 })}
               </div>
             )}
+
+              {/* Clean, Simplified 3-Step Purchase & Instant Download Guide */}
+              {!isCurrentSelectionClosed && (
+                <div className="mt-8 bg-white border border-[#E5E3DC] rounded-xl p-5 sm:p-6">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-[#E5E3DC]">
+                    <h2 className="text-base font-extrabold text-[#141413]">
+                      كيف تحصل على المذكرة في 3 خطوات
+                    </h2>
+                    <span className="text-xs text-[#5C5A54]">
+                      تسليم فوري بصيغة PDF بعد تأكيد الطلب
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-5 md:gap-0 md:divide-x md:divide-x-reverse md:divide-[#E5E3DC] pt-5">
+                    <div className="md:pl-6 space-y-2">
+                      <div className="flex items-center gap-2.5">
+                        <span className="w-7 h-7 rounded-full bg-[#0F5C4D]/10 text-[#0F5C4D] text-xs font-extrabold font-mono-num flex items-center justify-center shrink-0">
+                          1
+                        </span>
+                        <h3 className="text-sm font-bold text-[#141413]">
+                          اختر المذكرة أو الباقة
+                        </h3>
+                      </div>
+                      <p className="text-xs text-[#5C5A54] leading-relaxed pr-9.5">
+                        تصفح صفحات المعاينة المجانية، واضغط «شراء مباشر» أو أضف للسلة للاستفادة من الخصم.
+                      </p>
+                    </div>
+
+                    <div className="md:px-6 pt-4 md:pt-0 border-t md:border-t-0 border-[#E5E3DC] space-y-2">
+                      <div className="flex items-center gap-2.5">
+                        <span className="w-7 h-7 rounded-full bg-[#0F5C4D]/10 text-[#0F5C4D] text-xs font-extrabold font-mono-num flex items-center justify-center shrink-0">
+                          2
+                        </span>
+                        <h3 className="text-sm font-bold text-[#141413]">
+                          أكّد الطلب عبر واتساب
+                        </h3>
+                      </div>
+                      <p className="text-xs text-[#5C5A54] leading-relaxed pr-9.5">
+                        أرسل رسالة الطلب الجاهزة وحوّل المبلغ ليصلك كود التحميل الخاص بك مباشرة.
+                      </p>
+                    </div>
+
+                    <div className="md:pr-6 pt-4 md:pt-0 border-t md:border-t-0 border-[#E5E3DC] flex flex-col justify-between gap-3">
+                      <div className="space-y-2">
+                        <div className="flex items-center gap-2.5">
+                          <span className="w-7 h-7 rounded-full bg-[#0F5C4D] text-white text-xs font-extrabold font-mono-num flex items-center justify-center shrink-0">
+                            3
+                          </span>
+                          <h3 className="text-sm font-bold text-[#141413]">
+                            أدخل الكود وحمّل PDF
+                          </h3>
+                        </div>
+                        <p className="text-xs text-[#5C5A54] leading-relaxed pr-9.5">
+                          اضغط «لدي كود تحميل» وأدخل الكود لتنزيل جميع ملفاتك فوراً.
+                        </p>
+                      </div>
+                      <div className="pr-9.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowCodeModal(true);
+                            setStoreCodeError('');
+                            setStoreUnlocked(null);
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
+                        >
+                          <KeyRound className="w-3.5 h-3.5" />
+                          <span>لدي كود تحميل</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Ready-Made & Custom Bundles Showcase (At End of Catalog) */}
+              {!isCurrentSelectionClosed &&
+                !loadingCatalog &&
+                selectedGrade === 'الكل' &&
+                !searchTerm.trim() &&
+                readyBundles.length > 0 && (
+                  <div className="mt-8 pt-6 border-t border-[#E5E3DC] space-y-4">
+                    <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 px-0.5">
+                      <div>
+                        <span className="block text-[11px] font-bold text-[#0F5C4D] mb-0.5">
+                          توفير أكبر عند طلب باقة متكاملة
+                        </span>
+                        <h2 className="text-base sm:text-lg font-extrabold text-[#141413]">
+                          {settings.bundlePromoMode !== 'off'
+                            ? 'باقات الصفوف الجاهزة بخصم تلقائي'
+                            : 'باقات الصفوف الجاهزة'}
+                        </h2>
+                      </div>
+                      <p className="text-xs text-[#5C5A54]">
+                        تتضمن كل باقة عدة مذكرات بخصم فوري عند الإضافة للسلة أو الطلب عبر واتساب
+                      </p>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                      {readyBundles.map((bundle) => {
+                        const coverSamples = bundle.notes.slice(0, 3);
+                        const bundleWaUrl = buildWhatsAppCartUrl(
+                          bundle.notes,
+                          settings,
+                          openPaidCatalogNotes,
+                          bundle.customBundle,
+                          liveBundles
+                        );
+
+                        return (
+                          <article
+                            key={bundle.key}
+                            className="group bg-white border border-[#E5E3DC] rounded-xl overflow-hidden flex flex-col justify-between transition-all duration-200 hover:-translate-y-0.5 hover:border-[#0F5C4D]/40 hover:shadow-sm"
+                          >
+                            {/* Top Visual Cover Stack Showcase */}
+                            <div className="bg-[#F2EFE9]/80 border-b border-[#E5E3DC] px-4 pt-3.5 pb-4">
+                              <div className="flex items-center justify-between gap-2 mb-3">
+                                <span className="text-[11px] font-semibold text-[#5C5A54] truncate font-mono-num">
+                                  {bundle.stageLabel ? `${bundle.stageLabel} · ` : ''}
+                                  {bundle.notes.length} مذكرات
+                                  {bundle.totalPages > 0 ? ` · ${bundle.totalPages} ص` : ''}
+                                </span>
+                                {bundle.pricing.bundleDiscountPercent > 0 && (
+                                  <span className="px-2 py-0.5 bg-[#0F5C4D] text-white text-[10px] font-bold rounded font-mono-num shrink-0">
+                                    خصم {bundle.pricing.bundleDiscountPercent}%
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="relative h-28 sm:h-32 flex items-center justify-center">
+                                {coverSamples.map((sampleNote, idx) => {
+                                  const coverSrc = getNoteDisplayCover(sampleNote, resolvedCovers);
+                                  let posClass = 'z-20 scale-100';
+                                  if (coverSamples.length === 2) {
+                                    posClass =
+                                      idx === 0
+                                        ? '-translate-x-5 -rotate-6 z-10 scale-95 group-hover:-translate-x-7 group-hover:-rotate-8'
+                                        : 'translate-x-5 rotate-3 z-20 scale-100 group-hover:translate-x-7';
+                                  } else if (coverSamples.length >= 3) {
+                                    if (idx === 0) {
+                                      posClass =
+                                        '-translate-x-9 -rotate-8 z-10 scale-90 opacity-95 group-hover:-translate-x-11 group-hover:-rotate-12';
+                                    } else if (idx === 1) {
+                                      posClass = 'z-20 scale-105 shadow-md';
+                                    } else {
+                                      posClass =
+                                        'translate-x-9 rotate-8 z-10 scale-90 opacity-95 group-hover:translate-x-11 group-hover:rotate-12';
+                                    }
+                                  }
+
+                                  return (
+                                    <button
+                                      key={sampleNote.id}
+                                      type="button"
+                                      onClick={() => handleOpenPreviewNote(sampleNote)}
+                                      title={`معاينة ${sampleNote.title}`}
+                                      className={`absolute w-20 sm:w-22 h-28 sm:h-32 rounded-md border border-[#E5E3DC] bg-white p-0.5 shadow-sm overflow-hidden transition-transform duration-300 focus:outline-none ${posClass}`}
+                                    >
+                                      <img
+                                        src={coverSrc}
+                                        alt={sampleNote.title}
+                                        referrerPolicy="no-referrer"
+                                        draggable={false}
+                                        className="w-full h-full object-cover rounded-sm"
+                                      />
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+
+                            {/* Body: Title + Included Notes Checklist */}
+                            <div className="p-4 flex-1 flex flex-col gap-3">
+                              <div>
+                                <h3 className="text-base font-extrabold text-[#141413] leading-snug">
+                                  {bundle.title}
+                                </h3>
+                                <p className="text-xs text-[#5C5A54] mt-0.5">
+                                  {bundle.subtitle
+                                    ? bundle.subtitle
+                                    : bundle.subjectsPreview.length > 0
+                                    ? `المواد: ${bundle.subjectsPreview.join(' · ')}${
+                                        bundle.notes.length > bundle.subjectsPreview.length
+                                          ? ' والمزيد'
+                                          : ''
+                                      }`
+                                    : 'مجموعة مذكرات متكاملة بصيغة PDF'}
+                                </p>
+                              </div>
+
+                              <div className="bg-[#FAF9F6] border border-[#E5E3DC] rounded-lg p-2.5 space-y-1.5 flex-1">
+                                {bundle.notes.slice(0, 4).map((itemNote) => (
+                                  <button
+                                    key={itemNote.id}
+                                    type="button"
+                                    onClick={() => handleOpenPreviewNote(itemNote)}
+                                    className="w-full flex items-center justify-between gap-2 text-right hover:text-[#0F5C4D] transition-colors group/item"
+                                  >
+                                    <span className="flex items-center gap-1.5 min-w-0">
+                                      <Check className="w-3.5 h-3.5 text-[#0F5C4D] shrink-0" />
+                                      <span className="text-xs font-medium text-[#141413] group-hover/item:text-[#0F5C4D] truncate">
+                                        {itemNote.title}
+                                      </span>
+                                    </span>
+                                    <span className="text-[11px] text-[#5C5A54] font-mono-num shrink-0">
+                                      {itemNote.price} {settings.currency}
+                                    </span>
+                                  </button>
+                                ))}
+                                {bundle.notes.length > 4 && (
+                                  <div className="pt-1 border-t border-[#E5E3DC] text-[11px] font-semibold text-[#0F5C4D] font-mono-num">
+                                    + {bundle.notes.length - 4} مذكرات أخرى مشمولة داخل الباقة
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+
+                            {/* Pricing & Action Footer */}
+                            <div className="px-4 pb-4 pt-3 border-t border-[#E5E3DC] space-y-3">
+                              <div className="flex items-end justify-between gap-2">
+                                <div className="min-w-0">
+                                  <span className="block text-[11px] text-[#5C5A54]">
+                                    سعر الباقة النهائي
+                                  </span>
+                                  <div className="flex items-baseline gap-2 flex-wrap font-mono-num">
+                                    <span className="text-lg font-extrabold text-[#0F5C4D]">
+                                      {bundle.pricing.finalTotal} {settings.currency}
+                                    </span>
+                                    {bundle.pricing.originalSum > bundle.pricing.finalTotal && (
+                                      <span className="text-xs text-[#8E8B82] line-through">
+                                        {bundle.pricing.originalSum} {settings.currency}
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+
+                                {bundle.pricing.totalSavings > 0 && (
+                                  <div className="text-left shrink-0">
+                                    <span className="block text-[11px] text-[#5C5A54]">
+                                      صافي التوفير
+                                    </span>
+                                    <span className="text-xs font-extrabold text-[#0F5C4D] font-mono-num">
+                                      وفّر {bundle.pricing.totalSavings} {settings.currency}
+                                    </span>
+                                  </div>
+                                )}
+                              </div>
+
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (bundle.allInCart) {
+                                      setShowCartModal(true);
+                                    } else {
+                                      addGradeNotesToCart(bundle.notes);
+                                    }
+                                  }}
+                                  className={`flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${
+                                    bundle.allInCart
+                                      ? 'bg-[#0F5C4D]/10 text-[#0F5C4D] border border-[#0F5C4D]/30 hover:bg-[#0F5C4D]/15'
+                                      : 'bg-[#0F5C4D] hover:bg-[#0A4237] text-white'
+                                  }`}
+                                >
+                                  {bundle.allInCart ? (
+                                    <>
+                                      <Check className="w-3.5 h-3.5 shrink-0" />
+                                      <span>في السلة · عرض</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <ShoppingCart className="w-3.5 h-3.5 shrink-0" />
+                                      <span>أضف الباقة للسلة</span>
+                                    </>
+                                  )}
+                                </button>
+
+                                <a
+                                  href={bundleWaUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
+                                >
+                                  <MessageCircle className="w-3.5 h-3.5 text-[#0F5C4D] shrink-0" />
+                                  <span>طلب سريع</span>
+                                </a>
+                              </div>
+                            </div>
+                          </article>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
             </section>
           )}
         </main>
@@ -1280,9 +1732,6 @@ function StorefrontApp() {
                   try {
                     const result = await redeemDownloadCode(storeCodeInput);
                     setStoreUnlocked(result);
-                    if (result.downloadUrl) {
-                      window.open(result.downloadUrl, '_blank', 'noopener,noreferrer');
-                    }
                   } catch (err) {
                     setStoreCodeError(
                       err instanceof Error
@@ -1556,10 +2005,24 @@ function StorefrontApp() {
                         {cartPricing.finalTotal} {settings.currency}
                       </span>
                     </div>
+                    {cartPricing.totalSavings > 0 && (
+                      <div className="flex items-center justify-between text-xs font-bold text-[#0F5C4D]">
+                        <span>إجمالي التوفير في السلة</span>
+                        <span className="font-mono-num">
+                          وفّرت {cartPricing.totalSavings} {settings.currency}
+                        </span>
+                      </div>
+                    )}
                   </div>
 
                   <a
-                    href={buildWhatsAppCartUrl(cartNotes, settings, openPaidCatalogNotes)}
+                    href={buildWhatsAppCartUrl(
+                      cartNotes,
+                      settings,
+                      openPaidCatalogNotes,
+                      null,
+                      liveBundles
+                    )}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-semibold rounded-lg transition-colors"

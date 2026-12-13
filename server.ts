@@ -4,16 +4,17 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import multer from 'multer';
 import {
-  consumeDownloadCodeInFirestore,
   extractDriveSource,
   fetchLimitedBuffer,
   incrementNoteDownloadCountInFirestore,
   MAX_PDF_BYTES,
-  verifyBearerToken,
-  verifyDownloadCodeFromFirestore,
+  requireAdminBearerToken,
   verifyFreeNoteFromFirestore,
 } from './api/_shared.js';
 import { renderProtectedPreviewPages } from './api/_previewRender.js';
+import redeemDownloadHandler from './api/redeem-download.js';
+import adminDownloadCodesHandler from './api/admin/download-codes.js';
+import adminMigrateStorageHandler from './api/admin/migrate-storage.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -32,55 +33,17 @@ async function startServer() {
     res.json({ ok: true });
   });
 
+  // Use the exact same hardened handlers as Vercel serverless functions
   app.post('/api/redeem-download', async (req: Request, res: Response) => {
-    const body = req.body as { code?: unknown; noteId?: unknown };
-    const rawCode = typeof body?.code === 'string' ? body.code : '';
-    const expectedNoteId = typeof body?.noteId === 'string' ? body.noteId : '';
+    await redeemDownloadHandler(req, res);
+  });
 
-    const check = await verifyDownloadCodeFromFirestore(rawCode, expectedNoteId);
-    if (!check.ok) {
-      res.status(check.status).json({ error: check.error });
-      return;
-    }
+  app.all('/api/admin/download-codes', async (req: Request, res: Response) => {
+    await adminDownloadCodesHandler(req, res);
+  });
 
-    let pdfBuffer: Buffer | null = null;
-    try {
-      pdfBuffer = await fetchLimitedBuffer(check.downloadUrl);
-    } catch {
-      pdfBuffer = null;
-    }
-
-    const consumed = await consumeDownloadCodeInFirestore(check);
-    if (!consumed) {
-      res.status(409).json({
-        error: 'تم استخدام هذا الكود بالفعل. تواصل مع أستاذ أسامة لإعادة تفعيله عند الحاجة.',
-      });
-      return;
-    }
-
-    await incrementNoteDownloadCountInFirestore(check.noteId);
-
-    if (!pdfBuffer) {
-      res.json({
-        mode: 'redirect',
-        noteId: check.noteId,
-        noteTitle: check.noteTitle,
-        downloadUrl: check.downloadUrl,
-      });
-      return;
-    }
-
-    const encodedTitle = encodeURIComponent(check.noteTitle);
-    res.status(200);
-    res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader(
-      'Content-Disposition',
-      `attachment; filename="study-note.pdf"; filename*=UTF-8''${encodedTitle}.pdf`
-    );
-    res.setHeader('Cache-Control', 'no-store');
-    res.setHeader('X-Note-Id', check.noteId);
-    res.setHeader('X-Note-Title', encodedTitle);
-    res.send(pdfBuffer);
+  app.post('/api/admin/migrate-storage', async (req: Request, res: Response) => {
+    await adminMigrateStorageHandler(req, res);
   });
 
   app.post('/api/free-download', async (req: Request, res: Response) => {
@@ -126,9 +89,9 @@ async function startServer() {
   });
 
   app.post('/api/extract-drive-preview', async (req: Request, res: Response) => {
-    const adminUser = await verifyBearerToken(req.headers.authorization);
-    if (!adminUser) {
-      res.status(401).json({ error: 'غير مصرح. يرجى تسجيل الدخول بحساب البائع المعتمد.' });
+    const authResult = await requireAdminBearerToken(req.headers.authorization);
+    if (!authResult.ok) {
+      res.status(authResult.status).json({ error: authResult.error });
       return;
     }
 
@@ -168,9 +131,9 @@ async function startServer() {
   });
 
   app.post('/api/extract-upload-preview', upload.single('pdf'), async (req: Request, res: Response) => {
-    const adminUser = await verifyBearerToken(req.headers.authorization);
-    if (!adminUser) {
-      res.status(401).json({ error: 'غير مصرح. يرجى تسجيل الدخول بحساب البائع المعتمد.' });
+    const authResult = await requireAdminBearerToken(req.headers.authorization);
+    if (!authResult.ok) {
+      res.status(authResult.status).json({ error: authResult.error });
       return;
     }
 

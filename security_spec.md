@@ -7,7 +7,7 @@
 4. **Immutable Ownership & Creation Time**: `ownerUid` and `createdAt` on `notes` cannot be mutated after creation; `createdAt` and `updatedAt` must equal `request.time`.
 5. **Verified Admin Identity**: Admin recognition requires `request.auth != null` and `request.auth.token.email_verified == true` for the primary admin email, or a trusted `admins/{uid}` record.
 6. **Strict Field Allowlists & Size Bounds**: Every `create` and `update` enforces `hasAll`, `hasOnly`, `affectedKeys().hasOnly()`, string lengths, and `isValidId()` path validation.
-7. **Unguessable Single-Use Download Codes**: `/downloadCodes/{codeId}` forbids public `list` (`isAdmin()` only), requires `codeId.size() >= 8`, restricts unauthenticated `get` strictly to unrevoked, unexpired documents, and permits non-admin `update` ONLY to atomically mark a valid active code as stopped (`isRevoked: false -> true`, `usedCount + 1`, `updatedAt == request.time`), while only `isAdmin()` can re-enable a stopped code.
+7. **Server-Only Download Codes (`downloadCodes`)**: `/downloadCodes/{codeId}` and `/rateLimits/{ipHash}` strictly deny all client SDK reads, lists, creates, updates, and deletes (`allow read, write: if false;`). All creation, revocation, validation, atomic single-use / bundle consumption, and short-lived signed URL / streamed PDF delivery are executed exclusively via Firebase Admin SDK on the server.
 8. **Admin-Only Download Counters**: `/noteStats/{noteId}` allows `get` and `list` exclusively for `isAdmin()`, and restricts public counter mutations strictly to `+1` increments (`downloadCount == resource.data.downloadCount + 1` or `1` on create) for published notes with `updatedAt == request.time`.
 
 ## 2. The "Dirty Dozen" Attack Payloads

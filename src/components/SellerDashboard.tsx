@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowRight,
   Ban,
   BarChart3,
@@ -7,6 +8,7 @@ import {
   Calendar,
   Check,
   Copy,
+  Download,
   Eye,
   EyeOff,
   FileUp,
@@ -22,6 +24,7 @@ import {
   Megaphone,
   MonitorCheck,
   MonitorOff,
+  Package,
   Pencil,
   Plus,
   RotateCcw,
@@ -33,6 +36,7 @@ import {
   Store,
   Tag,
   Trash2,
+  X,
 } from 'lucide-react';
 import { signInWithPopup, signOut, type User } from 'firebase/auth';
 import {
@@ -65,13 +69,12 @@ import {
 } from '../lib/analytics';
 import {
   formatDownloadCodeDisplay,
-  generateSimpleDownloadCode,
 } from '../lib/downloadCode';
 import {
   renderBase64PdfPreviewInBrowser,
   renderLocalPdfPreviewInBrowser,
 } from '../lib/localPdfPreview';
-import { calculateCartPricing } from '../lib/whatsapp';
+import { calculateBundlePricing, calculateCartPricing } from '../lib/whatsapp';
 import { SAMPLE_NOTES } from '../data/sampleNotes';
 import { PromoMarqueeBanner, parsePromoAnnouncements } from './PromoMarqueeBanner';
 import {
@@ -88,11 +91,13 @@ import {
   SEMESTERS,
   SUBJECT_SUGGESTIONS,
   WHATSAPP_PATTERN,
+  type BundleDiscountMode,
   type BundlePromoMode,
   type DownloadCodeItem,
   type PromoBannerStyle,
   type SemesterId,
   type StageId,
+  type StoreBundle,
   type StoreSettings,
   type StudyNote,
 } from '../types';
@@ -103,6 +108,7 @@ interface SellerDashboardProps {
   settings: StoreSettings;
   onSettingsUpdated: (next: StoreSettings) => void;
   onNotesChanged: () => void;
+  onBundlesChanged: () => void;
   onPreviewNote: (note: StudyNote) => void;
   onOpenStorefront: () => void;
 }
@@ -159,11 +165,12 @@ export function SellerDashboard({
   settings,
   onSettingsUpdated,
   onNotesChanged,
+  onBundlesChanged,
   onPreviewNote,
   onOpenStorefront,
 }: SellerDashboardProps) {
   const [activeTab, setActiveTab] = useState<
-    'analytics' | 'notes' | 'codes' | 'promo' | 'stages' | 'settings'
+    'analytics' | 'notes' | 'bundles' | 'codes' | 'promo' | 'stages' | 'settings'
   >('notes');
   const [showNoteForm, setShowNoteForm] = useState(false);
   const [noteFilterSearch, setNoteFilterSearch] = useState('');
@@ -183,6 +190,24 @@ export function SellerDashboard({
   const [dailyVisits, setDailyVisits] = useState<
     Array<{ dateKey: string; label: string; visitCount: number; uniqueVisitorCount: number }>
   >([]);
+  const [downloadAnalytics, setDownloadAnalytics] = useState<{
+    downloadCount: number;
+    paidCount: number;
+    freeCount: number;
+  }>({
+    downloadCount: 0,
+    paidCount: 0,
+    freeCount: 0,
+  });
+  const [dailyDownloads, setDailyDownloads] = useState<
+    Array<{
+      dateKey: string;
+      label: string;
+      downloadCount: number;
+      paidCount: number;
+      freeCount: number;
+    }>
+  >([]);
   const [loadingAnalytics, setLoadingAnalytics] = useState(false);
   const [deviceExcluded, setDeviceExcluded] = useState(() => isDeviceExcludedFromAnalytics());
   const [copiedNotrackLink, setCopiedNotrackLink] = useState(false);
@@ -191,12 +216,44 @@ export function SellerDashboard({
   const [analyticsStatusMsg, setAnalyticsStatusMsg] = useState('');
   const [loadingNotes, setLoadingNotes] = useState(false);
   const [authError, setAuthError] = useState('');
+  const [pendingDeleteTarget, setPendingDeleteTarget] = useState<
+    | { type: 'note'; note: StudyNote }
+    | { type: 'code'; code: string; label: string }
+    | { type: 'bundle'; bundle: StoreBundle }
+    | { type: 'autoBundle'; gradeLabel: string }
+    | null
+  >(null);
+  const [deletingTarget, setDeletingTarget] = useState(false);
+
+  // Bundles Management State
+  const [adminBundles, setAdminBundles] = useState<StoreBundle[]>([]);
+  const [loadingBundles, setLoadingBundles] = useState(false);
+  const [showBundleForm, setShowBundleForm] = useState(false);
+  const [editingBundleId, setEditingBundleId] = useState<string | null>(null);
+  const [customizingAutoGrade, setCustomizingAutoGrade] = useState<string | null>(null);
+  const [bundleTitle, setBundleTitle] = useState('');
+  const [bundleSubtitle, setBundleSubtitle] = useState('');
+  const [bundleNoteIds, setBundleNoteIds] = useState<string[]>([]);
+  const [bundleDiscountMode, setBundleDiscountMode] = useState<BundleDiscountMode>('percent');
+  const [bundleDiscountPercent, setBundleDiscountPercent] = useState('30');
+  const [bundleCustomPrice, setBundleCustomPrice] = useState('');
+  const [bundleIsActive, setBundleIsActive] = useState(true);
+  const [bundleNoteSearch, setBundleNoteSearch] = useState('');
+  const [bundleFormError, setBundleFormError] = useState('');
+  const [bundleStatusMsg, setBundleStatusMsg] = useState('');
+  const [savingBundle, setSavingBundle] = useState(false);
 
   // Download Codes State
   const [downloadCodes, setDownloadCodes] = useState<DownloadCodeItem[]>([]);
   const [loadingCodes, setLoadingCodes] = useState(false);
   const [selectedCodeNoteIds, setSelectedCodeNoteIds] = useState<string[]>([]);
   const [codeSearchTerm, setCodeSearchTerm] = useState('');
+  const [issuedCodeSearch, setIssuedCodeSearch] = useState('');
+  const [issuedCodeStatusFilter, setIssuedCodeStatusFilter] = useState<
+    'all' | 'active' | 'used' | 'inactive'
+  >('all');
+  const [whatsappOrderText, setWhatsappOrderText] = useState('');
+  const [whatsappParseStatus, setWhatsappParseStatus] = useState('');
   const [codeBuyerLabel, setCodeBuyerLabel] = useState('');
   const [codeExpiryHours, setCodeExpiryHours] = useState('24');
   const [creatingCode, setCreatingCode] = useState(false);
@@ -218,6 +275,10 @@ export function SellerDashboard({
   const [coverUrl, setCoverUrl] = useState<string>('');
   const [isPublished, setIsPublished] = useState(true);
   const [driveUrl, setDriveUrl] = useState('');
+  const [originalDriveUrl, setOriginalDriveUrl] = useState('');
+  const [noteStoragePath, setNoteStoragePath] = useState('');
+  const [migratingStorage, setMigratingStorage] = useState(false);
+  const [migrateStatus, setMigrateStatus] = useState<{ ok: boolean; text: string } | null>(null);
   const [driveFileId, setDriveFileId] = useState('');
   const [extractedPages, setExtractedPages] = useState<string[]>([]);
   const [extracting, setExtracting] = useState(false);
@@ -286,9 +347,10 @@ export function SellerDashboard({
     if (!isVerifiedAdmin) return;
     setLoadingAnalytics(true);
     try {
-      const [statsSnap, storeAnalyticsSnap] = await Promise.all([
+      const [statsSnap, storeAnalyticsSnap, downloadAnalyticsSnap] = await Promise.all([
         getDocs(query(collection(db, 'noteStats'), limit(150))),
         getDocs(query(collection(db, 'storeAnalytics'), limit(45))),
+        getDocs(query(collection(db, 'downloadAnalytics'), limit(45))).catch(() => null),
       ]);
 
       const downloads: Record<string, number> = {};
@@ -333,11 +395,56 @@ export function SellerDashboard({
         updatedAtMs: mainUpdatedMs,
       });
 
+      let dlMainTotal = 0;
+      let dlMainPaid = 0;
+      let dlMainFree = 0;
+      const dlDayMap = new Map<
+        string,
+        { downloadCount: number; paidCount: number; freeCount: number }
+      >();
+
+      if (downloadAnalyticsSnap) {
+        downloadAnalyticsSnap.docs.forEach((d) => {
+          const dData = d.data() as {
+            downloadCount?: unknown;
+            paidCount?: unknown;
+            freeCount?: unknown;
+          };
+          const dCount = typeof dData.downloadCount === 'number' ? dData.downloadCount : 0;
+          const pCount = typeof dData.paidCount === 'number' ? dData.paidCount : 0;
+          const fCount = typeof dData.freeCount === 'number' ? dData.freeCount : 0;
+          if (d.id === 'main') {
+            dlMainTotal = dCount;
+            dlMainPaid = pCount;
+            dlMainFree = fCount;
+          } else if (d.id.startsWith('day_')) {
+            dlDayMap.set(d.id.slice(4), {
+              downloadCount: dCount,
+              paidCount: pCount,
+              freeCount: fCount,
+            });
+          }
+        });
+      }
+
+      setDownloadAnalytics({
+        downloadCount: dlMainTotal,
+        paidCount: dlMainPaid,
+        freeCount: dlMainFree,
+      });
+
       const last7Days: Array<{
         dateKey: string;
         label: string;
         visitCount: number;
         uniqueVisitorCount: number;
+      }> = [];
+      const last7DownloadDays: Array<{
+        dateKey: string;
+        label: string;
+        downloadCount: number;
+        paidCount: number;
+        freeCount: number;
       }> = [];
       const weekdayFmt = new Intl.DateTimeFormat('ar-SA', { weekday: 'short' });
       for (let offset = 6; offset >= 0; offset--) {
@@ -345,6 +452,7 @@ export function SellerDashboard({
         dt.setDate(dt.getDate() - offset);
         const key = getLocalDateKey(dt);
         const entry = dayMap.get(key);
+        const dlEntry = dlDayMap.get(key);
         const label = offset === 0 ? 'اليوم' : offset === 1 ? 'أمس' : weekdayFmt.format(dt);
         last7Days.push({
           dateKey: key,
@@ -352,8 +460,16 @@ export function SellerDashboard({
           visitCount: entry?.visitCount || 0,
           uniqueVisitorCount: entry?.uniqueVisitorCount || 0,
         });
+        last7DownloadDays.push({
+          dateKey: key,
+          label,
+          downloadCount: dlEntry?.downloadCount || 0,
+          paidCount: dlEntry?.paidCount || 0,
+          freeCount: dlEntry?.freeCount || 0,
+        });
       }
       setDailyVisits(last7Days);
+      setDailyDownloads(last7DownloadDays);
     } catch {
       // Analytics optional until first visit or open
     } finally {
@@ -362,49 +478,54 @@ export function SellerDashboard({
   };
 
   const loadDownloadCodes = async () => {
-    if (!isVerifiedAdmin) return;
+    if (!user || !isVerifiedAdmin) return;
     setLoadingCodes(true);
     try {
-      const q = query(collection(db, 'downloadCodes'), orderBy('createdAt', 'desc'), limit(50));
-      const snap = await getDocs(q);
-      const list = snap.docs.map((d) => {
-        const data = d.data() as {
-          noteId: string;
-          noteTitle: string;
-          buyerLabel?: string;
-          driveUrl: string;
-          items?: Array<{ noteId: string; noteTitle: string; driveUrl: string }>;
-          redeemedIndices?: number[];
-          isRevoked: boolean;
-          usedCount?: number;
-          expiresAt?: Timestamp;
-          ownerUid: string;
-        };
-        return {
-          code: d.id,
-          noteId: data.noteId,
-          noteTitle: data.noteTitle,
-          buyerLabel: data.buyerLabel || '',
-          driveUrl: data.driveUrl,
-          items: Array.isArray(data.items) ? data.items : undefined,
-          redeemedIndices: Array.isArray(data.redeemedIndices) ? data.redeemedIndices : undefined,
-          isRevoked: Boolean(data.isRevoked),
-          usedCount: typeof data.usedCount === 'number' ? data.usedCount : 0,
-          expiresAtMs: data.expiresAt?.toMillis ? data.expiresAt.toMillis() : 0,
-          ownerUid: data.ownerUid,
-        };
+      const idToken = await user.getIdToken();
+      const res = await fetch('/api/admin/download-codes?limit=200', {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${idToken}`,
+        },
       });
-      setDownloadCodes(list);
-    } catch (err) {
-      handleFirestoreError(err, OperationType.LIST, 'downloadCodes');
+      const data = (await res.json().catch(() => ({}))) as {
+        items?: DownloadCodeItem[];
+        error?: string;
+      };
+      if (!res.ok) {
+        setCodeFormError(data.error || 'تعذر تحميل الأكواد من الخادم.');
+        return;
+      }
+      setDownloadCodes(Array.isArray(data.items) ? data.items : []);
+    } catch {
+      setCodeFormError('تعذر الاتصال بالخادم لتحميل الأكواد.');
     } finally {
       setLoadingCodes(false);
+    }
+  };
+
+  const loadAdminBundles = async () => {
+    if (!isVerifiedAdmin) return;
+    setLoadingBundles(true);
+    try {
+      const q = query(collection(db, 'bundles'), orderBy('updatedAt', 'desc'), limit(30));
+      const snap = await getDocs(q);
+      const list = snap.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<StoreBundle, 'id'>),
+      }));
+      setAdminBundles(list);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, 'bundles');
+    } finally {
+      setLoadingBundles(false);
     }
   };
 
   useEffect(() => {
     if (authReady && isVerifiedAdmin) {
       loadAdminNotes();
+      loadAdminBundles();
       loadDownloadCodes();
       loadAnalytics();
       setDeviceExcluded(isDeviceExcludedFromAnalytics());
@@ -432,6 +553,9 @@ export function SellerDashboard({
     setCoverUrl('');
     setIsPublished(true);
     setDriveUrl('');
+    setOriginalDriveUrl('');
+    setNoteStoragePath('');
+    setMigrateStatus(null);
     setDriveFileId('');
     setExtractedPages([]);
     setExtractError('');
@@ -696,21 +820,85 @@ export function SellerDashboard({
     setExtractError('');
     setFormError('');
     setNoteStatusMsg('');
+    setMigrateStatus(null);
     setLastSavedNote(null);
 
     try {
       const secretSnap = await getDoc(doc(db, 'noteSecrets', note.id));
       if (secretSnap.exists()) {
-        const sData = secretSnap.data() as { driveUrl?: string; driveFileId?: string };
-        setDriveUrl(sData.driveUrl || '');
+        const sData = secretSnap.data() as {
+          driveUrl?: string;
+          driveFileId?: string;
+          storagePath?: string;
+        };
+        const savedDriveUrl = sData.driveUrl || '';
+        setDriveUrl(savedDriveUrl);
+        setOriginalDriveUrl(savedDriveUrl);
         setDriveFileId(sData.driveFileId || '');
+        setNoteStoragePath(sData.storagePath || '');
       } else {
         setDriveUrl('');
+        setOriginalDriveUrl('');
         setDriveFileId('');
+        setNoteStoragePath('');
       }
     } catch {
       setDriveUrl('');
+      setOriginalDriveUrl('');
       setDriveFileId('');
+      setNoteStoragePath('');
+    }
+  };
+
+  const handleMigrateNoteToStorage = async () => {
+    if (!user || !isVerifiedAdmin || !editingNoteId || migratingStorage) return;
+    if (driveUrl.trim() !== originalDriveUrl.trim()) {
+      setMigrateStatus({
+        ok: false,
+        text: 'تم تعديل رابط Drive. اضغط «حفظ التعديلات» أولاً ثم انسخ للتخزين المحمي.',
+      });
+      return;
+    }
+
+    setMigratingStorage(true);
+    setMigrateStatus(null);
+    try {
+      const idToken = await user.getIdToken();
+      const res = await fetch('/api/admin/migrate-storage', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({ noteId: editingNoteId }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        storagePath?: string;
+        alreadyMigrated?: boolean;
+        error?: string;
+      };
+      if (!res.ok || !data.storagePath) {
+        setMigrateStatus({
+          ok: false,
+          text: data.error || 'تعذر نسخ الملف للتخزين المحمي حالياً.',
+        });
+        return;
+      }
+      setNoteStoragePath(data.storagePath);
+      setMigrateStatus({
+        ok: true,
+        text: data.alreadyMigrated
+          ? 'الملف محفوظ مسبقاً في التخزين الخاص المحمي ✓'
+          : 'تم نسخ الملف إلى التخزين الخاص المحمي بنجاح ✓',
+      });
+    } catch {
+      setMigrateStatus({
+        ok: false,
+        text: 'تعذر الاتصال بالخادم لنسخ الملف للتخزين المحمي.',
+      });
+    } finally {
+      setMigratingStorage(false);
     }
   };
 
@@ -834,12 +1022,18 @@ export function SellerDashboard({
       }
 
       const secretRef = doc(db, 'noteSecrets', noteId);
-      batch.set(secretRef, {
+      const driveUrlChanged = Boolean(editingNoteId) && cleanDriveUrl !== originalDriveUrl.trim();
+      const secretPayload: Record<string, unknown> = {
         driveUrl: cleanDriveUrl,
         driveFileId: activeDriveFileId.slice(0, 150),
         ownerUid: user.uid,
         updatedAt: serverTimestamp(),
-      });
+      };
+      if (driveUrlChanged || !cleanDriveUrl) {
+        // Clear cached private Storage path so modified Drive links never serve an outdated PDF
+        secretPayload.storagePath = '';
+      }
+      batch.set(secretRef, secretPayload, { merge: true });
 
       if (!editingNoteId) {
         batch.set(doc(db, 'noteStats', noteId), {
@@ -959,9 +1153,247 @@ export function SellerDashboard({
     }
   };
 
+  const resetBundleForm = (keepFeedback = false) => {
+    setEditingBundleId(null);
+    setCustomizingAutoGrade(null);
+    setBundleTitle('');
+    setBundleSubtitle('');
+    setBundleNoteIds([]);
+    setBundleDiscountMode('percent');
+    setBundleDiscountPercent('30');
+    setBundleCustomPrice('');
+    setBundleIsActive(true);
+    setBundleNoteSearch('');
+    setBundleFormError('');
+    if (!keepFeedback) {
+      setBundleStatusMsg('');
+    }
+  };
+
+  const handleEditBundle = (bundle: StoreBundle) => {
+    setActiveTab('bundles');
+    setShowBundleForm(true);
+    setEditingBundleId(bundle.id);
+    setCustomizingAutoGrade(null);
+    setBundleTitle(bundle.title);
+    setBundleSubtitle(bundle.subtitle || '');
+    setBundleNoteIds(Array.isArray(bundle.noteIds) ? bundle.noteIds : []);
+    setBundleDiscountMode(bundle.discountMode || 'auto');
+    setBundleDiscountPercent(
+      typeof bundle.discountPercent === 'number' ? String(bundle.discountPercent) : '30'
+    );
+    setBundleCustomPrice(
+      bundle.discountMode === 'fixed' && typeof bundle.customPrice === 'number'
+        ? String(bundle.customPrice)
+        : ''
+    );
+    setBundleIsActive(bundle.isActive !== false);
+    setBundleFormError('');
+    setBundleStatusMsg('');
+  };
+
+  const handleCustomizeAutoBundle = (gradeLabel: string, notes: StudyNote[]) => {
+    setActiveTab('bundles');
+    setShowBundleForm(true);
+    setEditingBundleId(null);
+    setCustomizingAutoGrade(gradeLabel);
+    setBundleTitle(`باقة ${gradeLabel}`);
+    setBundleSubtitle('تشمل جميع مذكرات الصف المتاحة بخصم خاص');
+    setBundleNoteIds(notes.map((n) => n.id).slice(0, FIELD_LIMITS.maxBundleNotes));
+    setBundleDiscountMode('percent');
+    setBundleDiscountPercent(String(settings.fullGradeBundlePercent ?? 35));
+    setBundleCustomPrice('');
+    setBundleIsActive(true);
+    setBundleFormError('');
+    setBundleStatusMsg('');
+  };
+
+  const handleToggleBundleNote = (noteId: string) => {
+    setBundleFormError('');
+    setBundleNoteIds((prev) =>
+      prev.includes(noteId)
+        ? prev.filter((id) => id !== noteId)
+        : prev.length >= FIELD_LIMITS.maxBundleNotes
+        ? prev
+        : [...prev, noteId]
+    );
+  };
+
+  const handleSaveBundle = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user || !isVerifiedAdmin) return;
+
+    const toLatinDigits = (raw: string) =>
+      raw
+        .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+        .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+        .trim();
+
+    const cleanTitle = bundleTitle.trim().slice(0, FIELD_LIMITS.bundleTitleMax);
+    const cleanSubtitle = bundleSubtitle.trim().slice(0, FIELD_LIMITS.bundleSubtitleMax);
+    const uniqueNoteIds = Array.from(new Set(bundleNoteIds.filter(Boolean))).slice(
+      0,
+      FIELD_LIMITS.maxBundleNotes
+    );
+
+    setBundleFormError('');
+    setBundleStatusMsg('');
+
+    if (cleanTitle.length < 2) {
+      setBundleFormError('يرجى كتابة عنوان واضح للباقة (حرفين على الأقل).');
+      return;
+    }
+    if (uniqueNoteIds.length < 2) {
+      setBundleFormError('اختر مذكرتين على الأقل لتكوين الباقة.');
+      return;
+    }
+
+    const rawPercent = toLatinDigits(bundleDiscountPercent);
+    const rawCustomPrice = toLatinDigits(bundleCustomPrice);
+    const parsedPercent = Math.max(0, Math.min(90, Math.round(Number(rawPercent) || 0)));
+    const parsedCustomPrice = Math.max(
+      0,
+      Math.min(1000000, Math.round((Number(rawCustomPrice) || 0) * 100) / 100)
+    );
+
+    if (bundleDiscountMode === 'fixed' && !rawCustomPrice) {
+      setBundleFormError('يرجى إدخال السعر النهائي الثابت للباقة.');
+      return;
+    }
+
+    setSavingBundle(true);
+    const targetEditId = editingBundleId;
+    const replacedAutoGrade = customizingAutoGrade;
+    const bundleId = targetEditId || `bundle_${Date.now()}`;
+    try {
+      const bundleRef = doc(db, 'bundles', bundleId);
+      const basePayload = {
+        title: cleanTitle,
+        subtitle: cleanSubtitle,
+        noteIds: uniqueNoteIds,
+        discountMode: bundleDiscountMode,
+        discountPercent: bundleDiscountMode === 'percent' ? parsedPercent : 0,
+        customPrice: bundleDiscountMode === 'fixed' ? parsedCustomPrice : 0,
+        isActive: bundleIsActive,
+        updatedAt: serverTimestamp(),
+      };
+
+      if (targetEditId) {
+        await updateDoc(bundleRef, basePayload);
+      } else {
+        await setDoc(bundleRef, {
+          ...basePayload,
+          ownerUid: user.uid,
+          createdAt: serverTimestamp(),
+        });
+      }
+
+      if (replacedAutoGrade) {
+        const currentHidden = settingsForm.hiddenAutoBundleGrades || [];
+        if (!currentHidden.includes(replacedAutoGrade)) {
+          const nextHidden = [...currentHidden, replacedAutoGrade].slice(
+            0,
+            FIELD_LIMITS.maxHiddenBundleGrades
+          );
+          await persistStoreSettings(
+            { ...settingsForm, hiddenAutoBundleGrades: nextHidden },
+            'bundles'
+          );
+        }
+      }
+
+      setAdminBundles((prev) => {
+        const optimisticItem: StoreBundle = {
+          id: bundleId,
+          title: cleanTitle,
+          subtitle: cleanSubtitle,
+          noteIds: uniqueNoteIds,
+          discountMode: bundleDiscountMode,
+          discountPercent: bundleDiscountMode === 'percent' ? parsedPercent : 0,
+          customPrice: bundleDiscountMode === 'fixed' ? parsedCustomPrice : 0,
+          isActive: bundleIsActive,
+          ownerUid: user.uid,
+        };
+        const withoutOld = prev.filter((b) => b.id !== bundleId);
+        return [optimisticItem, ...withoutOld];
+      });
+
+      resetBundleForm(true);
+      setShowBundleForm(false);
+      setBundleStatusMsg(
+        targetEditId
+          ? 'تم تحديث الباقة بنجاح وتحديث ظهورها في المتجر.'
+          : replacedAutoGrade
+          ? `تم تخصيص باقة «${replacedAutoGrade}» وحفظ التعديلات في المتجر بنجاح.`
+          : 'تم إضافة الباقة الجديدة بنجاح وتفعيلها.'
+      );
+      await loadAdminBundles();
+      onBundlesChanged();
+    } catch (err) {
+      setBundleFormError('تعذر حفظ الباقة. تأكد من صلاحيات الإدارة وحاول مجدداً.');
+      handleFirestoreError(err, OperationType.WRITE, `bundles/${bundleId}`);
+    } finally {
+      setSavingBundle(false);
+    }
+  };
+
+  const handleToggleBundleActive = async (bundle: StoreBundle) => {
+    if (!isVerifiedAdmin) return;
+    try {
+      await updateDoc(doc(db, 'bundles', bundle.id), {
+        isActive: !bundle.isActive,
+        updatedAt: serverTimestamp(),
+      });
+      setBundleStatusMsg(
+        !bundle.isActive
+          ? `تم إظهار «${bundle.title}» في المتجر.`
+          : `تم إخفاء «${bundle.title}» عن المتجر.`
+      );
+      await loadAdminBundles();
+      onBundlesChanged();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `bundles/${bundle.id}`);
+    }
+  };
+
+  const handleDeleteBundle = async (bundle: StoreBundle) => {
+    if (!isVerifiedAdmin) return;
+    try {
+      await deleteDoc(doc(db, 'bundles', bundle.id));
+      if (editingBundleId === bundle.id) {
+        resetBundleForm();
+        setShowBundleForm(false);
+      }
+      setBundleStatusMsg(`تم حذف الباقة «${bundle.title}» بنجاح.`);
+      await loadAdminBundles();
+      onBundlesChanged();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `bundles/${bundle.id}`);
+    }
+  };
+
+  const handleHideAutoBundle = async (gradeLabel: string) => {
+    const current = settingsForm.hiddenAutoBundleGrades || [];
+    if (current.includes(gradeLabel)) return;
+    const nextHidden = [...current, gradeLabel].slice(0, FIELD_LIMITS.maxHiddenBundleGrades);
+    await persistStoreSettings(
+      { ...settingsForm, hiddenAutoBundleGrades: nextHidden },
+      'bundles'
+    );
+  };
+
+  const handleRestoreAutoBundle = async (gradeLabel: string) => {
+    const current = settingsForm.hiddenAutoBundleGrades || [];
+    const nextHidden = current.filter((g) => g !== gradeLabel);
+    await persistStoreSettings(
+      { ...settingsForm, hiddenAutoBundleGrades: nextHidden },
+      'bundles'
+    );
+  };
+
   const persistStoreSettings = async (
     nextSettings: StoreSettings,
-    targetFeedback: 'settings' | 'stages' | 'promo'
+    targetFeedback: 'settings' | 'stages' | 'promo' | 'bundles'
   ) => {
     if (!isVerifiedAdmin) return;
 
@@ -971,6 +1403,7 @@ export function SellerDashboard({
         'يرجى إدخال رقم واتساب دولي صحيح بالأرقام فقط (8 إلى 20 رقماً، مثال: 966541334071).';
       if (targetFeedback === 'settings') setSettingsStatusMsg(msg);
       else if (targetFeedback === 'promo') setPromoStatusMsg(msg);
+      else if (targetFeedback === 'bundles') setBundleStatusMsg(msg);
       else setStagesStatusMsg(msg);
       return;
     }
@@ -1024,12 +1457,16 @@ export function SellerDashboard({
         .trim()
         .slice(0, FIELD_LIMITS.promoBannerMax),
       promoBannerStyle: nextSettings.promoBannerStyle || 'emerald',
+      hiddenAutoBundleGrades: Array.from(
+        new Set((nextSettings.hiddenAutoBundleGrades || []).map((g) => g.trim()).filter(Boolean))
+      ).slice(0, FIELD_LIMITS.maxHiddenBundleGrades),
     };
 
     setSavingSettings(true);
     setSettingsStatusMsg('');
     setStagesStatusMsg('');
     setPromoStatusMsg('');
+    if (targetFeedback === 'bundles') setBundleStatusMsg('');
     try {
       await setDoc(doc(db, 'storeSettings', 'main'), {
         ...payload,
@@ -1045,6 +1482,8 @@ export function SellerDashboard({
         );
       } else if (targetFeedback === 'promo') {
         setPromoStatusMsg('تم حفظ الشريط الدعائي ونظام الخصومات وتحديثهما في المتجر مباشرة.');
+      } else if (targetFeedback === 'bundles') {
+        setBundleStatusMsg('تم تحديث حالة الباقات التلقائية في المتجر بنجاح.');
       } else {
         setStagesStatusMsg('تم تحديث حالة فتح وغلق الفصول والمراحل والأقسام والمواد فوراً.');
       }
@@ -1161,6 +1600,65 @@ export function SellerDashboard({
     );
   };
 
+  const handleAutoSelectFromWhatsApp = () => {
+    const raw = whatsappOrderText.trim();
+    if (!raw) {
+      setWhatsappParseStatus('ألصق نص رسالة الواتساب أولاً.');
+      return;
+    }
+
+    const normalizeMatch = (text: string) =>
+      text
+        .toLowerCase()
+        .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
+        .replace(/[أإآ]/g, 'ا')
+        .replace(/ة/g, 'ه')
+        .replace(/ى/g, 'ي')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+    const normalizedFull = normalizeMatch(raw);
+    const cleanedLines = raw
+      .split(/\r?\n/)
+      .map((line) =>
+        line
+          .replace(/^\s*(?:\d+[\.)\-]|[\-*•])\s*/, '')
+          .replace(/^\s*المذكره?\s*:\s*/i, '')
+          .replace(/\s*[—\-–]\s*\d.*$/, '')
+          .replace(/\([^)]*\)\s*$/, '')
+          .trim()
+      )
+      .filter((l) => l.length >= 3)
+      .map(normalizeMatch);
+
+    const matchedIds: string[] = [];
+    const sortedNotes = [...adminNotes].sort(
+      (a, b) => normalizeMatch(b.title).length - normalizeMatch(a.title).length
+    );
+
+    for (const note of sortedNotes) {
+      if (matchedIds.length >= 30) break;
+      const nTitle = normalizeMatch(note.title);
+      if (nTitle.length < 3) continue;
+      const inFull = normalizedFull.includes(nTitle);
+      const inLines = cleanedLines.some(
+        (ln) => ln === nTitle || ln.includes(nTitle) || (ln.length >= 6 && nTitle.includes(ln))
+      );
+      if (inFull || inLines) {
+        matchedIds.push(note.id);
+      }
+    }
+
+    if (matchedIds.length === 0) {
+      setWhatsappParseStatus('لم يتم العثور على أسماء مذكرات مطابقة داخل الرسالة.');
+      return;
+    }
+
+    setSelectedCodeNoteIds(matchedIds);
+    setCodeFormError('');
+    setWhatsappParseStatus(`تم تحديد (${matchedIds.length}) مذكرة تلقائياً من الرسالة ✓`);
+  };
+
   const handleCreateDownloadCode = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user || !isVerifiedAdmin) return;
@@ -1174,111 +1672,91 @@ export function SellerDashboard({
 
     setCreatingCode(true);
     try {
-      const resolvedItems = await Promise.all(
-        targetNotes.map(async (targetNote) => {
-          const secretSnap = await getDoc(doc(db, 'noteSecrets', targetNote.id));
-          const secretDriveUrl = secretSnap.exists()
-            ? String((secretSnap.data() as { driveUrl?: string }).driveUrl || '').trim()
-            : '';
-          const resolvedDriveUrl = secretDriveUrl || (targetNote.freeDownloadUrl || '').trim();
-          return {
-            noteId: targetNote.id,
-            noteTitle: targetNote.title.trim().slice(0, 120),
-            driveUrl: resolvedDriveUrl.slice(0, FIELD_LIMITS.driveUrlMax),
-          };
-        })
-      );
+      const idToken = await user.getIdToken();
+      const hours = Math.max(1, Number(codeExpiryHours) || 24);
+      const cleanBuyer = codeBuyerLabel.trim().slice(0, 80);
 
-      const missingDrive = resolvedItems.find(
-        (it) => !/^https:\/\/(drive|docs)\.google\.com\//i.test(it.driveUrl)
-      );
-      if (missingDrive) {
-        setCodeFormError(
-          `المذكرة «${missingDrive.noteTitle}» لا تحتوي على رابط Google Drive محفوظ بعد. افتح تعديلها وأضف الرابط أولاً.`
-        );
+      const res = await fetch('/api/admin/download-codes', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({
+          noteIds: targetNotes.map((n) => n.id),
+          buyerLabel: cleanBuyer,
+          expiryHours: hours,
+        }),
+      });
+
+      const data = (await res.json().catch(() => ({}))) as {
+        item?: DownloadCodeItem;
+        error?: string;
+      };
+      if (!res.ok || !data.item) {
+        setCodeFormError(data.error || 'تعذر إنشاء كود التحميل. تأكد من صلاحية الحساب وحاول مجدداً.');
         return;
       }
 
-      const rawCode = generateSimpleDownloadCode(8);
-      const hours = Math.max(1, Number(codeExpiryHours) || 24);
-      const expiresAtMs = Date.now() + hours * 60 * 60 * 1000;
-      const cleanBuyer = codeBuyerLabel.trim().slice(0, 80);
-
-      const isBundle = resolvedItems.length > 1;
-      const summaryTitle = isBundle
-        ? `باقة (${resolvedItems.length} مذكرات): ${resolvedItems.map((i) => i.noteTitle).join(' + ')}`.slice(
-            0,
-            120
-          )
-        : resolvedItems[0].noteTitle;
-      const primaryNoteId = isBundle ? 'bundle' : resolvedItems[0].noteId;
-      const primaryDriveUrl = resolvedItems[0].driveUrl;
-
-      await setDoc(doc(db, 'downloadCodes', rawCode), {
-        noteId: primaryNoteId,
-        noteTitle: summaryTitle,
-        ...(cleanBuyer ? { buyerLabel: cleanBuyer } : {}),
-        driveUrl: primaryDriveUrl,
-        ...(isBundle ? { items: resolvedItems, redeemedIndices: [] } : {}),
-        isRevoked: false,
-        usedCount: 0,
-        expiresAt: Timestamp.fromMillis(expiresAtMs),
-        ownerUid: user.uid,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-
-      const created: DownloadCodeItem = {
-        code: rawCode,
-        noteId: primaryNoteId,
-        noteTitle: summaryTitle,
-        buyerLabel: cleanBuyer,
-        driveUrl: primaryDriveUrl,
-        ...(isBundle ? { items: resolvedItems, redeemedIndices: [] } : {}),
-        isRevoked: false,
-        usedCount: 0,
-        expiresAtMs,
-        ownerUid: user.uid,
-      };
-      setLatestCreatedCode(created);
+      setLatestCreatedCode(data.item);
       setCodeBuyerLabel('');
       await loadDownloadCodes();
-    } catch (err) {
-      setCodeFormError('تعذر إنشاء كود التحميل. تأكد من صلاحية الحساب وحاول مجدداً.');
-      handleFirestoreError(err, OperationType.WRITE, 'downloadCodes');
+    } catch {
+      setCodeFormError('تعذر الاتصال بالخادم لإنشاء كود التحميل.');
     } finally {
       setCreatingCode(false);
     }
   };
 
   const handleToggleCodeRevoke = async (item: DownloadCodeItem) => {
+    if (!user || !isVerifiedAdmin) return;
+    setCodeFormError('');
     try {
-      const nextRevoked = !item.isRevoked;
-      const updatePayload: Record<string, unknown> = {
-        isRevoked: nextRevoked,
-        updatedAt: serverTimestamp(),
-      };
-      if (!nextRevoked && item.items && item.items.length > 1) {
-        updatePayload.redeemedIndices = [];
+      const idToken = await user.getIdToken();
+      const res = await fetch('/api/admin/download-codes', {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({
+          code: item.code,
+          action: item.isRevoked ? 'activate' : 'revoke',
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        setCodeFormError(data.error || 'تعذر تحديث حالة الكود.');
+        return;
       }
-      // If re-enabling an expired or near-expiry code, extend validity by 24 hours automatically
-      if (!nextRevoked && item.expiresAtMs <= Date.now() + 60 * 60 * 1000) {
-        updatePayload.expiresAt = Timestamp.fromMillis(Date.now() + 24 * 60 * 60 * 1000);
-      }
-      await updateDoc(doc(db, 'downloadCodes', item.code), updatePayload);
       await loadDownloadCodes();
-    } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `downloadCodes/${item.code}`);
+    } catch {
+      setCodeFormError('تعذر الاتصال بالخادم لتحديث حالة الكود.');
     }
   };
 
   const handleDeleteDownloadCode = async (code: string) => {
+    if (!user || !isVerifiedAdmin) return;
+    setCodeFormError('');
     try {
-      await deleteDoc(doc(db, 'downloadCodes', code));
+      const idToken = await user.getIdToken();
+      const res = await fetch('/api/admin/download-codes', {
+        method: 'DELETE',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({ code }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        setCodeFormError(data.error || 'تعذر حذف الكود.');
+        return;
+      }
       if (latestCreatedCode?.code === code) setLatestCreatedCode(null);
       await loadDownloadCodes();
-    } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `downloadCodes/${code}`);
+    } catch {
+      setCodeFormError('تعذر الاتصال بالخادم لحذف الكود.');
     }
   };
 
@@ -1326,9 +1804,10 @@ export function SellerDashboard({
         updatedAt: serverTimestamp(),
       });
 
-      const [statsSnap, dailySnap] = await Promise.all([
+      const [statsSnap, dailySnap, dlDailySnap] = await Promise.all([
         getDocs(query(collection(db, 'noteStats'), limit(200))),
         getDocs(query(collection(db, 'storeAnalytics'), limit(60))),
+        getDocs(query(collection(db, 'downloadAnalytics'), limit(60))).catch(() => null),
       ]);
 
       const batch = writeBatch(db);
@@ -1351,9 +1830,33 @@ export function SellerDashboard({
         await batch.commit();
       }
 
+      try {
+        const dlBatch = writeBatch(db);
+        dlBatch.set(doc(db, 'downloadAnalytics', 'main'), {
+          downloadCount: 0,
+          paidCount: 0,
+          freeCount: 0,
+          updatedAt: serverTimestamp(),
+        });
+        if (dlDailySnap) {
+          dlDailySnap.docs.forEach((d) => {
+            if (d.id.startsWith('day_')) {
+              dlBatch.delete(d.ref);
+            }
+          });
+        }
+        await dlBatch.commit();
+      } catch {
+        // Optional if downloadAnalytics rules not yet deployed
+      }
+
       setStoreAnalytics({ visitCount: 0, uniqueVisitorCount: 0, updatedAtMs: Date.now() });
       setDailyVisits((prev) =>
         prev.map((d) => ({ ...d, visitCount: 0, uniqueVisitorCount: 0 }))
+      );
+      setDownloadAnalytics({ downloadCount: 0, paidCount: 0, freeCount: 0 });
+      setDailyDownloads((prev) =>
+        prev.map((d) => ({ ...d, downloadCount: 0, paidCount: 0, freeCount: 0 }))
       );
       setNoteDownloadCounts({});
       setNoteViewCounts({});
@@ -1433,6 +1936,9 @@ export function SellerDashboard({
   );
   const todayVisits =
     dailyVisits.length > 0 ? dailyVisits[dailyVisits.length - 1] : null;
+  const todayDownloads =
+    dailyDownloads.length > 0 ? dailyDownloads[dailyDownloads.length - 1] : null;
+  const totalDownloadsDisplay = Math.max(downloadAnalytics.downloadCount, totalNoteDownloads);
   const activeCodesCount = downloadCodes.filter(
     (c) => !c.isRevoked && !(c.expiresAtMs > 0 && c.expiresAtMs <= Date.now())
   ).length;
@@ -1441,7 +1947,7 @@ export function SellerDashboard({
     totalNoteViews > 0 ? Math.min(100, Math.round((totalNoteDownloads / totalNoteViews) * 100)) : 0;
 
   const navItems: Array<{
-    id: 'analytics' | 'notes' | 'codes' | 'promo' | 'stages' | 'settings';
+    id: 'analytics' | 'notes' | 'bundles' | 'codes' | 'promo' | 'stages' | 'settings';
     label: string;
     meta?: string;
     icon: typeof BarChart3;
@@ -1451,6 +1957,12 @@ export function SellerDashboard({
       label: 'المذكرات',
       meta: `${adminNotes.length}`,
       icon: BookOpen,
+    },
+    {
+      id: 'bundles',
+      label: 'الباقات',
+      meta: `${adminBundles.length} مخصصة`,
+      icon: Package,
     },
     {
       id: 'analytics',
@@ -1516,37 +2028,55 @@ export function SellerDashboard({
         </div>
       </div>
 
-      {/* Compact Visit Counter Box: Total + Today */}
-      <div className="bg-[#0F5C4D] text-white rounded-xl px-4 py-2.5 flex items-center justify-between gap-4 max-w-sm">
-        <div className="flex items-center gap-5">
+      {/* Compact Visit & Download Counter Boxes: Total + Today */}
+      <div className="flex flex-wrap items-center gap-2.5">
+        <div className="bg-[#0F5C4D] text-white rounded-xl px-4 py-2.5 flex items-center justify-between gap-4 min-w-[215px]">
+          <div className="flex items-center gap-4">
+            <div>
+              <span className="block text-[11px] text-white/80">الزيارات</span>
+              <span className="text-xl font-extrabold font-mono-num tabular-nums">
+                {storeAnalytics.visitCount.toLocaleString('en-US')}
+              </span>
+            </div>
+            <div className="w-px h-8 bg-white/20" aria-hidden="true" />
+            <div>
+              <span className="block text-[11px] text-white/80">اليوم</span>
+              <span className="text-xl font-extrabold font-mono-num tabular-nums">
+                {(todayVisits ? todayVisits.visitCount : 0).toLocaleString('en-US')}
+              </span>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={loadAnalytics}
+            disabled={loadingAnalytics}
+            title="تحديث العدادات"
+            aria-label="تحديث العدادات"
+            className="p-2 rounded-lg text-white/85 hover:text-white hover:bg-white/10 transition-colors shrink-0"
+          >
+            <RotateCcw className={`w-4 h-4 ${loadingAnalytics ? 'animate-spin' : ''}`} />
+          </button>
+        </div>
+
+        <div className="bg-[#141413] text-white rounded-xl px-4 py-2.5 flex items-center gap-4 min-w-[185px]">
           <div>
-            <span className="block text-[11px] text-white/80">العداد</span>
+            <span className="block text-[11px] text-white/75">التحميلات</span>
             <span className="text-xl font-extrabold font-mono-num tabular-nums">
-              {storeAnalytics.visitCount.toLocaleString('en-US')}
+              {totalDownloadsDisplay.toLocaleString('en-US')}
             </span>
           </div>
           <div className="w-px h-8 bg-white/20" aria-hidden="true" />
           <div>
-            <span className="block text-[11px] text-white/80">اليوم</span>
+            <span className="block text-[11px] text-white/75">تحميل اليوم</span>
             <span className="text-xl font-extrabold font-mono-num tabular-nums">
-              {(todayVisits ? todayVisits.visitCount : 0).toLocaleString('en-US')}
+              {(todayDownloads ? todayDownloads.downloadCount : 0).toLocaleString('en-US')}
             </span>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={loadAnalytics}
-          disabled={loadingAnalytics}
-          title="تحديث العداد"
-          aria-label="تحديث العداد"
-          className="p-2 rounded-lg text-white/85 hover:text-white hover:bg-white/10 transition-colors shrink-0"
-        >
-          <RotateCcw className={`w-4 h-4 ${loadingAnalytics ? 'animate-spin' : ''}`} />
-        </button>
       </div>
 
       {/* Compact Section Tiles Grid */}
-      <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
         {navItems.map((item) => {
           const Icon = item.icon;
           const isActive = activeTab === item.id;
@@ -1676,7 +2206,51 @@ export function SellerDashboard({
                     className="sr-only"
                   />
                 </label>
+
+                {editingNoteId && driveUrl.trim() && (
+                  <button
+                    type="button"
+                    onClick={handleMigrateNoteToStorage}
+                    disabled={migratingStorage || savingNote || extracting}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 bg-white border border-[#0F5C4D]/35 hover:bg-[#0F5C4D]/10 disabled:opacity-60 text-[#0F5C4D] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
+                  >
+                    {migratingStorage ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <ShieldCheck className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {migratingStorage
+                        ? 'جارٍ النسخ...'
+                        : noteStoragePath && driveUrl.trim() === originalDriveUrl.trim()
+                        ? 'محفوظة بالتخزين المحمي ✓'
+                        : 'نسخ للتخزين المحمي'}
+                    </span>
+                  </button>
+                )}
               </div>
+
+              {editingNoteId && driveUrl.trim() && (
+                <div className="text-[11px] text-[#5C5A54]">
+                  {driveUrl.trim() !== originalDriveUrl.trim()
+                    ? 'تنبيه: تم تغيير رابط Drive — عند الحفظ سيتم تحديث الرابط ومسح النسخة القديمة في التخزين المحمي.'
+                    : noteStoragePath
+                    ? 'حالة التخزين المحمي: الملف منسوخ في Firebase Storage للتسليم السريع والآمن.'
+                    : 'حالة التخزين المحمي: غير منسوخة بعد (يمكنك الضغط على «نسخ للتخزين المحمي» للتهيئة المسبقة).'}
+                </div>
+              )}
+
+              {migrateStatus && (
+                <p
+                  className={`text-xs rounded-md p-2.5 border ${
+                    migrateStatus.ok
+                      ? 'bg-[#0F5C4D]/10 border-[#0F5C4D]/25 text-[#0F5C4D] font-semibold'
+                      : 'bg-red-50 border-red-200 text-red-700'
+                  }`}
+                >
+                  {migrateStatus.text}
+                </p>
+              )}
 
               <p className="text-[11px] text-[#5C5A54] leading-relaxed">
                 اجعل مشاركة الملف في Drive: «أي شخص لديه الرابط». سيتم استخراج أول 7 صفحات كصور بعلامة مائية تلقائياً.
@@ -2240,7 +2814,7 @@ export function SellerDashboard({
                           </button>
                           <button
                             type="button"
-                            onClick={() => handleDeleteNote(note)}
+                            onClick={() => setPendingDeleteTarget({ type: 'note', note })}
                             title="حذف"
                             className="p-2 text-[#5C5A54] hover:text-red-700 hover:bg-red-50 rounded-lg transition-colors"
                           >
@@ -2255,6 +2829,596 @@ export function SellerDashboard({
             })()}
           </div>
         )
+      ) : activeTab === 'bundles' ? (
+        /* Admin Bundles Manager: Custom Bundles CRUD + Auto Grade Bundles Visibility Control */
+        (() => {
+          const paidAdminNotes = adminNotes.filter((n) => n.price > 0);
+          const notesById = new Map(adminNotes.map((n) => [n.id, n]));
+          const selectedBundleNotes = bundleNoteIds
+            .map((id) => notesById.get(id))
+            .filter((n): n is StudyNote => Boolean(n));
+          const previewPricing = calculateBundlePricing(
+            {
+              title: bundleTitle || 'الباقة',
+              discountMode: bundleDiscountMode,
+              discountPercent: Number(bundleDiscountPercent) || 0,
+              customPrice: Number(bundleCustomPrice) || 0,
+            },
+            selectedBundleNotes,
+            settingsForm,
+            paidAdminNotes
+          );
+
+          // Auto grade bundles detected from published paid notes
+          const autoGradeGroups = new Map<string, StudyNote[]>();
+          for (const note of paidAdminNotes) {
+            if (!note.isPublished || !isGradeOpen(note.grade, settingsForm)) continue;
+            const gLabel = normalizeGradeLabel(note.grade);
+            const list = autoGradeGroups.get(gLabel) || [];
+            list.push(note);
+            autoGradeGroups.set(gLabel, list);
+          }
+          const hiddenGradesSet = new Set(settingsForm.hiddenAutoBundleGrades || []);
+          const autoGradeEntries = Array.from(autoGradeGroups.entries())
+            .filter(([, list]) => list.length >= 2)
+            .map(([gradeLabel, notes]) => ({
+              gradeLabel,
+              notes,
+              isHidden: hiddenGradesSet.has(gradeLabel),
+              pricing: calculateCartPricing(notes, settingsForm, paidAdminNotes),
+            }))
+            .sort((a, b) => {
+              const ia = ALL_GRADES.indexOf(a.gradeLabel as (typeof ALL_GRADES)[number]);
+              const ib = ALL_GRADES.indexOf(b.gradeLabel as (typeof ALL_GRADES)[number]);
+              return (ia === -1 ? 999 : ia) - (ib === -1 ? 999 : ib);
+            });
+
+          const filteredBundleChoices = paidAdminNotes.filter((n) => {
+            const q = bundleNoteSearch.trim().toLowerCase();
+            if (!q) return true;
+            return (
+              n.title.toLowerCase().includes(q) ||
+              normalizeGradeLabel(n.grade).toLowerCase().includes(q) ||
+              n.subject.toLowerCase().includes(q)
+            );
+          });
+
+          const availableGradesForQuickPick = Array.from(
+            new Set(paidAdminNotes.map((n) => normalizeGradeLabel(n.grade)))
+          );
+
+          return (
+            <div className="space-y-6">
+              {showBundleForm || editingBundleId ? (
+                <div className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-[#E5E3DC] rounded-xl px-5 py-3.5">
+                    <div>
+                      <h2 className="text-base font-bold text-[#141413]">
+                        {editingBundleId ? 'تعديل الباقة' : 'إضافة باقة جديدة'}
+                      </h2>
+                      <p className="text-xs text-[#5C5A54]">
+                        اجمع مذكرتين أو أكثر في باقة مخصصة وحدد طريقة الخصم أو السعر النهائي.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        resetBundleForm();
+                        setShowBundleForm(false);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
+                    >
+                      <ArrowRight className="w-3.5 h-3.5" />
+                      <span>العودة لقائمة الباقات</span>
+                    </button>
+                  </div>
+
+                  <form
+                    onSubmit={handleSaveBundle}
+                    className="bg-white border border-[#E5E3DC] rounded-xl p-6 space-y-5"
+                  >
+                    {customizingAutoGrade && (
+                      <div className="bg-[#0F5C4D]/10 border border-[#0F5C4D]/25 rounded-lg px-4 py-2.5 text-xs font-semibold text-[#0F5C4D]">
+                        سيتم استبدال الباقة التلقائية لـ «{customizingAutoGrade}» بهذه الباقة المعدّلة في المتجر فور الحفظ.
+                      </div>
+                    )}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <label className="block">
+                        <span className="block text-xs font-semibold text-[#141413] mb-1">
+                          عنوان الباقة
+                        </span>
+                        <input
+                          type="text"
+                          required
+                          maxLength={FIELD_LIMITS.bundleTitleMax}
+                          value={bundleTitle}
+                          onChange={(e) => setBundleTitle(e.target.value)}
+                          placeholder="مثال: باقة التميز — أول متوسط"
+                          className="w-full px-3 py-2 border border-[#E5E3DC] rounded-lg text-sm focus:outline-none focus:border-[#0F5C4D]"
+                        />
+                      </label>
+
+                      <label className="block">
+                        <span className="block text-xs font-semibold text-[#141413] mb-1">
+                          وصف مختصر (اختياري)
+                        </span>
+                        <input
+                          type="text"
+                          maxLength={FIELD_LIMITS.bundleSubtitleMax}
+                          value={bundleSubtitle}
+                          onChange={(e) => setBundleSubtitle(e.target.value)}
+                          placeholder="مثال: شاملة مذكرات الرياضيات والعلوم واللغتي"
+                          className="w-full px-3 py-2 border border-[#E5E3DC] rounded-lg text-sm focus:outline-none focus:border-[#0F5C4D]"
+                        />
+                      </label>
+                    </div>
+
+                    {/* Notes Multi-Select Picker */}
+                    <div className="bg-[#FAF9F6] border border-[#E5E3DC] rounded-lg p-4 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-[#141413]">
+                          اختر المذكرات المشمولة ({bundleNoteIds.length}/{FIELD_LIMITS.maxBundleNotes})
+                        </span>
+                        {bundleNoteIds.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setBundleNoteIds([])}
+                            className="text-[11px] font-semibold text-red-700 hover:underline"
+                          >
+                            إلغاء تحديد الكل
+                          </button>
+                        )}
+                      </div>
+
+                      {availableGradesForQuickPick.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[11px] text-[#5C5A54]">اختيار سريع لصف:</span>
+                          {availableGradesForQuickPick.map((gLabel) => (
+                            <button
+                              key={gLabel}
+                              type="button"
+                              onClick={() => {
+                                const gradeNoteIds = paidAdminNotes
+                                  .filter((n) => normalizeGradeLabel(n.grade) === gLabel)
+                                  .map((n) => n.id);
+                                setBundleNoteIds((prev) =>
+                                  Array.from(new Set([...prev, ...gradeNoteIds])).slice(
+                                    0,
+                                    FIELD_LIMITS.maxBundleNotes
+                                  )
+                                );
+                              }}
+                              className="px-2 py-1 bg-white border border-[#E5E3DC] hover:border-[#0F5C4D] hover:text-[#0F5C4D] text-[11px] font-semibold rounded-md transition-colors"
+                            >
+                              + {gLabel}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                      <div className="relative">
+                        <Search className="w-3.5 h-3.5 text-[#8E8B82] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          type="search"
+                          value={bundleNoteSearch}
+                          onChange={(e) => setBundleNoteSearch(e.target.value)}
+                          placeholder="ابحث عن مذكرة لإضافتها للباقة..."
+                          className="w-full pr-9 pl-3 py-2 bg-white border border-[#E5E3DC] rounded-lg text-xs focus:outline-none focus:border-[#0F5C4D]"
+                        />
+                      </div>
+
+                      {paidAdminNotes.length < 2 ? (
+                        <p className="text-xs text-[#5C5A54] py-3 text-center">
+                          يجب توفر مذكرتين مدفوعتين على الأقل لإنشاء باقة.
+                        </p>
+                      ) : (
+                        <div className="max-h-56 overflow-y-auto divide-y divide-[#E5E3DC] bg-white border border-[#E5E3DC] rounded-lg">
+                          {filteredBundleChoices.map((n) => {
+                            const checked = bundleNoteIds.includes(n.id);
+                            return (
+                              <label
+                                key={n.id}
+                                className={`flex items-center justify-between gap-3 px-3 py-2.5 cursor-pointer transition-colors ${
+                                  checked ? 'bg-[#0F5C4D]/5' : 'hover:bg-[#FAF9F6]'
+                                }`}
+                              >
+                                <span className="flex items-center gap-2.5 min-w-0">
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={() => handleToggleBundleNote(n.id)}
+                                    className="w-4 h-4 accent-[#0F5C4D] shrink-0"
+                                  />
+                                  <span className="min-w-0">
+                                    <span className="block text-xs font-bold text-[#141413] truncate">
+                                      {n.title}
+                                    </span>
+                                    <span className="block text-[11px] text-[#5C5A54] truncate">
+                                      {normalizeGradeLabel(n.grade)} · {n.subject}
+                                      {!n.isPublished ? ' · مخفية' : ''}
+                                    </span>
+                                  </span>
+                                </span>
+                                <span className="text-xs font-bold font-mono-num text-[#0F5C4D] shrink-0">
+                                  {n.price} {settingsForm.currency}
+                                </span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Discount & Pricing Configuration */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
+                      <div className="space-y-3">
+                        <label className="block">
+                          <span className="block text-xs font-semibold text-[#141413] mb-1">
+                            طريقة تسعير الباقة
+                          </span>
+                          <select
+                            value={bundleDiscountMode}
+                            onChange={(e) =>
+                              setBundleDiscountMode(e.target.value as BundleDiscountMode)
+                            }
+                            className="w-full px-3 py-2 border border-[#E5E3DC] rounded-lg text-sm bg-white focus:outline-none focus:border-[#0F5C4D]"
+                          >
+                            <option value="percent">نسبة خصم مخصصة للباقة (%)</option>
+                            <option value="fixed">سعر نهائي ثابت للباقة</option>
+                            <option value="auto">الخصم التلقائي حسب إعدادات السلة</option>
+                          </select>
+                        </label>
+
+                        {bundleDiscountMode === 'percent' && (
+                          <label className="block">
+                            <span className="block text-xs font-semibold text-[#141413] mb-1">
+                              نسبة الخصم (%)
+                            </span>
+                            <input
+                              type="number"
+                              min={0}
+                              max={90}
+                              required
+                              value={bundleDiscountPercent}
+                              onChange={(e) => setBundleDiscountPercent(e.target.value)}
+                              className="w-full px-3 py-2 border border-[#E5E3DC] rounded-lg text-sm font-mono-num focus:outline-none focus:border-[#0F5C4D]"
+                            />
+                          </label>
+                        )}
+
+                        {bundleDiscountMode === 'fixed' && (
+                          <label className="block">
+                            <span className="block text-xs font-semibold text-[#141413] mb-1">
+                              السعر النهائي للباقة ({settingsForm.currency})
+                            </span>
+                            <input
+                              type="number"
+                              min={0}
+                              max={1000000}
+                              step="any"
+                              required
+                              value={bundleCustomPrice}
+                              onChange={(e) => setBundleCustomPrice(e.target.value)}
+                              placeholder="مثال: 120"
+                              className="w-full px-3 py-2 border border-[#E5E3DC] rounded-lg text-sm font-mono-num focus:outline-none focus:border-[#0F5C4D]"
+                            />
+                          </label>
+                        )}
+
+                        <label className="flex items-center gap-2 cursor-pointer pt-1">
+                          <input
+                            type="checkbox"
+                            checked={bundleIsActive}
+                            onChange={(e) => setBundleIsActive(e.target.checked)}
+                            className="w-4 h-4 accent-[#0F5C4D]"
+                          />
+                          <span className="text-xs font-semibold text-[#141413]">
+                            عرض الباقة للزوار في المتجر
+                          </span>
+                        </label>
+                      </div>
+
+                      {/* Live Pricing Preview Box */}
+                      <div className="bg-[#FAF9F6] border border-[#E5E3DC] rounded-lg p-4 space-y-2 text-xs">
+                        <div className="font-bold text-[#141413] pb-2 border-b border-[#E5E3DC]">
+                          ملخص سعر الباقة المباشر
+                        </div>
+                        <div className="flex items-center justify-between text-[#5C5A54]">
+                          <span>عدد المذكرات المختارة</span>
+                          <span className="font-bold text-[#141413] font-mono-num">
+                            {selectedBundleNotes.length}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between text-[#5C5A54]">
+                          <span>مجموع أسعارها منفردة</span>
+                          <span className="font-mono-num">
+                            {previewPricing.catalogSum} {settingsForm.currency}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between font-extrabold text-sm text-[#0F5C4D] pt-1.5 border-t border-[#E5E3DC]">
+                          <span>السعر النهائي للباقة</span>
+                          <span className="font-mono-num">
+                            {previewPricing.finalTotal} {settingsForm.currency}
+                          </span>
+                        </div>
+                        {previewPricing.totalSavings > 0 && (
+                          <div className="flex items-center justify-between text-[#0F5C4D] font-semibold">
+                            <span>توفير الطالب</span>
+                            <span className="font-mono-num">
+                              {previewPricing.totalSavings} {settingsForm.currency}
+                              {previewPricing.bundleDiscountPercent > 0
+                                ? ` (${previewPricing.bundleDiscountPercent}%)`
+                                : ''}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {bundleFormError && (
+                      <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg p-3">
+                        {bundleFormError}
+                      </p>
+                    )}
+
+                    <button
+                      type="submit"
+                      disabled={savingBundle}
+                      className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 bg-[#141413] hover:bg-[#2A2926] disabled:opacity-60 text-white text-sm font-semibold rounded-lg transition-colors"
+                    >
+                      {savingBundle ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : editingBundleId ? (
+                        <Save className="w-4 h-4" />
+                      ) : (
+                        <Plus className="w-4 h-4" />
+                      )}
+                      <span>
+                        {savingBundle
+                          ? 'جارٍ الحفظ...'
+                          : editingBundleId
+                          ? 'حفظ تعديلات الباقة'
+                          : 'حفظ ونشر الباقة'}
+                      </span>
+                    </button>
+                  </form>
+                </div>
+              ) : (
+                <>
+                  {/* Custom Bundles Section */}
+                  <div className="bg-white border border-[#E5E3DC] rounded-xl p-5 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <h2 className="text-base font-bold text-[#141413] inline-flex items-center gap-2">
+                          <Package className="w-4 h-4 text-[#0F5C4D]" />
+                          <span>الباقات المخصصة ({adminBundles.length})</span>
+                        </h2>
+                        <p className="text-xs text-[#5C5A54] mt-0.5">
+                          أنشئ باقات تجمع أي مذكرات تختارها وحدد لها خصماً أو سعراً خاصاً أو احذفها في أي وقت.
+                        </p>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          resetBundleForm();
+                          setShowBundleForm(true);
+                        }}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
+                      >
+                        <Plus className="w-4 h-4" />
+                        <span>إضافة باقة جديدة</span>
+                      </button>
+                    </div>
+
+                    {bundleStatusMsg && (
+                      <p className="text-xs font-medium text-[#0F5C4D] bg-[#0F5C4D]/10 rounded-lg p-3">
+                        {bundleStatusMsg}
+                      </p>
+                    )}
+
+                    {loadingBundles ? (
+                      <div className="py-8 text-center">
+                        <Loader2 className="w-5 h-5 animate-spin text-[#0F5C4D] mx-auto mb-2" />
+                        <p className="text-xs text-[#5C5A54]">جارٍ تحميل الباقات...</p>
+                      </div>
+                    ) : adminBundles.length === 0 ? (
+                      <div className="bg-[#FAF9F6] border border-dashed border-[#E5E3DC] rounded-xl p-8 text-center space-y-2.5">
+                        <p className="text-sm font-bold text-[#141413]">
+                          لا توجد باقات مخصصة مضافة يدوياً بعد
+                        </p>
+                        <p className="text-xs text-[#5C5A54] max-w-md mx-auto">
+                          يمكنك إضافة باقة مخصصة جديدة لأي مذكرات أو تحويل أي من باقات الصفوف التلقائية أدناه لتعديلها.
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="space-y-2.5">
+                        {adminBundles.map((bundle) => {
+                          const resolvedNotes = (bundle.noteIds || [])
+                            .map((id) => notesById.get(id))
+                            .filter((n): n is StudyNote => Boolean(n));
+                          const bPricing = calculateBundlePricing(
+                            bundle,
+                            resolvedNotes,
+                            settingsForm,
+                            paidAdminNotes
+                          );
+                          return (
+                            <div
+                              key={bundle.id}
+                              className="bg-[#FAF9F6] border border-[#E5E3DC] rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                            >
+                              <div className="min-w-0 space-y-1">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <h3 className="text-sm font-bold text-[#141413] truncate">
+                                    {bundle.title}
+                                  </h3>
+                                  <span
+                                    className={`text-[11px] font-semibold ${
+                                      bundle.isActive ? 'text-[#0F5C4D]' : 'text-amber-700'
+                                    }`}
+                                  >
+                                    {bundle.isActive ? 'مفعّلة' : 'مخفية'}
+                                  </span>
+                                </div>
+                                {bundle.subtitle && (
+                                  <p className="text-xs text-[#5C5A54] truncate">
+                                    {bundle.subtitle}
+                                  </p>
+                                )}
+                                <div className="text-xs text-[#5C5A54] flex flex-wrap items-center gap-1.5 font-mono-num">
+                                  <span>{resolvedNotes.length} مذكرات</span>
+                                  <span aria-hidden="true">·</span>
+                                  <span className="font-bold text-[#0F5C4D]">
+                                    {bPricing.finalTotal} {settingsForm.currency}
+                                  </span>
+                                  {bPricing.originalSum > bPricing.finalTotal && (
+                                    <span className="line-through text-[#8E8B82]">
+                                      {bPricing.originalSum} {settingsForm.currency}
+                                    </span>
+                                  )}
+                                  {bPricing.bundleDiscountPercent > 0 && (
+                                    <>
+                                      <span aria-hidden="true">·</span>
+                                      <span className="text-[#0F5C4D] font-semibold">
+                                        خصم {bPricing.bundleDiscountPercent}%
+                                      </span>
+                                    </>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleBundleActive(bundle)}
+                                  title={bundle.isActive ? 'إخفاء عن المتجر' : 'إظهار في المتجر'}
+                                  className="p-2 text-[#5C5A54] hover:text-[#141413] hover:bg-white rounded-lg transition-colors"
+                                >
+                                  {bundle.isActive ? (
+                                    <EyeOff className="w-4 h-4" />
+                                  ) : (
+                                    <Eye className="w-4 h-4 text-[#0F5C4D]" />
+                                  )}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleEditBundle(bundle)}
+                                  title="تعديل الباقة"
+                                  className="p-2 text-[#5C5A54] hover:text-[#0F5C4D] hover:bg-white rounded-lg transition-colors"
+                                >
+                                  <Pencil className="w-4 h-4" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setPendingDeleteTarget({ type: 'bundle', bundle })}
+                                  title="حذف الباقة"
+                                  className="p-2 text-[#5C5A54] hover:text-red-700 hover:bg-red-50 rounded-lg transition-colors"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Auto-Detected Grade Bundles Control */}
+                  <div className="bg-white border border-[#E5E3DC] rounded-xl p-5 space-y-4">
+                    <div className="pb-3 border-b border-[#E5E3DC]">
+                      <h3 className="text-base font-bold text-[#141413]">
+                        باقات الصفوف التلقائية ({autoGradeEntries.length})
+                      </h3>
+                      <p className="text-xs text-[#5C5A54] mt-0.5">
+                        يُولّد المتجر تلقائياً باقة لأي صف يحتوي على مذكرتين مدفوعتين فأكثر. يمكنك إخفاء/حذف أي باقة تلقائية أو تخصيصها كباقة مستقلة.
+                      </p>
+                    </div>
+
+                    {autoGradeEntries.length === 0 ? (
+                      <p className="text-xs text-[#5C5A54] py-4 text-center">
+                        لا توجد باقات صفوف تلقائية حالياً (تظهر عند توفر مذكرتين مدفوعتين منشورتين في نفس الصف).
+                      </p>
+                    ) : (
+                      <div className="space-y-2.5">
+                        {autoGradeEntries.map((entry) => (
+                          <div
+                            key={entry.gradeLabel}
+                            className={`border rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                              entry.isHidden
+                                ? 'bg-[#FAF9F6] border-dashed border-[#E5E3DC] opacity-85'
+                                : 'bg-white border-[#E5E3DC]'
+                            }`}
+                          >
+                            <div className="min-w-0 space-y-0.5">
+                              <div className="flex items-center gap-2">
+                                <span className="text-sm font-bold text-[#141413]">
+                                  باقة {entry.gradeLabel}
+                                </span>
+                                <span
+                                  className={`text-[11px] font-semibold ${
+                                    entry.isHidden ? 'text-red-700' : 'text-[#0F5C4D]'
+                                  }`}
+                                >
+                                  {entry.isHidden ? 'محذوفة من العرض' : 'تظهر تلقائياً'}
+                                </span>
+                              </div>
+                              <div className="text-xs text-[#5C5A54] font-mono-num">
+                                {entry.notes.length} مذكرات · السعر التلقائي: {entry.pricing.finalTotal}{' '}
+                                {settingsForm.currency}
+                              </div>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleCustomizeAutoBundle(entry.gradeLabel, entry.notes)
+                                }
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
+                              >
+                                <Pencil className="w-3.5 h-3.5 text-[#0F5C4D]" />
+                                <span>تخصيص وتعديل</span>
+                              </button>
+
+                              {entry.isHidden ? (
+                                <button
+                                  type="button"
+                                  disabled={savingSettings}
+                                  onClick={() => handleRestoreAutoBundle(entry.gradeLabel)}
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0F5C4D] hover:bg-[#0A4237] disabled:opacity-60 text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
+                                >
+                                  <RotateCcw className="w-3.5 h-3.5" />
+                                  <span>استعادة للعرض</span>
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={savingSettings}
+                                  onClick={() =>
+                                    setPendingDeleteTarget({
+                                      type: 'autoBundle',
+                                      gradeLabel: entry.gradeLabel,
+                                    })
+                                  }
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-red-200 hover:bg-red-50 text-red-700 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <span>حذف من المتجر</span>
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+          );
+        })()
       ) : activeTab === 'codes' ? (
         /* Simple Post-Transfer Download Codes Generator & Manager */
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
@@ -2267,6 +3431,52 @@ export function SellerDashboard({
               <p className="text-xs text-[#5C5A54] mt-1">
                 يمكنك اختيار مذكرة واحدة أو عدة مذكرات (لطلبات السلة) لإصدار رمز تحميل واحد يحمّل به الطالب كل ما طلبه.
               </p>
+            </div>
+
+            {/* Paste WhatsApp Order Message for Auto-Selection */}
+            <div className="bg-[#FAF9F6] border border-[#E5E3DC] rounded-lg p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-[#141413]">
+                  تحديد تلقائي من رسالة واتساب
+                </span>
+                {whatsappOrderText && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setWhatsappOrderText('');
+                      setWhatsappParseStatus('');
+                    }}
+                    className="text-[11px] font-semibold text-[#5C5A54] hover:text-[#141413]"
+                  >
+                    مسح
+                  </button>
+                )}
+              </div>
+              <textarea
+                rows={2}
+                value={whatsappOrderText}
+                onChange={(e) => {
+                  setWhatsappOrderText(e.target.value);
+                  if (whatsappParseStatus) setWhatsappParseStatus('');
+                }}
+                placeholder="ألصق رسالة طلب الطالب من واتساب هنا ليتم تحديد المذكرات تلقائياً..."
+                className="w-full px-2.5 py-1.5 bg-white border border-[#E5E3DC] rounded-md text-xs leading-relaxed focus:outline-none focus:border-[#0F5C4D]"
+              />
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={handleAutoSelectFromWhatsApp}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#141413] hover:bg-[#0F5C4D] text-white text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap"
+                >
+                  <Sparkles className="w-3 h-3" />
+                  <span>تحديد تلقائي من الرسالة</span>
+                </button>
+                {whatsappParseStatus && (
+                  <span className="text-[11px] font-semibold text-[#0F5C4D]">
+                    {whatsappParseStatus}
+                  </span>
+                )}
+              </div>
             </div>
 
             <div className="space-y-2">
@@ -2483,36 +3693,126 @@ export function SellerDashboard({
           </form>
 
           <div className="lg:col-span-7 space-y-4">
-            <h2 className="text-base font-bold text-[#141413]">
-              الأكواد الصادرة ({downloadCodes.length})
-            </h2>
+            {(() => {
+              const nowMs = Date.now();
+              const searchLower = issuedCodeSearch.trim().toLowerCase();
+              const searchNoHyphen = issuedCodeSearch.replace(/[\s-]+/g, '').toLowerCase();
 
-            {loadingCodes ? (
-              <div className="bg-white border border-[#E5E3DC] rounded-xl p-10 text-center">
-                <Loader2 className="w-6 h-6 animate-spin text-[#0F5C4D] mx-auto mb-2" />
-                <p className="text-xs text-[#5C5A54]">جارٍ تحميل الأكواد...</p>
-              </div>
-            ) : downloadCodes.length === 0 ? (
-              <div className="bg-white border border-[#E5E3DC] rounded-xl p-10 text-center">
-                <p className="text-sm font-medium text-[#141413] mb-1">لا توجد أكواد صادرة بعد</p>
-                <p className="text-xs text-[#5C5A54]">
-                  أنشئ أول كود تحميل من النموذج المجاور بعد تأكيد تحويل الطالب.
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-2.5">
-                {downloadCodes.map((item) => {
-                  const expired = item.expiresAtMs > 0 && item.expiresAtMs <= Date.now();
-                  const isStoppedAfterDownload = item.isRevoked && item.usedCount > 0;
-                  const statusLabel = isStoppedAfterDownload
-                    ? `تم التحميل (${item.usedCount}) · متوقف`
-                    : item.isRevoked
-                    ? 'موقوف'
-                    : expired
-                    ? 'منتهي الصلاحية'
-                    : 'نشط · متاح للتحميل';
-                  const isActiveNow = !item.isRevoked && !expired;
-                  const formatted = formatDownloadCodeDisplay(item.code);
+              const filteredCodes = downloadCodes.filter((item) => {
+                const expired = item.expiresAtMs > 0 && item.expiresAtMs <= nowMs;
+                const isStoppedAfterDownload = item.isRevoked && item.usedCount > 0;
+                const isActiveNow = !item.isRevoked && !expired;
+
+                if (issuedCodeStatusFilter === 'active' && !isActiveNow) return false;
+                if (issuedCodeStatusFilter === 'used' && !isStoppedAfterDownload) return false;
+                if (issuedCodeStatusFilter === 'inactive' && (isActiveNow || isStoppedAfterDownload)) {
+                  return false;
+                }
+
+                if (!searchLower) return true;
+                const matchesCode =
+                  item.code.toLowerCase().includes(searchNoHyphen) ||
+                  formatDownloadCodeDisplay(item.code).toLowerCase().includes(searchLower);
+                const matchesBuyer = (item.buyerLabel || '').toLowerCase().includes(searchLower);
+                const matchesTitle = item.noteTitle.toLowerCase().includes(searchLower);
+                const matchesItems = (item.items || []).some((it) =>
+                  it.noteTitle.toLowerCase().includes(searchLower)
+                );
+                return matchesCode || matchesBuyer || matchesTitle || matchesItems;
+              });
+
+              return (
+                <>
+                  <div className="bg-white border border-[#E5E3DC] rounded-xl p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h2 className="text-base font-bold text-[#141413]">
+                        الأكواد الصادرة ({filteredCodes.length}
+                        {filteredCodes.length !== downloadCodes.length
+                          ? ` من ${downloadCodes.length}`
+                          : ''}
+                        )
+                      </h2>
+                      <button
+                        type="button"
+                        onClick={loadDownloadCodes}
+                        disabled={loadingCodes}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
+                      >
+                        <RotateCcw className={`w-3.5 h-3.5 ${loadingCodes ? 'animate-spin' : ''}`} />
+                        <span>تحديث</span>
+                      </button>
+                    </div>
+
+                    {downloadCodes.length > 0 && (
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-[#F2EFE9]">
+                        <div className="relative flex-1">
+                          <Search className="w-3.5 h-3.5 text-[#8E8B82] absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <input
+                            type="search"
+                            value={issuedCodeSearch}
+                            onChange={(e) => setIssuedCodeSearch(e.target.value)}
+                            placeholder="بحث بالكود أو اسم الطالب أو المذكرة..."
+                            className="w-full pr-8 pl-2.5 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] rounded-lg text-xs focus:outline-none focus:border-[#0F5C4D]"
+                          />
+                        </div>
+
+                        <div className="flex items-center gap-1 p-1 bg-[#F2EFE9] rounded-lg overflow-x-auto shrink-0">
+                          {(
+                            [
+                              { id: 'all', label: 'الكل' },
+                              { id: 'active', label: 'نشط' },
+                              { id: 'used', label: 'تم التحميل' },
+                              { id: 'inactive', label: 'موقوف / منتهي' },
+                            ] as const
+                          ).map((st) => (
+                            <button
+                              key={st.id}
+                              type="button"
+                              onClick={() => setIssuedCodeStatusFilter(st.id)}
+                              className={`px-2 py-1 text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap ${
+                                issuedCodeStatusFilter === st.id
+                                  ? 'bg-white text-[#141413] shadow-sm'
+                                  : 'text-[#5C5A54] hover:text-[#141413]'
+                              }`}
+                            >
+                              {st.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {loadingCodes ? (
+                    <div className="bg-white border border-[#E5E3DC] rounded-xl p-10 text-center">
+                      <Loader2 className="w-6 h-6 animate-spin text-[#0F5C4D] mx-auto mb-2" />
+                      <p className="text-xs text-[#5C5A54]">جارٍ تحميل الأكواد...</p>
+                    </div>
+                  ) : downloadCodes.length === 0 ? (
+                    <div className="bg-white border border-[#E5E3DC] rounded-xl p-10 text-center">
+                      <p className="text-sm font-medium text-[#141413] mb-1">لا توجد أكواد صادرة بعد</p>
+                      <p className="text-xs text-[#5C5A54]">
+                        أنشئ أول كود تحميل من النموذج المجاور بعد تأكيد تحويل الطالب.
+                      </p>
+                    </div>
+                  ) : filteredCodes.length === 0 ? (
+                    <div className="bg-white border border-[#E5E3DC] rounded-xl p-8 text-center">
+                      <p className="text-sm font-medium text-[#141413]">لا توجد أكواد مطابقة للبحث</p>
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {filteredCodes.map((item) => {
+                        const expired = item.expiresAtMs > 0 && item.expiresAtMs <= nowMs;
+                        const isStoppedAfterDownload = item.isRevoked && item.usedCount > 0;
+                        const statusLabel = isStoppedAfterDownload
+                          ? `تم التحميل (${item.usedCount}) · متوقف`
+                          : item.isRevoked
+                          ? 'موقوف'
+                          : expired
+                          ? 'منتهي الصلاحية'
+                          : 'نشط · متاح للتحميل';
+                        const isActiveNow = !item.isRevoked && !expired;
+                        const formatted = formatDownloadCodeDisplay(item.code);
 
                   return (
                     <div
@@ -2591,7 +3891,13 @@ export function SellerDashboard({
                         </button>
                         <button
                           type="button"
-                          onClick={() => handleDeleteDownloadCode(item.code)}
+                          onClick={() =>
+                            setPendingDeleteTarget({
+                              type: 'code',
+                              code: item.code,
+                              label: formatted,
+                            })
+                          }
                           title="حذف الكود"
                           className="p-1.5 text-[#5C5A54] hover:text-red-700 hover:bg-red-50 rounded-md"
                         >
@@ -2600,9 +3906,12 @@ export function SellerDashboard({
                       </div>
                     </div>
                   );
-                })}
-              </div>
-            )}
+                      })}
+                    </div>
+                  )}
+                </>
+              );
+            })()}
           </div>
         </div>
       ) : activeTab === 'stages' ? (
@@ -3227,6 +4536,19 @@ export function SellerDashboard({
             dailyVisits[0] || { dateKey: '', label: '—', visitCount: 0, uniqueVisitorCount: 0 }
           );
 
+          const weekTotalDownloads = dailyDownloads.reduce((sum, d) => sum + d.downloadCount, 0);
+          const maxDailyDownloads = Math.max(1, ...dailyDownloads.map((d) => d.downloadCount));
+          const peakDownloadDay = dailyDownloads.reduce(
+            (best, cur) => (cur.downloadCount > best.downloadCount ? cur : best),
+            dailyDownloads[0] || {
+              dateKey: '',
+              label: '—',
+              downloadCount: 0,
+              paidCount: 0,
+              freeCount: 0,
+            }
+          );
+
           const rankedNotes = [...adminNotes].sort((a, b) => {
             const viewDiff = (noteViewCounts[b.id] || 0) - (noteViewCounts[a.id] || 0);
             if (viewDiff !== 0) return viewDiff;
@@ -3430,10 +4752,10 @@ export function SellerDashboard({
                 </div>
               </div>
 
-              {/* Daily 7-Day Trend + Extra Performance Insights */}
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+              {/* Daily 7-Day Trends: Visits & Downloads */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 {/* 7-Day Store Visits Chart */}
-                <div className="lg:col-span-7 bg-white border border-[#E5E3DC] rounded-xl p-5 space-y-4">
+                <div className="bg-white border border-[#E5E3DC] rounded-xl p-5 space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#E5E3DC]">
                     <div className="flex items-center gap-2">
                       <Calendar className="w-4 h-4 text-[#0F5C4D]" />
@@ -3489,10 +4811,77 @@ export function SellerDashboard({
                   </div>
                 </div>
 
-                {/* Extra Store Insights Card */}
-                <div className="lg:col-span-5 bg-white border border-[#E5E3DC] rounded-xl p-5 space-y-4">
-                  <div className="pb-3 border-b border-[#E5E3DC]">
-                    <h3 className="text-sm font-bold text-[#141413]">معلومات إضافية عن التفاعل</h3>
+                {/* 7-Day Daily Downloads Chart */}
+                <div className="bg-white border border-[#E5E3DC] rounded-xl p-5 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#E5E3DC]">
+                    <div className="flex items-center gap-2">
+                      <Download className="w-4 h-4 text-[#0F5C4D]" />
+                      <h3 className="text-sm font-bold text-[#141413]">
+                        حركة التحميل خلال آخر 7 أيام
+                      </h3>
+                    </div>
+                    <div className="text-xs text-[#5C5A54] font-mono-num tabular-nums">
+                      إجمالي الأسبوع: <strong className="text-[#141413]">{weekTotalDownloads}</strong> ·
+                      الأعلى:{' '}
+                      <strong className="text-[#0F5C4D]">
+                        {peakDownloadDay.label} ({peakDownloadDay.downloadCount})
+                      </strong>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-7 gap-2 items-end pt-3">
+                    {dailyDownloads.map((day) => {
+                      const barHeight =
+                        day.downloadCount > 0
+                          ? Math.max(12, Math.round((day.downloadCount / maxDailyDownloads) * 80))
+                          : 4;
+                      const isToday = day.label === 'اليوم';
+                      return (
+                        <div key={day.dateKey} className="flex flex-col items-center gap-1.5">
+                          <span className="text-[11px] font-bold font-mono-num tabular-nums text-[#141413]">
+                            {day.downloadCount}
+                          </span>
+                          <div className="w-full h-24 flex items-end justify-center bg-[#FAF9F6] rounded-lg px-1.5 py-1 border border-[#F2EFE9]">
+                            <svg
+                              className="w-full h-20 block"
+                              viewBox="0 0 24 80"
+                              preserveAspectRatio="none"
+                              aria-label={`${day.label}: ${day.downloadCount} تحميل`}
+                            >
+                              <rect
+                                x="2"
+                                y={80 - barHeight}
+                                width="20"
+                                height={barHeight}
+                                rx="4"
+                                fill={
+                                  isToday
+                                    ? '#0F5C4D'
+                                    : day.downloadCount > 0
+                                    ? '#5C9486'
+                                    : '#E5E3DC'
+                                }
+                              />
+                            </svg>
+                          </div>
+                          <span
+                            className={`text-[11px] truncate max-w-full ${
+                              isToday ? 'font-bold text-[#0F5C4D]' : 'text-[#5C5A54]'
+                            }`}
+                          >
+                            {day.label}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              {/* Extra Store Insights Card */}
+              <div className="bg-white border border-[#E5E3DC] rounded-xl p-5 space-y-4">
+                <div className="pb-3 border-b border-[#E5E3DC]">
+                  <h3 className="text-sm font-bold text-[#141413]">معلومات إضافية عن التفاعل</h3>
                     <p className="text-xs text-[#5C5A54] mt-0.5">
                       مؤشرات أداء المتجر والمذكرات والأكواد
                     </p>
@@ -3537,7 +4926,6 @@ export function SellerDashboard({
                     </div>
                   </div>
                 </div>
-              </div>
 
               {/* Ranked Most Viewed / Opened Notes */}
               <div className="bg-white border border-[#E5E3DC] rounded-xl p-5 space-y-4">
@@ -3945,6 +5333,128 @@ export function SellerDashboard({
         </div>
       )}
       </div>
+
+      {/* Delete Confirmation Modal (Prevents accidental single-click deletion) */}
+      {pendingDeleteTarget && (
+        <div
+          className="fixed inset-0 z-50 bg-[#141413]/70 backdrop-blur-sm flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="تأكيد الحذف"
+          onClick={() => {
+            if (!deletingTarget) setPendingDeleteTarget(null);
+          }}
+        >
+          <div
+            className="bg-white border border-[#E5E3DC] rounded-xl w-full max-w-sm p-6 shadow-xl relative"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              disabled={deletingTarget}
+              onClick={() => setPendingDeleteTarget(null)}
+              aria-label="إغلاق"
+              className="absolute left-4 top-4 p-1.5 text-[#5C5A54] hover:text-[#141413] hover:bg-[#F2EFE9] rounded-lg disabled:opacity-50"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="w-11 h-11 rounded-full bg-red-50 text-red-600 flex items-center justify-center mx-auto mb-3">
+              <AlertTriangle className="w-5 h-5" />
+            </div>
+
+            <h3 className="text-base font-bold text-[#141413] text-center mb-2">
+              {pendingDeleteTarget.type === 'note'
+                ? 'تأكيد حذف المذكرة'
+                : pendingDeleteTarget.type === 'bundle'
+                ? 'تأكيد حذف الباقة'
+                : pendingDeleteTarget.type === 'autoBundle'
+                ? 'تأكيد إزالة الباقة التلقائية'
+                : 'تأكيد حذف الكود'}
+            </h3>
+
+            <p className="text-xs text-[#5C5A54] text-center leading-relaxed mb-5">
+              {pendingDeleteTarget.type === 'note' ? (
+                <>
+                  هل أنت متأكد من حذف المذكرة{' '}
+                  <strong className="text-[#141413]">«{pendingDeleteTarget.note.title}»</strong>{' '}
+                  نهائياً؟ لا يمكن التراجع عن هذه الخطوة بعد التأكيد.
+                </>
+              ) : pendingDeleteTarget.type === 'bundle' ? (
+                <>
+                  هل أنت متأكد من حذف الباقة{' '}
+                  <strong className="text-[#141413]">«{pendingDeleteTarget.bundle.title}»</strong>{' '}
+                  نهائياً؟ لا يؤثر حذف الباقة على المذكرات الفردية داخلها.
+                </>
+              ) : pendingDeleteTarget.type === 'autoBundle' ? (
+                <>
+                  هل تريد إزالة{' '}
+                  <strong className="text-[#141413]">
+                    «باقة {pendingDeleteTarget.gradeLabel}»
+                  </strong>{' '}
+                  من قسم الباقات في المتجر؟ يمكنك استعادتها لاحقاً في أي وقت من لوحة التحكم.
+                </>
+              ) : (
+                <>
+                  هل أنت متأكد من حذف كود التحميل{' '}
+                  <strong dir="ltr" className="font-mono-num text-[#141413]">
+                    {pendingDeleteTarget.label}
+                  </strong>
+                  ؟ لن يتمكن الطالب من استخدامه بعد الحذف.
+                </>
+              )}
+            </p>
+
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                disabled={deletingTarget}
+                onClick={async () => {
+                  if (!pendingDeleteTarget || deletingTarget) return;
+                  setDeletingTarget(true);
+                  try {
+                    if (pendingDeleteTarget.type === 'note') {
+                      await handleDeleteNote(pendingDeleteTarget.note);
+                    } else if (pendingDeleteTarget.type === 'bundle') {
+                      await handleDeleteBundle(pendingDeleteTarget.bundle);
+                    } else if (pendingDeleteTarget.type === 'autoBundle') {
+                      await handleHideAutoBundle(pendingDeleteTarget.gradeLabel);
+                    } else {
+                      await handleDeleteDownloadCode(pendingDeleteTarget.code);
+                    }
+                    setPendingDeleteTarget(null);
+                  } finally {
+                    setDeletingTarget(false);
+                  }
+                }}
+                className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white text-xs font-bold rounded-lg transition-colors"
+              >
+                {deletingTarget ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Trash2 className="w-4 h-4" />
+                )}
+                <span>
+                  {deletingTarget
+                    ? 'جارٍ الحذف...'
+                    : pendingDeleteTarget.type === 'autoBundle'
+                    ? 'نعم، أزل من المتجر'
+                    : 'نعم، احذف'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                disabled={deletingTarget}
+                onClick={() => setPendingDeleteTarget(null)}
+                className="flex-1 px-4 py-2.5 bg-[#FAF9F6] hover:bg-[#F2EFE9] border border-[#E5E3DC] text-[#141413] text-xs font-semibold rounded-lg transition-colors disabled:opacity-50"
+              >
+                إلغاء
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

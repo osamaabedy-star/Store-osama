@@ -1,44 +1,51 @@
+import crypto from 'node:crypto';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { FieldValue, Timestamp } from 'firebase-admin/firestore';
+import {
+  FirebaseAdminConfigError,
+  getAdminAuth,
+  getAdminDb,
+  getAdminStorage,
+  getResolvedStorageBucketName,
+  isFirebaseAdminConfigured,
+  loadFirebaseRuntimeConfig,
+} from './_firebaseAdmin.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { IncomingMessage, ServerResponse } from 'node:http';
 
 export const ADMIN_EMAIL = 'osamaabedy@gmail.com';
 export const MAX_PREVIEW_PAGES = 7;
 export const MAX_PDF_BYTES = 28 * 1024 * 1024; // 28MB
-const FALLBACK_FIREBASE_PROJECT_ID = 'project-2bfbe41f-0137-4512-aef';
-const FALLBACK_FIRESTORE_DATABASE_ID = 'ai-studio-14083814-f88c-4e8a-af6e-3199687c7ad7';
-const FALLBACK_FIREBASE_API_KEY = 'AIzaSyBmcuxJRYuBcTnX6CXKH9vMe5T9MSuVAhA';
+export const SIGNED_URL_TTL_SECONDS = 120; // 2 minutes short-lived URL
+const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
-interface FirebaseAppletConfig {
-  projectId?: string;
-  firestoreDatabaseId?: string;
-  apiKey?: string;
-}
+const FALLBACK_FIREBASE_API_KEY = 'AIzaSyBmcuxJRYuBcTnX6CXKH9vMe5T9MSuVAhA';
 
 export function loadFirebaseClientConfig(): {
   projectId: string;
   firestoreDatabaseId: string;
   apiKey: string;
+  storageBucket: string;
 } {
+  const runtimeCfg = loadFirebaseRuntimeConfig();
+  let apiKey = FALLBACK_FIREBASE_API_KEY;
+
   const candidates = [path.resolve(process.cwd(), 'firebase-applet-config.json')];
   try {
     const currentDir = path.dirname(fileURLToPath(import.meta.url));
     candidates.push(path.resolve(currentDir, '..', 'firebase-applet-config.json'));
   } catch {
-    // Fallback cleanly if import.meta.url is unavailable in bundled runtimes
+    // Ignore when import.meta.url is unavailable
   }
 
   for (const cfgPath of candidates) {
     try {
       if (fs.existsSync(cfgPath)) {
-        const raw = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as FirebaseAppletConfig;
-        if (raw.projectId && raw.projectId !== 'remixed-project-id') {
-          return {
-            projectId: process.env.FIREBASE_PROJECT_ID || raw.projectId,
-            firestoreDatabaseId: raw.firestoreDatabaseId || FALLBACK_FIRESTORE_DATABASE_ID,
-            apiKey: raw.apiKey || FALLBACK_FIREBASE_API_KEY,
-          };
+        const raw = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as { apiKey?: string };
+        if (raw.apiKey) {
+          apiKey = raw.apiKey;
+          break;
         }
       }
     } catch {
@@ -47,64 +54,89 @@ export function loadFirebaseClientConfig(): {
   }
 
   return {
-    projectId: process.env.FIREBASE_PROJECT_ID || FALLBACK_FIREBASE_PROJECT_ID,
-    firestoreDatabaseId: FALLBACK_FIRESTORE_DATABASE_ID,
-    apiKey: FALLBACK_FIREBASE_API_KEY,
+    projectId: runtimeCfg.projectId,
+    firestoreDatabaseId: runtimeCfg.firestoreDatabaseId,
+    storageBucket: runtimeCfg.storageBucket,
+    apiKey,
   };
 }
 
 export function loadFirebaseProjectId(): string {
-  if (process.env.FIREBASE_PROJECT_ID) {
-    return process.env.FIREBASE_PROJECT_ID;
+  return loadFirebaseRuntimeConfig().projectId;
+}
+
+export type AdminAuthVerificationResult =
+  | { ok: true; uid: string; email: string }
+  | { ok: false; status: 401 | 403 | 503; error: string };
+
+export async function requireAdminBearerToken(
+  authHeader: string | string[] | undefined
+): Promise<AdminAuthVerificationResult> {
+  const raw = Array.isArray(authHeader) ? authHeader[0] : authHeader;
+  if (!raw || !raw.startsWith('Bearer ')) {
+    return {
+      ok: false,
+      status: 401,
+      error: 'غير مصرح. يرجى تسجيل الدخول بحساب البائع المعتمد.',
+    };
   }
-  return loadFirebaseClientConfig().projectId;
+  const idToken = raw.slice('Bearer '.length).trim();
+  if (!idToken) {
+    return {
+      ok: false,
+      status: 401,
+      error: 'غير مصرح. رمز الدخول مفقود.',
+    };
+  }
+
+  try {
+    const auth = getAdminAuth();
+    // Strictly check token revocation against Firebase Auth backend
+    const decoded = await auth.verifyIdToken(idToken, true);
+    if (!decoded.uid || !decoded.email || decoded.email_verified !== true) {
+      return {
+        ok: false,
+        status: 403,
+        error: 'الحساب غير مفعّل أو البريد الإلكتروني غير مؤكد.',
+      };
+    }
+    if (decoded.email.toLowerCase() !== ADMIN_EMAIL) {
+      return {
+        ok: false,
+        status: 403,
+        error: 'هذه العملية مخصصة لحساب المدير فقط.',
+      };
+    }
+    return { ok: true, uid: decoded.uid, email: decoded.email };
+  } catch (err) {
+    if (err instanceof FirebaseAdminConfigError) {
+      return {
+        ok: false,
+        status: 503,
+        error: err.message,
+      };
+    }
+    return {
+      ok: false,
+      status: 401,
+      error: 'انتهت صلاحية الجلسة أو تم إبطال رمز الدخول. يرجى إعادة تسجيل الدخول.',
+    };
+  }
 }
 
 export async function verifyBearerToken(
   authHeader: string | string[] | undefined
 ): Promise<{ uid: string; email: string } | null> {
-  const raw = Array.isArray(authHeader) ? authHeader[0] : authHeader;
-  if (!raw || !raw.startsWith('Bearer ')) return null;
-  const idToken = raw.slice('Bearer '.length).trim();
-  if (!idToken) return null;
+  const res = await requireAdminBearerToken(authHeader);
+  return res.ok ? { uid: res.uid, email: res.email } : null;
+}
 
-  const cfg = loadFirebaseClientConfig();
-  if (!cfg.apiKey) return null;
-
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 8000);
-  try {
-    const response = await fetch(
-      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(cfg.apiKey)}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: controller.signal,
-        body: JSON.stringify({ idToken }),
-      }
-    );
-    if (!response.ok) return null;
-
-    const payload = (await response.json()) as {
-      users?: Array<{
-        localId?: string;
-        email?: string;
-        emailVerified?: boolean;
-        disabled?: boolean;
-      }>;
-    };
-
-    const user = payload.users?.[0];
-    if (!user || user.disabled || !user.email || !user.emailVerified || !user.localId) {
-      return null;
-    }
-    if (user.email.toLowerCase() !== ADMIN_EMAIL) return null;
-    return { uid: user.localId, email: user.email };
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timeout);
+export function generateServerDownloadCode(length = 8): string {
+  let out = '';
+  for (let i = 0; i < length; i++) {
+    out += CODE_ALPHABET[crypto.randomInt(0, CODE_ALPHABET.length)];
   }
+  return out;
 }
 
 export function extractDriveSource(
@@ -179,6 +211,20 @@ export function isAllowedDriveDownloadHost(urlStr: string): boolean {
     );
   } catch {
     return false;
+  }
+}
+
+export function isForbiddenExternalDriveUrl(urlStr: string): boolean {
+  try {
+    const host = new URL(urlStr).hostname.toLowerCase();
+    return (
+      host === 'drive.google.com' ||
+      host === 'docs.google.com' ||
+      host === 'drive.usercontent.google.com' ||
+      host.endsWith('.googleusercontent.com')
+    );
+  } catch {
+    return true;
   }
 }
 
@@ -259,10 +305,10 @@ export async function fetchLimitedBuffer(urlStr: string, depth = 0): Promise<Buf
   }
 }
 
-
 export function sendNodeJson(res: ServerResponse, statusCode: number, data: unknown): void {
   res.statusCode = statusCode;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
   res.end(JSON.stringify(data));
 }
 
@@ -293,53 +339,243 @@ export async function readNodeJsonBody(
   }
 }
 
-interface FirestoreMapValue {
-  fields?: Record<string, { stringValue?: string }>;
+export function sanitizeStoragePath(storagePath: unknown): string {
+  if (typeof storagePath !== 'string') return '';
+  const clean = storagePath.trim().replace(/^\/+/, '');
+  if (!clean || clean.length > 300) return '';
+  if (clean.includes('..') || !/^private-notes\/[a-zA-Z0-9_-]+\/[a-zA-Z0-9._-]+$/.test(clean)) {
+    return '';
+  }
+  return clean;
 }
 
-interface FirestoreRestDoc {
-  name?: string;
-  updateTime?: string;
-  fields?: {
-    noteId?: { stringValue?: string };
-    noteTitle?: { stringValue?: string };
-    driveUrl?: { stringValue?: string };
-    items?: {
-      arrayValue?: {
-        values?: Array<{ mapValue?: FirestoreMapValue }>;
-      };
+export function buildPrivateStoragePath(noteId: string, fileId?: string): string {
+  const safeNoteId = noteId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 100) || 'note';
+  const safeFileId = (fileId || 'source').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120) || 'source';
+  return `private-notes/${safeNoteId}/${safeFileId}.pdf`;
+}
+
+export async function storageFileExists(storagePath: string): Promise<boolean> {
+  const clean = sanitizeStoragePath(storagePath);
+  if (!clean) return false;
+  const bucketName = getResolvedStorageBucketName();
+  if (!bucketName) return false;
+  const bucket = getAdminStorage().bucket(bucketName);
+  const [exists] = await bucket.file(clean).exists();
+  return Boolean(exists);
+}
+
+export async function uploadPrivatePdfToStorage(
+  storagePath: string,
+  pdfBuffer: Buffer
+): Promise<void> {
+  const clean = sanitizeStoragePath(storagePath);
+  if (!clean) {
+    throw new Error('مسار التخزين غير صالح.');
+  }
+  const bucketName = getResolvedStorageBucketName();
+  if (!bucketName) {
+    throw new Error('اسم حاوية Firebase Storage غير مضبوط.');
+  }
+  const bucket = getAdminStorage().bucket(bucketName);
+  const file = bucket.file(clean);
+  await file.save(pdfBuffer, {
+    resumable: false,
+    contentType: 'application/pdf',
+    metadata: {
+      cacheControl: 'private, no-store',
+    },
+  });
+}
+
+export async function createShortLivedPdfSignedUrl(
+  storagePath: string,
+  noteTitle: string,
+  expiresSeconds = SIGNED_URL_TTL_SECONDS
+): Promise<string> {
+  const clean = sanitizeStoragePath(storagePath);
+  if (!clean) {
+    throw new Error('مسار الملف المحمي غير صالح.');
+  }
+  const bucketName = getResolvedStorageBucketName();
+  if (!bucketName) {
+    throw new Error('اسم حاوية Firebase Storage غير مضبوط.');
+  }
+  const bucket = getAdminStorage().bucket(bucketName);
+  const file = bucket.file(clean);
+  const encodedTitle = encodeURIComponent(
+    (noteTitle || 'study-note').replace(/[/\\?%*:|"<>]/g, '-').slice(0, 100)
+  );
+  const [signedUrl] = await file.getSignedUrl({
+    version: 'v4',
+    action: 'read',
+    expires: Date.now() + expiresSeconds * 1000,
+    responseDisposition: `attachment; filename="study-note.pdf"; filename*=UTF-8''${encodedTitle}.pdf`,
+    responseType: 'application/pdf',
+  });
+
+  if (!signedUrl || !signedUrl.startsWith('https://') || isForbiddenExternalDriveUrl(signedUrl)) {
+    throw new Error('تعذر توليد رابط تحميل موقع وآمن.');
+  }
+  return signedUrl;
+}
+
+// Per-IP sliding window rate limiter (memory + Firestore brute-force guard for failed attempts)
+const MEMORY_WINDOW_MS = 60_000;
+const MEMORY_MAX_REQUESTS_PER_WINDOW = 30;
+const FAILED_WINDOW_MS = 5 * 60_000;
+const MAX_FAILED_ATTEMPTS = 12;
+
+const memoryHits = new Map<string, number[]>();
+const memoryFailures = new Map<string, number[]>();
+
+export function clearRedeemRateLimitForTests(): void {
+  if (process.env.NODE_ENV !== 'test') return;
+  memoryHits.clear();
+  memoryFailures.clear();
+}
+
+export function getClientIpHash(req: IncomingMessage): string {
+  const xff = req.headers['x-forwarded-for'];
+  const rawXff = Array.isArray(xff) ? xff[0] : xff;
+  const firstIp = rawXff ? rawXff.split(',')[0].trim() : '';
+  const xRealIp = req.headers['x-real-ip'];
+  const realIp = Array.isArray(xRealIp) ? xRealIp[0] : xRealIp;
+  const ip = firstIp || (realIp ? realIp.trim() : '') || req.socket?.remoteAddress || 'unknown';
+  return crypto.createHash('sha256').update(ip).digest('hex').slice(0, 32);
+}
+
+export async function checkRedeemRateLimit(
+  ipHash: string
+): Promise<{ allowed: true } | { allowed: false; retryAfterSec: number }> {
+  const now = Date.now();
+  const hits = (memoryHits.get(ipHash) || []).filter((ts) => now - ts < MEMORY_WINDOW_MS);
+  if (hits.length >= MEMORY_MAX_REQUESTS_PER_WINDOW) {
+    memoryHits.set(ipHash, hits);
+    const oldest = hits[0];
+    return {
+      allowed: false,
+      retryAfterSec: Math.max(1, Math.ceil((MEMORY_WINDOW_MS - (now - oldest)) / 1000)),
     };
-    redeemedIndices?: {
-      arrayValue?: {
-        values?: Array<{ integerValue?: string; doubleValue?: number }>;
-      };
+  }
+  hits.push(now);
+  memoryHits.set(ipHash, hits);
+
+  const memFails = (memoryFailures.get(ipHash) || []).filter((ts) => now - ts < FAILED_WINDOW_MS);
+  memoryFailures.set(ipHash, memFails);
+  if (memFails.length >= MAX_FAILED_ATTEMPTS) {
+    const oldest = memFails[0];
+    return {
+      allowed: false,
+      retryAfterSec: Math.max(1, Math.ceil((FAILED_WINDOW_MS - (now - oldest)) / 1000)),
     };
-    isRevoked?: { booleanValue?: boolean };
-    usedCount?: { integerValue?: string; doubleValue?: number };
-    expiresAt?: { timestampValue?: string };
-  };
+  }
+
+  if (isFirebaseAdminConfigured()) {
+    try {
+      const db = getAdminDb();
+      const snap = await db.collection('rateLimits').doc(ipHash).get();
+      if (snap.exists) {
+        const data = snap.data() as { count?: number; windowStartMs?: number } | undefined;
+        const count = typeof data?.count === 'number' ? data.count : 0;
+        const windowStartMs = typeof data?.windowStartMs === 'number' ? data.windowStartMs : 0;
+        if (windowStartMs && now - windowStartMs < FAILED_WINDOW_MS && count >= MAX_FAILED_ATTEMPTS) {
+          return {
+            allowed: false,
+            retryAfterSec: Math.max(1, Math.ceil((FAILED_WINDOW_MS - (now - windowStartMs)) / 1000)),
+          };
+        }
+      }
+    } catch {
+      // Do not fail open to memory bypass; memory limiter still holds
+    }
+  }
+
+  return { allowed: true };
+}
+
+export async function recordRedeemFailure(ipHash: string): Promise<void> {
+  const now = Date.now();
+  const fails = (memoryFailures.get(ipHash) || []).filter((ts) => now - ts < FAILED_WINDOW_MS);
+  fails.push(now);
+  memoryFailures.set(ipHash, fails);
+
+  if (isFirebaseAdminConfigured()) {
+    try {
+      const db = getAdminDb();
+      const ref = db.collection('rateLimits').doc(ipHash);
+      await db.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        if (!snap.exists) {
+          tx.set(ref, {
+            count: 1,
+            windowStartMs: now,
+            updatedAt: FieldValue.serverTimestamp(),
+          });
+          return;
+        }
+        const data = snap.data() as { count?: number; windowStartMs?: number } | undefined;
+        const windowStartMs = typeof data?.windowStartMs === 'number' ? data.windowStartMs : 0;
+        if (!windowStartMs || now - windowStartMs >= FAILED_WINDOW_MS) {
+          tx.set(ref, {
+            count: 1,
+            windowStartMs: now,
+            updatedAt: FieldValue.serverTimestamp(),
+          });
+        } else {
+          const nextCount = (typeof data?.count === 'number' ? data.count : 0) + 1;
+          tx.update(ref, {
+            count: nextCount,
+            updatedAt: FieldValue.serverTimestamp(),
+          });
+        }
+      });
+    } catch {
+      // Best-effort distributed persistence
+    }
+  }
 }
 
 export interface VerifiedBundleDownloadItem {
   noteId: string;
   noteTitle: string;
+  driveUrl: string;
   downloadUrl: string;
+  storagePath: string;
 }
 
 export interface VerifiedDownloadCodeRecord {
   ok: true;
   code: string;
-  docName: string;
-  updateTime: string;
   usedCount: number;
   noteId: string;
   noteTitle: string;
   downloadUrl: string;
+  storagePath: string;
   items: VerifiedBundleDownloadItem[];
   redeemedIndices: number[];
 }
 
-export async function verifyDownloadCodeFromFirestore(
+function timestampToMs(val: unknown): number {
+  if (!val) return 0;
+  if (val instanceof Timestamp) return val.toMillis();
+  if (typeof (val as { toMillis?: () => number }).toMillis === 'function') {
+    return (val as { toMillis: () => number }).toMillis();
+  }
+  if (val instanceof Date) return val.getTime();
+  if (typeof val === 'number' && Number.isFinite(val)) return val;
+  if (typeof val === 'object') {
+    const obj = val as { seconds?: number; _seconds?: number; nanoseconds?: number; _nanoseconds?: number };
+    const secs = typeof obj.seconds === 'number' ? obj.seconds : obj._seconds;
+    const nanos = typeof obj.nanoseconds === 'number' ? obj.nanoseconds : (obj._nanoseconds || 0);
+    if (typeof secs === 'number' && Number.isFinite(secs)) {
+      return secs * 1000 + Math.floor(nanos / 1_000_000);
+    }
+  }
+  return 0;
+}
+
+export async function verifyDownloadCodeWithAdmin(
   rawCode: string,
   expectedNoteId?: string
 ): Promise<VerifiedDownloadCodeRecord | { ok: false; status: number; error: string }> {
@@ -348,26 +584,19 @@ export async function verifyDownloadCodeFromFirestore(
     return { ok: false, status: 400, error: 'كود التحميل غير صالح.' };
   }
 
-  const cfg = loadFirebaseClientConfig();
-  if (!cfg.projectId || !cfg.apiKey) {
-    return { ok: false, status: 500, error: 'إعدادات قاعدة البيانات غير مكتملة.' };
+  let db;
+  try {
+    db = getAdminDb();
+  } catch (err) {
+    if (err instanceof FirebaseAdminConfigError) {
+      return { ok: false, status: 503, error: err.message };
+    }
+    return { ok: false, status: 500, error: 'تعذر الاتصال بقاعدة البيانات.' };
   }
 
-  const url =
-    `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(cfg.projectId)}` +
-    `/databases/${encodeURIComponent(cfg.firestoreDatabaseId)}` +
-    `/documents/downloadCodes/${encodeURIComponent(code)}` +
-    `?key=${encodeURIComponent(cfg.apiKey)}`;
-
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 10000);
   try {
-    const response = await fetch(url, {
-      method: 'GET',
-      signal: controller.signal,
-    });
-
-    if (!response.ok) {
+    const snap = await db.collection('downloadCodes').doc(code).get();
+    if (!snap.exists) {
       return {
         ok: false,
         status: 404,
@@ -375,26 +604,26 @@ export async function verifyDownloadCodeFromFirestore(
       };
     }
 
-    const docData = (await response.json()) as FirestoreRestDoc;
-    const fields = docData.fields;
-    if (!fields || !docData.name || !docData.updateTime) {
-      return { ok: false, status: 404, error: 'كود التحميل غير صحيح.' };
-    }
+    const data = snap.data() as {
+      noteId?: unknown;
+      noteTitle?: unknown;
+      driveUrl?: unknown;
+      storagePath?: unknown;
+      items?: unknown;
+      redeemedIndices?: unknown;
+      isRevoked?: unknown;
+      usedCount?: unknown;
+      expiresAt?: unknown;
+    };
 
-    const noteId = fields.noteId?.stringValue || '';
-    const noteTitle = fields.noteTitle?.stringValue || 'المذكرة';
-    const driveUrl = fields.driveUrl?.stringValue || '';
-    const isRevoked = Boolean(fields.isRevoked?.booleanValue);
-    const rawUsed =
-      fields.usedCount?.integerValue !== undefined
-        ? Number(fields.usedCount.integerValue)
-        : fields.usedCount?.doubleValue !== undefined
-        ? Number(fields.usedCount.doubleValue)
-        : 0;
+    const noteId = typeof data.noteId === 'string' ? data.noteId : '';
+    const noteTitle = typeof data.noteTitle === 'string' ? data.noteTitle : 'المذكرة';
+    const topDriveUrl = typeof data.driveUrl === 'string' ? data.driveUrl : '';
+    const topStoragePath = sanitizeStoragePath(data.storagePath);
+    const isRevoked = Boolean(data.isRevoked);
+    const rawUsed = typeof data.usedCount === 'number' ? data.usedCount : 0;
     const usedCount = Number.isFinite(rawUsed) && rawUsed >= 0 ? Math.floor(rawUsed) : 0;
-    const expiresAtMs = fields.expiresAt?.timestampValue
-      ? Date.parse(fields.expiresAt.timestampValue)
-      : 0;
+    const expiresAtMs = timestampToMs(data.expiresAt);
 
     if (isRevoked) {
       return { ok: false, status: 403, error: 'تم إيقاف هذا الكود أو استخدامه مسبقاً.' };
@@ -403,35 +632,73 @@ export async function verifyDownloadCodeFromFirestore(
       return { ok: false, status: 403, error: 'انتهت صلاحية هذا الكود.' };
     }
 
-    const rawItems = fields.items?.arrayValue?.values || [];
+    const rawItems = Array.isArray(data.items) ? data.items : [];
     const parsedItems: VerifiedBundleDownloadItem[] = [];
+
     for (const entry of rawItems) {
-      const m = entry.mapValue?.fields;
-      if (!m) continue;
-      const itemNoteId = m.noteId?.stringValue || '';
-      const itemTitle = m.noteTitle?.stringValue || 'المذكرة';
-      const itemDriveUrl = m.driveUrl?.stringValue || '';
-      const itemSrc = extractDriveSource(itemDriveUrl);
-      if (itemNoteId && itemSrc) {
+      if (!entry || typeof entry !== 'object') continue;
+      const m = entry as {
+        noteId?: unknown;
+        noteTitle?: unknown;
+        driveUrl?: unknown;
+        storagePath?: unknown;
+      };
+      const itemNoteId = typeof m.noteId === 'string' ? m.noteId.trim() : '';
+      const itemTitle = typeof m.noteTitle === 'string' && m.noteTitle.trim() ? m.noteTitle.trim() : 'المذكرة';
+      const itemDriveUrl = typeof m.driveUrl === 'string' ? m.driveUrl.trim() : '';
+      const itemStoragePath = sanitizeStoragePath(m.storagePath);
+      const itemSrc = itemDriveUrl ? extractDriveSource(itemDriveUrl) : null;
+
+      if (itemNoteId && (itemSrc || itemStoragePath)) {
         parsedItems.push({
           noteId: itemNoteId,
           noteTitle: itemTitle,
-          downloadUrl: itemSrc.downloadUrl,
+          driveUrl: itemDriveUrl,
+          downloadUrl: itemSrc ? itemSrc.downloadUrl : '',
+          storagePath: itemStoragePath,
         });
       }
     }
 
-    const primarySource = extractDriveSource(driveUrl);
     if (parsedItems.length === 0) {
-      if (!primarySource) {
-        return { ok: false, status: 400, error: 'رابط الملف المرتبط بالكود غير صالح.' };
+      const primarySrc = topDriveUrl ? extractDriveSource(topDriveUrl) : null;
+      if (!primarySrc && !topStoragePath) {
+        return { ok: false, status: 400, error: 'مصدر الملف المرتبط بالكود غير صالح.' };
       }
       parsedItems.push({
         noteId,
         noteTitle,
-        downloadUrl: primarySource.downloadUrl,
+        driveUrl: topDriveUrl,
+        downloadUrl: primarySrc ? primarySrc.downloadUrl : '',
+        storagePath: topStoragePath,
       });
     }
+
+    // Dynamically enrich from noteSecrets in case the note was migrated to private Firebase Storage
+    await Promise.all(
+      parsedItems.map(async (item) => {
+        if (!item.noteId || item.noteId === 'bundle') return;
+        try {
+          const secSnap = await db.collection('noteSecrets').doc(item.noteId).get();
+          if (secSnap.exists) {
+            const secData = secSnap.data() as { storagePath?: unknown; driveUrl?: unknown } | undefined;
+            const secStorage = sanitizeStoragePath(secData?.storagePath);
+            if (secStorage) {
+              item.storagePath = secStorage;
+            }
+            if (!item.downloadUrl && typeof secData?.driveUrl === 'string') {
+              const src = extractDriveSource(secData.driveUrl);
+              if (src) {
+                item.driveUrl = secData.driveUrl;
+                item.downloadUrl = src.downloadUrl;
+              }
+            }
+          }
+        } catch {
+          // Keep existing item fields
+        }
+      })
+    );
 
     const cleanExpected = expectedNoteId ? expectedNoteId.trim() : '';
     if (cleanExpected) {
@@ -445,126 +712,181 @@ export async function verifyDownloadCodeFromFirestore(
       }
     }
 
-    const redeemedRaw = fields.redeemedIndices?.arrayValue?.values || [];
+    const redeemedRaw = Array.isArray(data.redeemedIndices) ? data.redeemedIndices : [];
     const redeemedIndices = redeemedRaw
-      .map((v) =>
-        v.integerValue !== undefined
-          ? Number(v.integerValue)
-          : v.doubleValue !== undefined
-          ? Number(v.doubleValue)
-          : -1
-      )
+      .map((v) => (typeof v === 'number' ? v : -1))
       .filter((n) => Number.isInteger(n) && n >= 0 && n < parsedItems.length);
 
     return {
       ok: true,
       code,
-      docName: docData.name,
-      updateTime: docData.updateTime,
       usedCount,
       noteId,
       noteTitle,
       downloadUrl: parsedItems[0].downloadUrl,
+      storagePath: parsedItems[0].storagePath,
       items: parsedItems,
       redeemedIndices: Array.from(new Set(redeemedIndices)),
     };
-  } catch {
+  } catch (err) {
+    if (err instanceof FirebaseAdminConfigError) {
+      return { ok: false, status: 503, error: err.message };
+    }
     return { ok: false, status: 500, error: 'تعذر التحقق من الكود حالياً.' };
-  } finally {
-    clearTimeout(timeout);
   }
 }
 
-export async function consumeDownloadCodeInFirestore(
-  record: VerifiedDownloadCodeRecord,
-  targetItemIndex?: number
-): Promise<boolean> {
-  const cfg = loadFirebaseClientConfig();
-  if (!cfg.projectId || !cfg.apiKey) return false;
-
-  const commitUrl =
-    `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(cfg.projectId)}` +
-    `/databases/${encodeURIComponent(cfg.firestoreDatabaseId)}` +
-    `/documents:commit?key=${encodeURIComponent(cfg.apiKey)}`;
-
-  const isBundle = record.items.length > 1 && targetItemIndex !== undefined;
-  let updateFields: Record<string, unknown>;
-  let fieldPaths: string[];
-
-  if (isBundle) {
-    if (
-      !Number.isInteger(targetItemIndex) ||
-      targetItemIndex < 0 ||
-      targetItemIndex >= record.items.length ||
-      record.redeemedIndices.includes(targetItemIndex)
-    ) {
-      return false;
-    }
-    const nextRedeemed = Array.from(new Set([...record.redeemedIndices, targetItemIndex])).sort(
-      (a, b) => a - b
-    );
-    const allDownloaded = nextRedeemed.length >= record.items.length;
-    const nextUsedCount = allDownloaded ? record.usedCount + 1 : record.usedCount;
-
-    const redeemedValues = nextRedeemed.map((idx) => ({ integerValue: String(idx) }));
-    if (allDownloaded) {
-      updateFields = {
-        isRevoked: { booleanValue: true },
-        usedCount: { integerValue: String(nextUsedCount) },
-        redeemedIndices: { arrayValue: { values: redeemedValues } },
-      };
-      fieldPaths = ['isRevoked', 'usedCount', 'redeemedIndices', 'updatedAt'];
-    } else {
-      updateFields = {
-        redeemedIndices: { arrayValue: { values: redeemedValues } },
-      };
-      fieldPaths = ['redeemedIndices', 'updatedAt'];
-    }
-  } else {
-    const nextUsedCount = record.usedCount + 1;
-    updateFields = {
-      isRevoked: { booleanValue: true },
-      usedCount: { integerValue: String(nextUsedCount) },
-    };
-    fieldPaths = ['isRevoked', 'usedCount', 'updatedAt'];
-  }
-
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 10000);
+export function getSaudiDateKey(date = new Date()): string {
   try {
-    const response = await fetch(commitUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      signal: controller.signal,
-      body: JSON.stringify({
-        writes: [
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Riyadh',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(date);
+  } catch {
+    const shifted = new Date(date.getTime() + 3 * 60 * 60 * 1000);
+    return shifted.toISOString().slice(0, 10);
+  }
+}
+
+export async function consumeDownloadCodeAtomically(params: {
+  code: string;
+  targetItemIndex?: number;
+  isBundle: boolean;
+  itemsCount: number;
+  targetNoteId: string;
+}): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
+  const { code, targetItemIndex, isBundle, itemsCount, targetNoteId } = params;
+  const db = getAdminDb();
+  const codeRef = db.collection('downloadCodes').doc(code);
+  const statsRef =
+    targetNoteId && /^[a-zA-Z0-9_-]{1,128}$/.test(targetNoteId)
+      ? db.collection('noteStats').doc(targetNoteId)
+      : null;
+  const dayDocId = `day_${getSaudiDateKey()}`;
+  const dlMainRef = db.collection('downloadAnalytics').doc('main');
+  const dlDayRef = db.collection('downloadAnalytics').doc(dayDocId);
+
+  try {
+    await db.runTransaction(async (tx) => {
+      const freshSnap = await tx.get(codeRef);
+      if (!freshSnap.exists) {
+        throw new Error('NOT_FOUND');
+      }
+      const fresh = freshSnap.data() as {
+        isRevoked?: unknown;
+        expiresAt?: unknown;
+        usedCount?: unknown;
+        redeemedIndices?: unknown;
+      };
+
+      if (Boolean(fresh.isRevoked)) {
+        throw new Error('ALREADY_USED');
+      }
+      const expiresAtMs = timestampToMs(fresh.expiresAt);
+      if (!expiresAtMs || expiresAtMs <= Date.now()) {
+        throw new Error('EXPIRED');
+      }
+
+      const currentUsedCount =
+        typeof fresh.usedCount === 'number' && Number.isFinite(fresh.usedCount) && fresh.usedCount >= 0
+          ? Math.floor(fresh.usedCount)
+          : 0;
+
+      if (isBundle) {
+        if (
+          targetItemIndex === undefined ||
+          !Number.isInteger(targetItemIndex) ||
+          targetItemIndex < 0 ||
+          targetItemIndex >= itemsCount
+        ) {
+          throw new Error('INVALID_INDEX');
+        }
+        const existingRedeemed = Array.isArray(fresh.redeemedIndices)
+          ? fresh.redeemedIndices.filter(
+              (n): n is number =>
+                typeof n === 'number' && Number.isInteger(n) && n >= 0 && n < itemsCount
+            )
+          : [];
+        if (existingRedeemed.includes(targetItemIndex)) {
+          throw new Error('ALREADY_USED');
+        }
+
+        const nextRedeemed = Array.from(new Set([...existingRedeemed, targetItemIndex])).sort(
+          (a, b) => a - b
+        );
+        const allDownloaded = nextRedeemed.length >= itemsCount;
+
+        if (allDownloaded) {
+          tx.update(codeRef, {
+            isRevoked: true,
+            usedCount: currentUsedCount + 1,
+            redeemedIndices: nextRedeemed,
+            updatedAt: FieldValue.serverTimestamp(),
+          });
+        } else {
+          tx.update(codeRef, {
+            redeemedIndices: nextRedeemed,
+            updatedAt: FieldValue.serverTimestamp(),
+          });
+        }
+      } else {
+        tx.update(codeRef, {
+          isRevoked: true,
+          usedCount: currentUsedCount + 1,
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+      }
+
+      if (statsRef) {
+        tx.set(
+          statsRef,
           {
-            update: {
-              name: record.docName,
-              fields: updateFields,
-            },
-            updateMask: {
-              fieldPaths,
-            },
-            updateTransforms: [
-              {
-                fieldPath: 'updatedAt',
-                setToServerValue: 'REQUEST_TIME',
-              },
-            ],
-            currentDocument: {
-              updateTime: record.updateTime,
-            },
+            downloadCount: FieldValue.increment(1),
+            updatedAt: FieldValue.serverTimestamp(),
           },
-        ],
-      }),
+          { merge: true }
+        );
+      }
+
+      tx.set(
+        dlMainRef,
+        {
+          downloadCount: FieldValue.increment(1),
+          paidCount: FieldValue.increment(1),
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      );
+      tx.set(
+        dlDayRef,
+        {
+          downloadCount: FieldValue.increment(1),
+          paidCount: FieldValue.increment(1),
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      );
     });
 
-    return response.ok;
-  } catch {
-    return false;
-  } finally {
-    clearTimeout(timeout);
+    return { ok: true };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : '';
+    if (msg === 'EXPIRED') {
+      return { ok: false, status: 403, error: 'انتهت صلاحية هذا الكود.' };
+    }
+    if (msg === 'INVALID_INDEX') {
+      return { ok: false, status: 400, error: 'المذكرة المطلوبة غير موجودة ضمن هذا الكود.' };
+    }
+    if (msg === 'NOT_FOUND') {
+      return { ok: false, status: 404, error: 'كود التحميل غير صحيح.' };
+    }
+    return {
+      ok: false,
+      status: 409,
+      error: 'تم استخدام هذا الكود بالفعل. تواصل مع أستاذ أسامة لإعادة تفعيله عند الحاجة.',
+    };
   }
 }
 
@@ -582,6 +904,45 @@ export async function verifyFreeNoteFromFirestore(
   const noteId = rawNoteId.trim();
   if (!/^[a-zA-Z0-9_-]{1,128}$/.test(noteId)) {
     return { ok: false, status: 400, error: 'معرّف المذكرة غير صالح.' };
+  }
+
+  if (isFirebaseAdminConfigured()) {
+    try {
+      const db = getAdminDb();
+      const snap = await db.collection('notes').doc(noteId).get();
+      if (!snap.exists) {
+        return { ok: false, status: 404, error: 'تعذر العثور على المذكرة.' };
+      }
+      const data = snap.data() as {
+        title?: unknown;
+        price?: unknown;
+        isPublished?: unknown;
+        freeDownloadUrl?: unknown;
+      };
+      if (!data.isPublished) {
+        const admin = await requireAdminBearerToken(authHeader);
+        if (!admin.ok) {
+          return { ok: false, status: 403, error: 'المذكرة غير متاحة للتحميل حالياً.' };
+        }
+      }
+      const price = typeof data.price === 'number' ? data.price : -1;
+      if (price !== 0) {
+        return { ok: false, status: 403, error: 'هذه المذكرة مدفوعة وتتطلب كود تحميل.' };
+      }
+      const freeUrl = typeof data.freeDownloadUrl === 'string' ? data.freeDownloadUrl : '';
+      const source = extractDriveSource(freeUrl);
+      if (!source) {
+        return { ok: false, status: 400, error: 'رابط تحميل هذه المذكرة غير متاح حالياً.' };
+      }
+      return {
+        ok: true,
+        noteId,
+        noteTitle: typeof data.title === 'string' && data.title ? data.title : 'المذكرة',
+        downloadUrl: source.downloadUrl,
+      };
+    } catch {
+      return { ok: false, status: 500, error: 'تعذر تجهيز تحميل المذكرة حالياً.' };
+    }
   }
 
   const cfg = loadFirebaseClientConfig();
@@ -664,6 +1025,50 @@ export async function verifyFreeNoteFromFirestore(
 export async function incrementNoteDownloadCountInFirestore(noteId: string): Promise<boolean> {
   const cleanId = noteId.trim();
   if (!/^[a-zA-Z0-9_-]{1,128}$/.test(cleanId)) return false;
+
+  if (isFirebaseAdminConfigured()) {
+    try {
+      const db = getAdminDb();
+      const dayDocId = `day_${getSaudiDateKey()}`;
+      await Promise.all([
+        db
+          .collection('noteStats')
+          .doc(cleanId)
+          .set(
+            {
+              downloadCount: FieldValue.increment(1),
+              updatedAt: FieldValue.serverTimestamp(),
+            },
+            { merge: true }
+          ),
+        db
+          .collection('downloadAnalytics')
+          .doc('main')
+          .set(
+            {
+              downloadCount: FieldValue.increment(1),
+              freeCount: FieldValue.increment(1),
+              updatedAt: FieldValue.serverTimestamp(),
+            },
+            { merge: true }
+          ),
+        db
+          .collection('downloadAnalytics')
+          .doc(dayDocId)
+          .set(
+            {
+              downloadCount: FieldValue.increment(1),
+              freeCount: FieldValue.increment(1),
+              updatedAt: FieldValue.serverTimestamp(),
+            },
+            { merge: true }
+          ),
+      ]);
+      return true;
+    } catch {
+      return false;
+    }
+  }
 
   const cfg = loadFirebaseClientConfig();
   if (!cfg.projectId || !cfg.apiKey) return false;

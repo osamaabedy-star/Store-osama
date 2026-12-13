@@ -1,9 +1,4 @@
-import { doc, getDoc, increment, serverTimestamp, setDoc, Timestamp, updateDoc } from 'firebase/firestore';
-import { auth, db } from './firebase';
-import { toDirectDownloadUrl } from './whatsapp';
-import type { DownloadCodeBundleItem } from '../types';
-
-const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+import { auth } from './firebase';
 
 export function normalizeDownloadCode(raw: string): string {
   return raw.replace(/[\s-]+/g, '').toUpperCase();
@@ -13,16 +8,6 @@ export function formatDownloadCodeDisplay(code: string): string {
   const clean = normalizeDownloadCode(code);
   if (clean.length <= 4) return clean;
   return clean.match(/.{1,4}/g)?.join('-') || clean;
-}
-
-export function generateSimpleDownloadCode(length = 8): string {
-  const bytes = new Uint8Array(length);
-  crypto.getRandomValues(bytes);
-  let out = '';
-  for (let i = 0; i < length; i++) {
-    out += CODE_ALPHABET[bytes[i] % CODE_ALPHABET.length];
-  }
-  return out;
 }
 
 export interface BundleRedeemItemResult {
@@ -44,6 +29,27 @@ export interface RedeemResult {
   bundleItems?: BundleRedeemItemResult[];
 }
 
+function isAllowedClientSignedUrl(rawUrl: unknown): rawUrl is string {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) return false;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    // Defense-in-depth: never accept permanent Google Drive links in paid download results
+    if (
+      host === 'drive.google.com' ||
+      host === 'docs.google.com' ||
+      host === 'drive.usercontent.google.com' ||
+      host.endsWith('.googleusercontent.com')
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function triggerBlobDownload(blob: Blob, filename: string) {
   const blobUrl = URL.createObjectURL(blob);
   try {
@@ -56,6 +62,16 @@ function triggerBlobDownload(blob: Blob, filename: string) {
   } finally {
     setTimeout(() => URL.revokeObjectURL(blobUrl), 4000);
   }
+}
+
+function triggerSignedUrlDownload(signedUrl: string, filename: string) {
+  const link = document.createElement('a');
+  link.href = signedUrl;
+  link.download = filename;
+  link.rel = 'noopener noreferrer';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
 }
 
 export async function redeemBundleSingleItem(
@@ -90,15 +106,19 @@ export async function redeemBundleSingleItem(
 
   if (res.ok && contentType.includes('application/json')) {
     const data = (await res.json()) as {
+      mode?: string;
       downloadUrl?: string;
       noteId?: string;
       noteTitle?: string;
     };
-    if (data.downloadUrl) {
+    if (data.mode === 'signed-url' && isAllowedClientSignedUrl(data.downloadUrl)) {
+      const resolvedTitle = data.noteTitle || fallbackTitle;
+      const safeName = `${resolvedTitle.replace(/[/\\?%*:|"<>]/g, '-')}.pdf`;
+      triggerSignedUrlDownload(data.downloadUrl, safeName);
       return {
         index: itemIndex,
         noteId: data.noteId || fallbackNoteId,
-        noteTitle: data.noteTitle || fallbackTitle,
+        noteTitle: resolvedTitle,
         status: 'redirect',
         downloadedDirectly: false,
         downloadUrl: data.downloadUrl,
@@ -126,192 +146,90 @@ export async function redeemDownloadCode(
     throw new Error('يرجى إدخال كود تحميل صحيح مكوّن من 8 أحرف وأرقام.');
   }
 
-  // Primary: validate, consume, and stream through /api/redeem-download
-  try {
-    const res = await fetch('/api/redeem-download', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ code, noteId: expectedNoteId || '' }),
-    });
+  // Strictly validate, consume atomically, and stream or issue short-lived signed URL via server API only
+  const res = await fetch('/api/redeem-download', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code, noteId: expectedNoteId || '' }),
+  });
 
-    const contentType = res.headers.get('content-type') || '';
-    if (res.ok && contentType.includes('application/pdf')) {
-      const blob = await res.blob();
-      const rawTitle = res.headers.get('x-note-title');
-      const noteTitle = rawTitle ? decodeURIComponent(rawTitle) : 'study-note';
-      const noteId = res.headers.get('x-note-id') || expectedNoteId || '';
-      const safeName = `${noteTitle.replace(/[/\\?%*:|"<>]/g, '-')}.pdf`;
-      triggerBlobDownload(blob, safeName);
-      return {
-        noteId,
-        noteTitle,
-        downloadedDirectly: true,
-      };
-    }
-
-    if (res.ok && contentType.includes('application/json')) {
-      const data = (await res.json()) as {
-        mode?: string;
-        downloadUrl?: string;
-        noteId?: string;
-        noteTitle?: string;
-        items?: Array<{
-          index: number;
-          noteId: string;
-          noteTitle: string;
-          alreadyDownloaded?: boolean;
-        }>;
-      };
-
-      if (data.mode === 'bundle-manifest' && Array.isArray(data.items) && data.items.length > 0) {
-        const results: BundleRedeemItemResult[] = [];
-        for (const item of data.items) {
-          if (item.alreadyDownloaded) {
-            results.push({
-              index: item.index,
-              noteId: item.noteId,
-              noteTitle: item.noteTitle,
-              status: 'done',
-              downloadedDirectly: true,
-            });
-            continue;
-          }
-          const itemRes = await redeemBundleSingleItem(
-            code,
-            item.index,
-            item.noteId,
-            item.noteTitle
-          );
-          results.push(itemRes);
-          // Brief pause so browsers handle multiple sequential PDF file downloads cleanly
-          await new Promise((r) => setTimeout(r, 350));
-        }
-        return {
-          noteId: data.noteId || 'bundle',
-          noteTitle: data.noteTitle || `باقة (${results.length} مذكرات)`,
-          downloadedDirectly: results.every((r) => r.downloadedDirectly),
-          isBundle: true,
-          bundleItems: results,
-        };
-      }
-
-      if (data.downloadUrl) {
-        return {
-          noteId: data.noteId || expectedNoteId || '',
-          noteTitle: data.noteTitle || 'المذكرة',
-          downloadUrl: data.downloadUrl,
-          downloadedDirectly: false,
-        };
-      }
-    }
-
-    if (res.status >= 400 && res.status < 500 && res.status !== 404) {
-      const errData = (await res.json().catch(() => ({}))) as { error?: string };
-      throw new Error(errData.error || 'كود التحميل غير صحيح أو منتهي الصلاحية.');
-    }
-
-    if (res.status === 404 && contentType.includes('application/json')) {
-      const errData = (await res.json().catch(() => ({}))) as { error?: string };
-      if (errData.error) {
-        throw new Error(errData.error);
-      }
-    }
-  } catch (err) {
-    if (err instanceof Error && !err.message.includes('Failed to fetch')) {
-      throw err;
-    }
+  const contentType = res.headers.get('content-type') || '';
+  if (res.ok && contentType.includes('application/pdf')) {
+    const blob = await res.blob();
+    const rawTitle = res.headers.get('x-note-title');
+    const noteTitle = rawTitle ? decodeURIComponent(rawTitle) : 'study-note';
+    const noteId = res.headers.get('x-note-id') || expectedNoteId || '';
+    const safeName = `${noteTitle.replace(/[/\\?%*:|"<>]/g, '-')}.pdf`;
+    triggerBlobDownload(blob, safeName);
+    return {
+      noteId,
+      noteTitle,
+      downloadedDirectly: true,
+    };
   }
 
-  // Fallback: direct Firestore document verification + single-use consumption (enforced by Firestore rules)
-  try {
-    const codeRef = doc(db, 'downloadCodes', code);
-    const snap = await getDoc(codeRef);
-    if (!snap.exists()) {
-      throw new Error('كود التحميل غير صحيح أو منتهي الصلاحية.');
-    }
-    const data = snap.data() as {
+  if (res.ok && contentType.includes('application/json')) {
+    const data = (await res.json()) as {
+      mode?: string;
+      downloadUrl?: string;
       noteId?: string;
       noteTitle?: string;
-      driveUrl?: string;
-      items?: DownloadCodeBundleItem[];
-      isRevoked?: boolean;
-      usedCount?: number;
-      expiresAt?: Timestamp;
+      items?: Array<{
+        index: number;
+        noteId: string;
+        noteTitle: string;
+        alreadyDownloaded?: boolean;
+      }>;
     };
-    if (data.isRevoked) {
-      throw new Error('تم إيقاف هذا الكود أو استخدامه مسبقاً.');
-    }
-    const expiresMs = data.expiresAt?.toMillis ? data.expiresAt.toMillis() : 0;
-    if (expiresMs && expiresMs <= Date.now()) {
-      throw new Error('انتهت صلاحية هذا الكود.');
-    }
 
-    const itemsList =
-      Array.isArray(data.items) && data.items.length > 0
-        ? data.items
-        : [
-            {
-              noteId: data.noteId || '',
-              noteTitle: data.noteTitle || 'المذكرة',
-              driveUrl: data.driveUrl || '',
-            },
-          ];
-
-    if (expectedNoteId && !itemsList.some((it) => it.noteId === expectedNoteId)) {
-      throw new Error(`هذا الكود مخصص لمذكرة أخرى (${data.noteTitle || ''}).`);
-    }
-
-    const nextUsed = (typeof data.usedCount === 'number' ? data.usedCount : 0) + 1;
-    await updateDoc(codeRef, {
-      isRevoked: true,
-      usedCount: nextUsed,
-      updatedAt: serverTimestamp(),
-    });
-
-    for (const item of itemsList) {
-      if (item.noteId) {
-        await setDoc(
-          doc(db, 'noteStats', item.noteId),
-          { downloadCount: increment(1), updatedAt: serverTimestamp() },
-          { merge: true }
-        ).catch(() => {});
+    if (data.mode === 'bundle-manifest' && Array.isArray(data.items) && data.items.length > 0) {
+      const results: BundleRedeemItemResult[] = [];
+      for (const item of data.items) {
+        if (item.alreadyDownloaded) {
+          results.push({
+            index: item.index,
+            noteId: item.noteId,
+            noteTitle: item.noteTitle,
+            status: 'done',
+            downloadedDirectly: true,
+          });
+          continue;
+        }
+        const itemRes = await redeemBundleSingleItem(
+          code,
+          item.index,
+          item.noteId,
+          item.noteTitle
+        );
+        results.push(itemRes);
+        await new Promise((r) => setTimeout(r, 350));
       }
-    }
-
-    if (itemsList.length > 1) {
       return {
         noteId: data.noteId || 'bundle',
-        noteTitle: data.noteTitle || `باقة (${itemsList.length} مذكرات)`,
-        downloadedDirectly: false,
+        noteTitle: data.noteTitle || `باقة (${results.length} مذكرات)`,
+        downloadedDirectly: results.every((r) => r.downloadedDirectly),
         isBundle: true,
-        bundleItems: itemsList.map((it, idx) => ({
-          index: idx,
-          noteId: it.noteId,
-          noteTitle: it.noteTitle,
-          status: 'redirect' as const,
-          downloadedDirectly: false,
-          downloadUrl: toDirectDownloadUrl(it.driveUrl),
-        })),
+        bundleItems: results,
       };
     }
 
-    const directUrl = toDirectDownloadUrl(itemsList[0]?.driveUrl || data.driveUrl);
-    if (!directUrl) {
-      throw new Error('رابط التحميل غير متاح لهذا الكود.');
+    if (data.mode === 'signed-url' && isAllowedClientSignedUrl(data.downloadUrl)) {
+      const resolvedTitle = data.noteTitle || 'المذكرة';
+      const safeName = `${resolvedTitle.replace(/[/\\?%*:|"<>]/g, '-')}.pdf`;
+      triggerSignedUrlDownload(data.downloadUrl, safeName);
+      return {
+        noteId: data.noteId || expectedNoteId || '',
+        noteTitle: resolvedTitle,
+        downloadUrl: data.downloadUrl,
+        downloadedDirectly: false,
+      };
     }
 
-    return {
-      noteId: data.noteId || expectedNoteId || '',
-      noteTitle: data.noteTitle || 'المذكرة',
-      downloadUrl: directUrl,
-      downloadedDirectly: false,
-    };
-  } catch (err) {
-    if (err instanceof Error && err.message && !err.message.toLowerCase().includes('permission')) {
-      throw err;
-    }
-    throw new Error('كود التحميل غير صحيح أو منتهي الصلاحية.');
+    throw new Error('استجابة غير متوقعة من الخادم. يرجى المحاولة مرة أخرى.');
   }
+
+  const errData = (await res.json().catch(() => ({}))) as { error?: string };
+  throw new Error(errData.error || 'كود التحميل غير صحيح أو منتهي الصلاحية.');
 }
 
 export async function downloadFreeNote(

@@ -132,6 +132,10 @@
           "enum": ["emerald", "dark", "warm"],
           "description": "Visual accent style for the top promotional banner."
         },
+        "hiddenAutoBundleGrades": {
+          "type": "array",
+          "description": "Grade labels whose automatic grade bundle is hidden or deleted from the storefront."
+        },
         "updatedAt": {
           "type": "string",
           "format": "date-time",
@@ -291,6 +295,12 @@
           "maxLength": 150,
           "description": "Extracted Google Drive file identifier."
         },
+        "storagePath": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300,
+          "description": "Optional private Firebase Storage object path (private-notes/{noteId}/{fileId}.pdf)."
+        },
         "ownerUid": {
           "type": "string",
           "minLength": 1,
@@ -353,14 +363,19 @@
         },
         "driveUrl": {
           "type": "string",
-          "minLength": 10,
+          "minLength": 0,
           "maxLength": 1000,
-          "pattern": "^https://(drive|docs)\\.google\\.com/.*$",
-          "description": "Google Drive source URL unlocked exclusively by possessing this code."
+          "description": "Server-only Google Drive source URL (never exposed to clients or browser fallback)."
+        },
+        "storagePath": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300,
+          "description": "Optional server-only Firebase Storage path used to generate short-lived V4 signed URLs."
         },
         "items": {
           "type": "array",
-          "description": "Optional list of multiple notes ({ noteId, noteTitle, driveUrl }) unlocked by a single cart/bundle code (up to 30)."
+          "description": "Optional list of multiple notes ({ noteId, noteTitle, driveUrl, storagePath? }) unlocked by a single cart/bundle code (up to 30)."
         },
         "redeemedIndices": {
           "type": "array",
@@ -455,6 +470,124 @@
         "uniqueVisitorCount",
         "updatedAt"
       ]
+    },
+    "RateLimit": {
+      "title": "RateLimit",
+      "description": "Server-only brute-force attempt counter keyed by hashed client IP.",
+      "type": "object",
+      "properties": {
+        "count": {
+          "type": "number",
+          "description": "Number of failed code redemption attempts in the current window."
+        },
+        "windowStartMs": {
+          "type": "number",
+          "description": "Epoch milliseconds when the current rate limit window began."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": [
+        "count",
+        "windowStartMs",
+        "updatedAt"
+      ]
+    },
+    "DownloadAnalytics": {
+      "title": "DownloadAnalytics",
+      "description": "Admin-only total (main) and daily (day_YYYY-MM-DD) PDF download counters.",
+      "type": "object",
+      "properties": {
+        "downloadCount": {
+          "type": "number",
+          "description": "Total PDF downloads in this period."
+        },
+        "paidCount": {
+          "type": "number",
+          "description": "Paid code PDF downloads in this period."
+        },
+        "freeCount": {
+          "type": "number",
+          "description": "Free note PDF downloads in this period."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest download."
+        }
+      },
+      "required": [
+        "downloadCount",
+        "updatedAt"
+      ]
+    },
+    "Bundle": {
+      "title": "Bundle",
+      "description": "Admin-managed study note bundle combining multiple paid notes with optional custom discount or fixed price.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120,
+          "description": "Display title of the bundle."
+        },
+        "subtitle": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 240,
+          "description": "Optional short description of what the bundle covers."
+        },
+        "noteIds": {
+          "type": "array",
+          "description": "Bounded list (2 to 20) of included study note IDs."
+        },
+        "discountMode": {
+          "type": "string",
+          "enum": ["auto", "percent", "fixed"],
+          "description": "Pricing mode: automatic cart discount, custom percentage discount, or fixed bundle price."
+        },
+        "discountPercent": {
+          "type": "number",
+          "description": "Custom bundle discount percentage (0-90) when discountMode is percent."
+        },
+        "customPrice": {
+          "type": "number",
+          "description": "Fixed final price when discountMode is fixed."
+        },
+        "isActive": {
+          "type": "boolean",
+          "description": "Whether the bundle is visible on the storefront."
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "UID of the admin who created the bundle."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": [
+        "title",
+        "noteIds",
+        "discountMode",
+        "isActive",
+        "ownerUid",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -472,7 +605,7 @@
     },
     "/noteSecrets/{noteId}": {
       "schema": { "$ref": "#/entities/NoteSecret" },
-      "description": "Private Google Drive links restricted exclusively to admins."
+      "description": "Private Google Drive links and Storage paths restricted exclusively to admins."
     },
     "/admins/{uid}": {
       "schema": { "$ref": "#/entities/AdminUser" },
@@ -480,7 +613,11 @@
     },
     "/downloadCodes/{codeId}": {
       "schema": { "$ref": "#/entities/DownloadCode" },
-      "description": "Temporary unguessable download unlock codes generated by admins after manual transfer verification."
+      "description": "Server-only download unlock codes managed exclusively via Firebase Admin SDK (no client read/write)."
+    },
+    "/rateLimits/{ipHash}": {
+      "schema": { "$ref": "#/entities/RateLimit" },
+      "description": "Server-only brute-force rate-limit counters (no client read/write)."
     },
     "/noteStats/{noteId}": {
       "schema": { "$ref": "#/entities/NoteStats" },
@@ -489,6 +626,14 @@
     "/storeAnalytics/{docId}": {
       "schema": { "$ref": "#/entities/StoreAnalytics" },
       "description": "Admin-only storefront total (main) and daily (day_YYYY-MM-DD) visit counters."
+    },
+    "/downloadAnalytics/{docId}": {
+      "schema": { "$ref": "#/entities/DownloadAnalytics" },
+      "description": "Admin-only total (main) and daily (day_YYYY-MM-DD) PDF download counters."
+    },
+    "/bundles/{bundleId}": {
+      "schema": { "$ref": "#/entities/Bundle" },
+      "description": "Admin-managed custom note bundles displayed on the storefront."
     }
   }
 }

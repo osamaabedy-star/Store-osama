@@ -19,6 +19,10 @@ export const FIELD_LIMITS = {
   coverUrlMax: 120000,
   driveUrlMax: 1000,
   maxPreviewPages: 7,
+  bundleTitleMax: 120,
+  bundleSubtitleMax: 240,
+  maxBundleNotes: 20,
+  maxHiddenBundleGrades: 30,
 } as const;
 
 export const WHATSAPP_PATTERN = /^[0-9]{8,20}$/;
@@ -142,6 +146,7 @@ export interface StoreSettings {
   promoBannerEnabled?: boolean;
   promoBannerText?: string;
   promoBannerStyle?: PromoBannerStyle;
+  hiddenAutoBundleGrades?: string[];
 }
 
 export function isGradeOpen(grade: string, settings: StoreSettings): boolean {
@@ -203,7 +208,7 @@ export interface PreviewPageItem {
 export interface DownloadCodeBundleItem {
   noteId: string;
   noteTitle: string;
-  driveUrl: string;
+  driveUrl?: string;
 }
 
 export interface DownloadCodeItem {
@@ -211,12 +216,26 @@ export interface DownloadCodeItem {
   noteId: string;
   noteTitle: string;
   buyerLabel?: string;
-  driveUrl: string;
+  driveUrl?: string;
   items?: DownloadCodeBundleItem[];
   redeemedIndices?: number[];
   isRevoked: boolean;
   usedCount: number;
   expiresAtMs: number;
+  ownerUid: string;
+}
+
+export type BundleDiscountMode = 'auto' | 'percent' | 'fixed';
+
+export interface StoreBundle {
+  id: string;
+  title: string;
+  subtitle?: string;
+  noteIds: string[];
+  discountMode: BundleDiscountMode;
+  discountPercent?: number;
+  customPrice?: number;
+  isActive: boolean;
   ownerUid: string;
 }
 
@@ -247,6 +266,7 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   promoBannerText:
     'عروض الباقات: خصم يصل إلى 40% عند طلب أكثر من مذكرة\nخصم خاص عند شراء باقة الصف الكامل\nتمت إضافة ملخصات ومراجعات جديدة — تصفحها الآن',
   promoBannerStyle: 'emerald',
+  hiddenAutoBundleGrades: [],
 };
 
 export const COVER_PRESETS = [

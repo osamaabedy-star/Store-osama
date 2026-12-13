@@ -1,4 +1,4 @@
-import { normalizeGradeLabel, type StoreSettings, type StudyNote } from '../types';
+import { normalizeGradeLabel, type StoreBundle, type StoreSettings, type StudyNote } from '../types';
 
 export function normalizeWhatsAppInternational(rawPhone?: string): string {
   const digits = (rawPhone || '966541334071').replace(/[^0-9]/g, '');
@@ -181,6 +181,10 @@ export function calculateCartPricing(
     : regularLabel;
   const hasBundleDiscount = bundleDiscountAmount > 0;
 
+  const finalTotal = roundCurrency(Math.max(0, catalogSum - bundleDiscountAmount));
+  const totalSavings = roundCurrency(Math.max(0, originalSum - finalTotal));
+  const cur = settings?.currency || 'ر.س';
+
   let upsellHint = '';
   let progressPercent = 0;
   if (mode === 'off') {
@@ -193,16 +197,16 @@ export function calculateCartPricing(
     } else if (itemCount > 0 && rem === 2) {
       upsellHint = 'باقي مذكرة واحدة فقط لتحصل على الأقل سعراً مجاناً!';
     } else if (itemCount >= 3 && rem === 0) {
-      upsellHint = 'تم تفعيل عرض اشترِ 2 واحصل على الثالثة مجاناً!';
+      upsellHint = `تم تفعيل عرض اشترِ 2 واحصل على الثالثة مجاناً — وفّرت ${bundleDiscountAmount} ${cur}!`;
     } else if (itemCount > 3 && rem === 1) {
-      upsellHint = 'تم خصم المذكرة المجانية! أضف مذكرتين لهدية جديدة.';
+      upsellHint = `تم خصم ${bundleDiscountAmount} ${cur}! أضف مذكرتين لهدية إضافية.`;
     }
   } else if (mode === 'flat') {
     progressPercent = itemCount >= 2 ? 100 : itemCount === 1 ? 50 : 0;
     if (itemCount === 1 && flatPct > 0) {
       upsellHint = `أضف مذكرة أخرى لتحصل على خصم ${flatPct}% تلقائياً!`;
     } else if (itemCount >= 2 && flatPct > 0) {
-      upsellHint = `تم تفعيل خصم ${flatPct}% على إجمالي سلتك!`;
+      upsellHint = `تم تفعيل خصم ${flatPct}% على سلتك — وفّرت ${bundleDiscountAmount} ${cur}!`;
     }
   } else {
     progressPercent = Math.min(100, Math.round((itemCount / 4) * 100));
@@ -211,22 +215,19 @@ export function calculateCartPricing(
     } else if (itemCount === 2) {
       upsellHint =
         tier3 > tier2
-          ? `تم تفعيل خصم ${tier2}%! أضف مذكرة ثالثة لرفع الخصم إلى ${tier3}%`
-          : `تم تفعيل خصم ${tier2}% على طلبك!`;
+          ? `تم تفعيل خصم ${tier2}% (وفّرت ${bundleDiscountAmount} ${cur})! أضف مذكرة ثالثة لرفع الخصم إلى ${tier3}%`
+          : `تم تفعيل خصم ${tier2}% على طلبك (وفّرت ${bundleDiscountAmount} ${cur})!`;
     } else if (itemCount === 3) {
       upsellHint =
         tier4 > tier3
-          ? `خصمك الحالي ${tier3}%! أضف مذكرة رابعة ليصبح الخصم ${tier4}%`
-          : `تم تفعيل خصم ${tier3}% على طلبك!`;
+          ? `خصمك الحالي ${tier3}% (وفّرت ${bundleDiscountAmount} ${cur})! أضف مذكرة رابعة ليصبح الخصم ${tier4}%`
+          : `تم تفعيل خصم ${tier3}% على طلبك (وفّرت ${bundleDiscountAmount} ${cur})!`;
     } else if (itemCount >= 4) {
       upsellHint = useFullGradeBonus
-        ? `تم تفعيل أعلى خصم: باقة الصف الكامل (${fullGradePct}%)!`
-        : `ممتاز! تم تفعيل أعلى شريحة خصم (${tier4}%) على سلتك!`;
+        ? `تم تفعيل أعلى خصم: باقة الصف الكامل (${fullGradePct}%) — وفّرت ${bundleDiscountAmount} ${cur}!`
+        : `ممتاز! تم تفعيل أعلى شريحة خصم (${tier4}%) — وفّرت ${bundleDiscountAmount} ${cur}!`;
     }
   }
-
-  const finalTotal = roundCurrency(Math.max(0, catalogSum - bundleDiscountAmount));
-  const totalSavings = roundCurrency(Math.max(0, originalSum - finalTotal));
 
   return {
     itemCount,
@@ -246,15 +247,125 @@ export function calculateCartPricing(
   };
 }
 
+export function calculateBundlePricing(
+  bundle: Pick<StoreBundle, 'title' | 'discountMode' | 'discountPercent' | 'customPrice'>,
+  notes: StudyNote[],
+  settings?: StoreSettings,
+  allPaidCatalogNotes?: StudyNote[]
+): CartPricingSummary {
+  if (!bundle || bundle.discountMode === 'auto') {
+    return calculateCartPricing(notes, settings, allPaidCatalogNotes);
+  }
+
+  const itemCount = notes.length;
+  const originalSum = roundCurrency(
+    notes.reduce(
+      (sum, n) =>
+        sum +
+        (n.originalPrice && n.originalPrice > n.price ? n.originalPrice : Number(n.price) || 0),
+      0
+    )
+  );
+  const catalogSum = roundCurrency(
+    notes.reduce((sum, n) => sum + (Number(n.price) || 0), 0)
+  );
+  const hasItemDiscounts = originalSum > catalogSum;
+
+  let finalTotal = catalogSum;
+  let bundleDiscountAmount = 0;
+  let bundleDiscountPercent = 0;
+  let bundleDiscountLabel = '';
+
+  if (bundle.discountMode === 'percent') {
+    const pct = clampPercent(bundle.discountPercent, 0);
+    bundleDiscountPercent = pct;
+    bundleDiscountAmount = roundCurrency(catalogSum * (pct / 100));
+    finalTotal = roundCurrency(Math.max(0, catalogSum - bundleDiscountAmount));
+    bundleDiscountLabel = pct > 0 ? `خصم ${bundle.title} (${pct}%)` : '';
+  } else if (bundle.discountMode === 'fixed') {
+    const rawFixed = Math.max(0, Number(bundle.customPrice) || 0);
+    finalTotal = roundCurrency(rawFixed);
+    bundleDiscountAmount = roundCurrency(Math.max(0, catalogSum - finalTotal));
+    bundleDiscountPercent =
+      catalogSum > 0 && bundleDiscountAmount > 0
+        ? Math.round((bundleDiscountAmount / catalogSum) * 100)
+        : 0;
+    bundleDiscountLabel = `سعر خاص لباقة ${bundle.title}`;
+  }
+
+  const totalSavings = roundCurrency(Math.max(0, originalSum - finalTotal));
+  const cur = settings?.currency || 'ر.س';
+
+  return {
+    itemCount,
+    originalSum,
+    catalogSum,
+    hasItemDiscounts,
+    hasBundleDiscount: bundleDiscountAmount > 0,
+    bundleDiscountPercent,
+    bundleDiscountAmount,
+    bundleDiscountLabel,
+    isFullGradeBundle: false,
+    matchedFullGradeLabel: '',
+    upsellHint:
+      totalSavings > 0
+        ? `تم تطبيق عرض ${bundle.title} — وفّرت ${totalSavings} ${cur}!`
+        : '',
+    progressPercent: 100,
+    finalTotal,
+    totalSavings,
+  };
+}
+
+export function resolveCartPricingWithBundles(
+  notes: StudyNote[],
+  settings?: StoreSettings,
+  allPaidCatalogNotes?: StudyNote[],
+  activeBundles?: StoreBundle[]
+): CartPricingSummary {
+  const base = calculateCartPricing(notes, settings, allPaidCatalogNotes);
+  if (!activeBundles || activeBundles.length === 0 || notes.length < 2) {
+    return base;
+  }
+
+  const cartIds = new Set(notes.map((n) => n.id));
+  const matchingCustomPricings: CartPricingSummary[] = [];
+
+  for (const bundle of activeBundles) {
+    if (!bundle.isActive || bundle.discountMode === 'auto') continue;
+    const bundleIds = Array.from(new Set(bundle.noteIds || []));
+    if (bundleIds.length < 2) continue;
+    if (bundleIds.length === notes.length && bundleIds.every((id) => cartIds.has(id))) {
+      matchingCustomPricings.push(
+        calculateBundlePricing(bundle, notes, settings, allPaidCatalogNotes)
+      );
+    }
+  }
+
+  if (matchingCustomPricings.length === 0) {
+    return base;
+  }
+
+  return matchingCustomPricings.reduce((lowest, candidate) =>
+    candidate.finalTotal < lowest.finalTotal ? candidate : lowest
+  );
+}
+
 export function buildWhatsAppCartMessage(
   notes: StudyNote[],
   settings: StoreSettings,
-  allPaidCatalogNotes?: StudyNote[]
+  allPaidCatalogNotes?: StudyNote[],
+  customBundle?: StoreBundle | null,
+  activeBundles?: StoreBundle[]
 ): string {
-  const pricing = calculateCartPricing(notes, settings, allPaidCatalogNotes);
+  const pricing = customBundle
+    ? calculateBundlePricing(customBundle, notes, settings, allPaidCatalogNotes)
+    : resolveCartPricingWithBundles(notes, settings, allPaidCatalogNotes, activeBundles);
 
   const lines = [
-    'السلام عليكم، أرغب في شراء المذكرات التالية من السلة:',
+    customBundle
+      ? `السلام عليكم، أرغب في شراء «${customBundle.title}»:`
+      : 'السلام عليكم، أرغب في شراء المذكرات التالية من السلة:',
     ...notes.map((n, idx) => {
       const priceText =
         n.originalPrice && n.originalPrice > n.price
@@ -282,10 +393,18 @@ export function buildWhatsAppCartMessage(
 export function buildWhatsAppCartUrl(
   notes: StudyNote[],
   settings: StoreSettings,
-  allPaidCatalogNotes?: StudyNote[]
+  allPaidCatalogNotes?: StudyNote[],
+  customBundle?: StoreBundle | null,
+  activeBundles?: StoreBundle[]
 ): string {
   const cleanPhone = normalizeWhatsAppInternational(settings.whatsappNumber);
-  const message = buildWhatsAppCartMessage(notes, settings, allPaidCatalogNotes);
+  const message = buildWhatsAppCartMessage(
+    notes,
+    settings,
+    allPaidCatalogNotes,
+    customBundle,
+    activeBundles
+  );
   return `https://wa.me/${cleanPhone}?text=${encodeURIComponent(message)}`;
 }
 

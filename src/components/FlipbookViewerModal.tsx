@@ -15,7 +15,12 @@ import {
 } from 'lucide-react';
 import { collection, getDocs, limit, orderBy, query } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
-import { downloadFreeNote, redeemDownloadCode, type RedeemResult } from '../lib/downloadCode';
+import {
+  downloadFreeNote,
+  redeemBundleSingleItem,
+  redeemDownloadCode,
+  type RedeemResult,
+} from '../lib/downloadCode';
 import { buildWhatsAppUrl } from '../lib/whatsapp';
 import {
   FIELD_LIMITS,
@@ -59,6 +64,7 @@ export function FlipbookViewerModal({
   const [redeeming, setRedeeming] = useState(false);
   const [codeError, setCodeError] = useState('');
   const [unlockedResult, setUnlockedResult] = useState<RedeemResult | null>(null);
+  const [retryingBundleIdx, setRetryingBundleIdx] = useState<number | null>(null);
 
   const [downloadingFree, setDownloadingFree] = useState(false);
   const [freeDownloadNotice, setFreeDownloadNotice] = useState<{
@@ -135,9 +141,6 @@ export function FlipbookViewerModal({
     try {
       const result = await redeemDownloadCode(codeInput, note.id);
       setUnlockedResult(result);
-      if (result.downloadUrl) {
-        window.open(result.downloadUrl, '_blank', 'noopener,noreferrer');
-      }
     } catch (err) {
       setCodeError(
         err instanceof Error ? err.message : 'تعذر التحقق من الكود. تأكد من كتابته بشكل صحيح.'
@@ -404,9 +407,14 @@ export function FlipbookViewerModal({
                           key={`${item.noteId}-${item.index}`}
                           className="flex items-center justify-between gap-2 p-2 bg-[#FAF9F6] border border-[#E5E3DC] rounded-lg"
                         >
-                          <span className="text-xs font-semibold text-[#141413] truncate">
-                            {item.noteTitle}
-                          </span>
+                          <div className="min-w-0 flex-1">
+                            <span className="block text-xs font-semibold text-[#141413] truncate">
+                              {item.noteTitle}
+                            </span>
+                            {item.error && (
+                              <span className="block text-[11px] text-red-700 mt-0.5">{item.error}</span>
+                            )}
+                          </div>
                           {item.status === 'done' ? (
                             <span className="text-[11px] font-semibold text-[#0F5C4D] shrink-0">
                               تم التنزيل ✓
@@ -422,7 +430,44 @@ export function FlipbookViewerModal({
                               <span>تنزيل</span>
                             </a>
                           ) : (
-                            <span className="text-[11px] text-red-700 shrink-0">تعذر</span>
+                            <button
+                              type="button"
+                              disabled={retryingBundleIdx === item.index}
+                              onClick={async () => {
+                                setRetryingBundleIdx(item.index);
+                                try {
+                                  const retried = await redeemBundleSingleItem(
+                                    codeInput,
+                                    item.index,
+                                    item.noteId,
+                                    item.noteTitle
+                                  );
+                                  setUnlockedResult((prev) => {
+                                    if (!prev?.bundleItems) return prev;
+                                    const nextItems = prev.bundleItems.map((it) =>
+                                      it.index === item.index ? retried : it
+                                    );
+                                    return {
+                                      ...prev,
+                                      bundleItems: nextItems,
+                                      downloadedDirectly: nextItems.every(
+                                        (it) => it.downloadedDirectly
+                                      ),
+                                    };
+                                  });
+                                } finally {
+                                  setRetryingBundleIdx(null);
+                                }
+                              }}
+                              className="inline-flex items-center gap-1 px-2 py-1 bg-[#141413] hover:bg-[#0F5C4D] disabled:opacity-60 text-white text-[11px] font-semibold rounded shrink-0"
+                            >
+                              {retryingBundleIdx === item.index ? (
+                                <Loader2 className="w-3 h-3 animate-spin" />
+                              ) : (
+                                <Download className="w-3 h-3" />
+                              )}
+                              <span>إعادة المحاولة</span>
+                            </button>
                           )}
                         </div>
                       ))}

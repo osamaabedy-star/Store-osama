@@ -1,0 +1,10 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Private study note PDFs are never directly readable or writable by clients.
+    // Downloads are served only through server-generated short-lived V4 signed URLs.
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

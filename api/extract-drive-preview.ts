@@ -3,8 +3,8 @@ import {
   extractDriveSource,
   fetchLimitedBuffer,
   readNodeJsonBody,
+  requireAdminBearerToken,
   sendNodeJson,
-  verifyBearerToken,
 } from './_shared.js';
 import { renderProtectedPreviewPages } from './_previewRender.js';
 
@@ -18,9 +18,9 @@ export default async function handler(
       return;
     }
 
-    const adminUser = await verifyBearerToken(req.headers.authorization);
-    if (!adminUser) {
-      sendNodeJson(res, 401, { error: 'غير مصرح. يرجى تسجيل الدخول بحساب البائع المعتمد.' });
+    const authResult = await requireAdminBearerToken(req.headers.authorization);
+    if (!authResult.ok) {
+      sendNodeJson(res, authResult.status, { error: authResult.error });
       return;
     }
 
