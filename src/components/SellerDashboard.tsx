@@ -477,6 +477,53 @@ export function SellerDashboard({
     }
   };
 
+  const parseAdminApiResponse = async <T extends { error?: string }>(
+    res: Response,
+    fallbackMsg: string
+  ): Promise<{ ok: boolean; data: T; errorMessage: string }> => {
+    const rawText = await res.text().catch(() => '');
+    let parsed: T = {} as T;
+    let isJson = false;
+    if (rawText.trim()) {
+      try {
+        parsed = JSON.parse(rawText) as T;
+        isJson = true;
+      } catch {
+        isJson = false;
+      }
+    }
+
+    if (res.ok && isJson) {
+      return { ok: true, data: parsed, errorMessage: '' };
+    }
+
+    if (isJson && parsed.error) {
+      return { ok: false, data: parsed, errorMessage: parsed.error };
+    }
+
+    if (res.status === 404 || (!isJson && rawText.trim().startsWith('<!'))) {
+      return {
+        ok: false,
+        data: parsed,
+        errorMessage: `خدمة الأكواد (/api/admin/download-codes) غير متوفرة أو لم يتم نشرها بعد (HTTP ${res.status}). تأكد من رفع أحدث نسخة من المشروع إلى Vercel.`,
+      };
+    }
+
+    if (res.status >= 500) {
+      return {
+        ok: false,
+        data: parsed,
+        errorMessage: `خطأ في خادم Vercel (HTTP ${res.status}): تأكد من ضبط Node.js 22.x ومتغير FIREBASE_SERVICE_ACCOUNT في إعدادات Vercel ثم أعد النشر.`,
+      };
+    }
+
+    return {
+      ok: false,
+      data: parsed,
+      errorMessage: `${fallbackMsg} (HTTP ${res.status})`,
+    };
+  };
+
   const loadDownloadCodes = async () => {
     if (!user || !isVerifiedAdmin) return;
     setLoadingCodes(true);
@@ -488,15 +535,15 @@ export function SellerDashboard({
           Authorization: `Bearer ${idToken}`,
         },
       });
-      const data = (await res.json().catch(() => ({}))) as {
-        items?: DownloadCodeItem[];
-        error?: string;
-      };
-      if (!res.ok) {
-        setCodeFormError(data.error || 'تعذر تحميل الأكواد من الخادم.');
+      const parsed = await parseAdminApiResponse<{ items?: DownloadCodeItem[]; error?: string }>(
+        res,
+        'تعذر تحميل الأكواد من الخادم.'
+      );
+      if (!parsed.ok) {
+        setCodeFormError(parsed.errorMessage);
         return;
       }
-      setDownloadCodes(Array.isArray(data.items) ? data.items : []);
+      setDownloadCodes(Array.isArray(parsed.data.items) ? parsed.data.items : []);
     } catch {
       setCodeFormError('تعذر الاتصال بالخادم لتحميل الأكواد.');
     } finally {
@@ -1689,16 +1736,18 @@ export function SellerDashboard({
         }),
       });
 
-      const data = (await res.json().catch(() => ({}))) as {
-        item?: DownloadCodeItem;
-        error?: string;
-      };
-      if (!res.ok || !data.item) {
-        setCodeFormError(data.error || 'تعذر إنشاء كود التحميل. تأكد من صلاحية الحساب وحاول مجدداً.');
+      const parsed = await parseAdminApiResponse<{ item?: DownloadCodeItem; error?: string }>(
+        res,
+        'تعذر إنشاء كود التحميل. تأكد من صلاحية الحساب وحاول مجدداً.'
+      );
+      if (!parsed.ok || !parsed.data.item) {
+        setCodeFormError(
+          parsed.errorMessage || 'تعذر إنشاء كود التحميل. تأكد من صلاحية الحساب وحاول مجدداً.'
+        );
         return;
       }
 
-      setLatestCreatedCode(data.item);
+      setLatestCreatedCode(parsed.data.item);
       setCodeBuyerLabel('');
       await loadDownloadCodes();
     } catch {
@@ -1724,9 +1773,12 @@ export function SellerDashboard({
           action: item.isRevoked ? 'activate' : 'revoke',
         }),
       });
-      const data = (await res.json().catch(() => ({}))) as { error?: string };
-      if (!res.ok) {
-        setCodeFormError(data.error || 'تعذر تحديث حالة الكود.');
+      const parsed = await parseAdminApiResponse<{ error?: string }>(
+        res,
+        'تعذر تحديث حالة الكود.'
+      );
+      if (!parsed.ok) {
+        setCodeFormError(parsed.errorMessage);
         return;
       }
       await loadDownloadCodes();
@@ -1748,9 +1800,9 @@ export function SellerDashboard({
         },
         body: JSON.stringify({ code }),
       });
-      const data = (await res.json().catch(() => ({}))) as { error?: string };
-      if (!res.ok) {
-        setCodeFormError(data.error || 'تعذر حذف الكود.');
+      const parsed = await parseAdminApiResponse<{ error?: string }>(res, 'تعذر حذف الكود.');
+      if (!parsed.ok) {
+        setCodeFormError(parsed.errorMessage);
         return;
       }
       if (latestCreatedCode?.code === code) setLatestCreatedCode(null);

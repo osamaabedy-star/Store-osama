@@ -156,12 +156,17 @@ export default async function handler(
         storagePath?: string;
       }> = [];
 
-      for (const noteId of cleanNoteIds) {
-        const [noteSnap, secretSnap] = await Promise.all([
-          db.collection('notes').doc(noteId).get(),
-          db.collection('noteSecrets').doc(noteId).get(),
-        ]);
+      const snapshots = await Promise.all(
+        cleanNoteIds.map(async (noteId) => {
+          const [noteSnap, secretSnap] = await Promise.all([
+            db.collection('notes').doc(noteId).get(),
+            db.collection('noteSecrets').doc(noteId).get(),
+          ]);
+          return { noteId, noteSnap, secretSnap };
+        })
+      );
 
+      for (const { noteId, noteSnap, secretSnap } of snapshots) {
         if (!noteSnap.exists) {
           sendNodeJson(res, 404, { error: `تعذر العثور على المذكرة (${noteId}).` });
           return;
