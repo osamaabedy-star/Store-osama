@@ -569,6 +569,7 @@ function StorefrontApp() {
       const matchesSearch =
         !term ||
         note.title.toLowerCase().includes(term) ||
+        (note.description || '').toLowerCase().includes(term) ||
         note.subject.toLowerCase().includes(term) ||
         normalizeGradeLabel(note.grade).toLowerCase().includes(term);
 
@@ -1142,11 +1143,17 @@ function StorefrontApp() {
                           {normalizeGradeLabel(note.grade)} · {note.subject}
                         </div>
 
-                        <h2 className="text-xs sm:text-[13px] font-bold text-[#141413] leading-snug line-clamp-2 mb-2 flex-1">
+                        <h2 className="text-xs sm:text-[13px] font-bold text-[#141413] leading-snug line-clamp-2 mb-1">
                           {note.title}
                         </h2>
 
-                        <div className="pt-2 border-t border-[#E5E3DC] space-y-1.5">
+                        {note.description?.trim() && (
+                          <p className="text-[11px] text-[#5C5A54] leading-snug line-clamp-2 mb-2">
+                            {note.description.trim()}
+                          </p>
+                        )}
+
+                        <div className="mt-auto pt-2 border-t border-[#E5E3DC] space-y-1.5">
                           <div className="flex items-baseline justify-between gap-1">
                             {note.price === 0 ? (
                               <div className="flex items-baseline gap-1.5 flex-wrap">

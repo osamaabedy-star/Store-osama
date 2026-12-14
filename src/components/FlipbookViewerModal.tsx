@@ -281,6 +281,12 @@ export function FlipbookViewerModal({
           </div>
         </div>
 
+        {note.description?.trim() && (
+          <div className="px-4 sm:px-6 py-2 bg-[#FAF9F6] border-b border-[#E5E3DC] text-xs text-[#5C5A54] leading-relaxed max-h-24 overflow-y-auto shrink-0">
+            {note.description.trim()}
+          </div>
+        )}
+
         {/* Full-Image Flipbook Viewport */}
         <div
           className="flex-1 overflow-y-auto p-3 sm:p-5 flex flex-col items-center bg-[#F2EFE9]/80"
