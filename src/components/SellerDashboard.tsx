@@ -222,7 +222,6 @@ export function SellerDashboard({
     | { type: 'note'; note: StudyNote }
     | { type: 'code'; code: string; label: string }
     | { type: 'bundle'; bundle: StoreBundle }
-    | { type: 'autoBundle'; gradeLabel: string }
     | null
   >(null);
   const [deletingTarget, setDeletingTarget] = useState(false);
@@ -232,7 +231,6 @@ export function SellerDashboard({
   const [loadingBundles, setLoadingBundles] = useState(false);
   const [showBundleForm, setShowBundleForm] = useState(false);
   const [editingBundleId, setEditingBundleId] = useState<string | null>(null);
-  const [customizingAutoGrade, setCustomizingAutoGrade] = useState<string | null>(null);
   const [bundleTitle, setBundleTitle] = useState('');
   const [bundleSubtitle, setBundleSubtitle] = useState('');
   const [bundleNoteIds, setBundleNoteIds] = useState<string[]>([]);
@@ -558,12 +556,35 @@ export function SellerDashboard({
     if (!isVerifiedAdmin) return;
     setLoadingBundles(true);
     try {
-      const q = query(collection(db, 'bundles'), orderBy('updatedAt', 'desc'), limit(30));
-      const snap = await getDocs(q);
-      const list = snap.docs.map((d) => ({
-        id: d.id,
-        ...(d.data() as Omit<StoreBundle, 'id'>),
-      }));
+      let snap;
+      try {
+        const q = query(collection(db, 'bundles'), orderBy('updatedAt', 'desc'), limit(50));
+        snap = await getDocs(q);
+      } catch {
+        const fallbackQ = query(collection(db, 'bundles'), limit(50));
+        snap = await getDocs(fallbackQ);
+      }
+      const list = snap.docs
+        .map((d) => {
+          const data = d.data() as Omit<StoreBundle, 'id'> & { updatedAt?: Timestamp };
+          const updatedMs = data.updatedAt?.toMillis ? data.updatedAt.toMillis() : 0;
+          return {
+            item: {
+              id: d.id,
+              title: data.title || '',
+              subtitle: data.subtitle || '',
+              noteIds: Array.isArray(data.noteIds) ? data.noteIds : [],
+              discountMode: data.discountMode || 'auto',
+              discountPercent: typeof data.discountPercent === 'number' ? data.discountPercent : 0,
+              customPrice: typeof data.customPrice === 'number' ? data.customPrice : 0,
+              isActive: data.isActive !== false,
+              ownerUid: data.ownerUid || '',
+            } as StoreBundle,
+            updatedMs,
+          };
+        })
+        .sort((a, b) => b.updatedMs - a.updatedMs)
+        .map((entry) => entry.item);
       setAdminBundles(list);
     } catch (err) {
       handleFirestoreError(err, OperationType.LIST, 'bundles');
@@ -1265,12 +1286,11 @@ export function SellerDashboard({
 
   const resetBundleForm = (keepFeedback = false) => {
     setEditingBundleId(null);
-    setCustomizingAutoGrade(null);
     setBundleTitle('');
     setBundleSubtitle('');
     setBundleNoteIds([]);
     setBundleDiscountMode('percent');
-    setBundleDiscountPercent('30');
+    setBundleDiscountPercent('20');
     setBundleCustomPrice('');
     setBundleIsActive(true);
     setBundleNoteSearch('');
@@ -1280,41 +1300,44 @@ export function SellerDashboard({
     }
   };
 
+  const toLatinDigits = (raw: string) =>
+    raw
+      .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+      .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+      .replace(/[٫,،]/g, '.')
+      .trim();
+
   const handleEditBundle = (bundle: StoreBundle) => {
+    const validPaidIds = new Set(adminNotes.filter((n) => n.price > 0).map((n) => n.id));
+    const rawIds = Array.isArray(bundle.noteIds) ? bundle.noteIds : [];
+    const cleanedIds = Array.from(new Set(rawIds.filter((id) => validPaidIds.has(id))));
+    const removedMissingCount = rawIds.length - cleanedIds.length;
+    const resolvedMode: BundleDiscountMode =
+      bundle.discountMode === 'fixed' ? 'fixed' : 'percent';
+
     setActiveTab('bundles');
     setShowBundleForm(true);
     setEditingBundleId(bundle.id);
-    setCustomizingAutoGrade(null);
-    setBundleTitle(bundle.title);
+    setBundleTitle(bundle.title || '');
     setBundleSubtitle(bundle.subtitle || '');
-    setBundleNoteIds(Array.isArray(bundle.noteIds) ? bundle.noteIds : []);
-    setBundleDiscountMode(bundle.discountMode || 'auto');
+    setBundleNoteIds(cleanedIds);
+    setBundleDiscountMode(resolvedMode);
     setBundleDiscountPercent(
-      typeof bundle.discountPercent === 'number' ? String(bundle.discountPercent) : '30'
+      typeof bundle.discountPercent === 'number' && bundle.discountMode !== 'auto'
+        ? String(bundle.discountPercent)
+        : '20'
     );
     setBundleCustomPrice(
-      bundle.discountMode === 'fixed' && typeof bundle.customPrice === 'number'
+      resolvedMode === 'fixed' && typeof bundle.customPrice === 'number'
         ? String(bundle.customPrice)
         : ''
     );
     setBundleIsActive(bundle.isActive !== false);
-    setBundleFormError('');
-    setBundleStatusMsg('');
-  };
-
-  const handleCustomizeAutoBundle = (gradeLabel: string, notes: StudyNote[]) => {
-    setActiveTab('bundles');
-    setShowBundleForm(true);
-    setEditingBundleId(null);
-    setCustomizingAutoGrade(gradeLabel);
-    setBundleTitle(`باقة ${gradeLabel}`);
-    setBundleSubtitle('تشمل جميع مذكرات الصف المتاحة بخصم خاص');
-    setBundleNoteIds(notes.map((n) => n.id).slice(0, FIELD_LIMITS.maxBundleNotes));
-    setBundleDiscountMode('percent');
-    setBundleDiscountPercent(String(settings.fullGradeBundlePercent ?? 35));
-    setBundleCustomPrice('');
-    setBundleIsActive(true);
-    setBundleFormError('');
+    setBundleFormError(
+      removedMissingCount > 0
+        ? `تمت إزالة ${removedMissingCount} مذكرة لم تعد متوفرة أو تحولت لمجانية؛ تأكد من اختيار مذكرتين على الأقل قبل الحفظ.`
+        : ''
+    );
     setBundleStatusMsg('');
   };
 
@@ -1333,18 +1356,12 @@ export function SellerDashboard({
     e.preventDefault();
     if (!user || !isVerifiedAdmin) return;
 
-    const toLatinDigits = (raw: string) =>
-      raw
-        .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
-        .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
-        .trim();
-
+    const validPaidIds = new Set(adminNotes.filter((n) => n.price > 0).map((n) => n.id));
     const cleanTitle = bundleTitle.trim().slice(0, FIELD_LIMITS.bundleTitleMax);
     const cleanSubtitle = bundleSubtitle.trim().slice(0, FIELD_LIMITS.bundleSubtitleMax);
-    const uniqueNoteIds = Array.from(new Set(bundleNoteIds.filter(Boolean))).slice(
-      0,
-      FIELD_LIMITS.maxBundleNotes
-    );
+    const uniqueNoteIds = Array.from(
+      new Set(bundleNoteIds.filter((id) => Boolean(id) && validPaidIds.has(id)))
+    ).slice(0, FIELD_LIMITS.maxBundleNotes);
 
     setBundleFormError('');
     setBundleStatusMsg('');
@@ -1354,36 +1371,54 @@ export function SellerDashboard({
       return;
     }
     if (uniqueNoteIds.length < 2) {
-      setBundleFormError('اختر مذكرتين على الأقل لتكوين الباقة.');
+      setBundleFormError('اختر مذكرتين مدفوعتين على الأقل لتكوين الباقة.');
       return;
     }
 
     const rawPercent = toLatinDigits(bundleDiscountPercent);
     const rawCustomPrice = toLatinDigits(bundleCustomPrice);
-    const parsedPercent = Math.max(0, Math.min(90, Math.round(Number(rawPercent) || 0)));
+    const numericPercent = Number(rawPercent);
+    const numericCustomPrice = Number(rawCustomPrice);
+
+    if (bundleDiscountMode === 'percent') {
+      if (!rawPercent || !Number.isFinite(numericPercent) || numericPercent < 0 || numericPercent > 90) {
+        setBundleFormError('يرجى إدخال نسبة خصم صحيحة بين 0 و 90%.');
+        return;
+      }
+    }
+
+    if (bundleDiscountMode === 'fixed') {
+      if (
+        !rawCustomPrice ||
+        !Number.isFinite(numericCustomPrice) ||
+        numericCustomPrice < 0 ||
+        numericCustomPrice > 1000000
+      ) {
+        setBundleFormError('يرجى إدخال السعر النهائي الثابت للباقة بشكل صحيح.');
+        return;
+      }
+    }
+
+    const parsedPercent = Math.max(0, Math.min(90, Math.round(numericPercent || 0)));
     const parsedCustomPrice = Math.max(
       0,
-      Math.min(1000000, Math.round((Number(rawCustomPrice) || 0) * 100) / 100)
+      Math.min(1000000, Math.round((numericCustomPrice || 0) * 100) / 100)
     );
-
-    if (bundleDiscountMode === 'fixed' && !rawCustomPrice) {
-      setBundleFormError('يرجى إدخال السعر النهائي الثابت للباقة.');
-      return;
-    }
 
     setSavingBundle(true);
     const targetEditId = editingBundleId;
-    const replacedAutoGrade = customizingAutoGrade;
     const bundleId = targetEditId || `bundle_${Date.now()}`;
+    const effectiveMode: BundleDiscountMode =
+      bundleDiscountMode === 'fixed' ? 'fixed' : 'percent';
     try {
       const bundleRef = doc(db, 'bundles', bundleId);
       const basePayload = {
         title: cleanTitle,
         subtitle: cleanSubtitle,
         noteIds: uniqueNoteIds,
-        discountMode: bundleDiscountMode,
-        discountPercent: bundleDiscountMode === 'percent' ? parsedPercent : 0,
-        customPrice: bundleDiscountMode === 'fixed' ? parsedCustomPrice : 0,
+        discountMode: effectiveMode,
+        discountPercent: effectiveMode === 'percent' ? parsedPercent : 0,
+        customPrice: effectiveMode === 'fixed' ? parsedCustomPrice : 0,
         isActive: bundleIsActive,
         updatedAt: serverTimestamp(),
       };
@@ -1398,29 +1433,15 @@ export function SellerDashboard({
         });
       }
 
-      if (replacedAutoGrade) {
-        const currentHidden = settingsForm.hiddenAutoBundleGrades || [];
-        if (!currentHidden.includes(replacedAutoGrade)) {
-          const nextHidden = [...currentHidden, replacedAutoGrade].slice(
-            0,
-            FIELD_LIMITS.maxHiddenBundleGrades
-          );
-          await persistStoreSettings(
-            { ...settingsForm, hiddenAutoBundleGrades: nextHidden },
-            'bundles'
-          );
-        }
-      }
-
       setAdminBundles((prev) => {
         const optimisticItem: StoreBundle = {
           id: bundleId,
           title: cleanTitle,
           subtitle: cleanSubtitle,
           noteIds: uniqueNoteIds,
-          discountMode: bundleDiscountMode,
-          discountPercent: bundleDiscountMode === 'percent' ? parsedPercent : 0,
-          customPrice: bundleDiscountMode === 'fixed' ? parsedCustomPrice : 0,
+          discountMode: effectiveMode,
+          discountPercent: effectiveMode === 'percent' ? parsedPercent : 0,
+          customPrice: effectiveMode === 'fixed' ? parsedCustomPrice : 0,
           isActive: bundleIsActive,
           ownerUid: user.uid,
         };
@@ -1432,16 +1453,17 @@ export function SellerDashboard({
       setShowBundleForm(false);
       setBundleStatusMsg(
         targetEditId
-          ? 'تم تحديث الباقة بنجاح وتحديث ظهورها في المتجر.'
-          : replacedAutoGrade
-          ? `تم تخصيص باقة «${replacedAutoGrade}» وحفظ التعديلات في المتجر بنجاح.`
-          : 'تم إضافة الباقة الجديدة بنجاح وتفعيلها.'
+          ? 'تم حفظ تعديلات الباقة بنجاح وتحديثها في المتجر.'
+          : 'تم إضافة الباقة الجديدة بنجاح ونشرها.'
       );
       await loadAdminBundles();
       onBundlesChanged();
     } catch (err) {
-      setBundleFormError('تعذر حفظ الباقة. تأكد من صلاحيات الإدارة وحاول مجدداً.');
-      handleFirestoreError(err, OperationType.WRITE, `bundles/${bundleId}`);
+      const errMsg = err instanceof Error ? err.message : String(err);
+      if (errMsg.toLowerCase().includes('permission') || errMsg.toLowerCase().includes('insufficient')) {
+        handleFirestoreError(err, OperationType.WRITE, `bundles/${bundleId}`);
+      }
+      setBundleFormError(`تعذر حفظ الباقة: ${errMsg}`);
     } finally {
       setSavingBundle(false);
     }
@@ -1480,25 +1502,6 @@ export function SellerDashboard({
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, `bundles/${bundle.id}`);
     }
-  };
-
-  const handleHideAutoBundle = async (gradeLabel: string) => {
-    const current = settingsForm.hiddenAutoBundleGrades || [];
-    if (current.includes(gradeLabel)) return;
-    const nextHidden = [...current, gradeLabel].slice(0, FIELD_LIMITS.maxHiddenBundleGrades);
-    await persistStoreSettings(
-      { ...settingsForm, hiddenAutoBundleGrades: nextHidden },
-      'bundles'
-    );
-  };
-
-  const handleRestoreAutoBundle = async (gradeLabel: string) => {
-    const current = settingsForm.hiddenAutoBundleGrades || [];
-    const nextHidden = current.filter((g) => g !== gradeLabel);
-    await persistStoreSettings(
-      { ...settingsForm, hiddenAutoBundleGrades: nextHidden },
-      'bundles'
-    );
   };
 
   const persistStoreSettings = async (
@@ -2879,37 +2882,19 @@ export function SellerDashboard({
             {
               title: bundleTitle || 'الباقة',
               discountMode: bundleDiscountMode,
-              discountPercent: Number(bundleDiscountPercent) || 0,
-              customPrice: Number(bundleCustomPrice) || 0,
+              discountPercent: Number(toLatinDigits(bundleDiscountPercent)) || 0,
+              customPrice: Number(toLatinDigits(bundleCustomPrice)) || 0,
             },
             selectedBundleNotes,
             settingsForm,
             paidAdminNotes
           );
-
-          // Auto grade bundles detected from published paid notes
-          const autoGradeGroups = new Map<string, StudyNote[]>();
-          for (const note of paidAdminNotes) {
-            if (!note.isPublished || !isGradeOpen(note.grade, settingsForm)) continue;
-            const gLabel = normalizeGradeLabel(note.grade);
-            const list = autoGradeGroups.get(gLabel) || [];
-            list.push(note);
-            autoGradeGroups.set(gLabel, list);
-          }
-          const hiddenGradesSet = new Set(settingsForm.hiddenAutoBundleGrades || []);
-          const autoGradeEntries = Array.from(autoGradeGroups.entries())
-            .filter(([, list]) => list.length >= 2)
-            .map(([gradeLabel, notes]) => ({
-              gradeLabel,
-              notes,
-              isHidden: hiddenGradesSet.has(gradeLabel),
-              pricing: calculateCartPricing(notes, settingsForm, paidAdminNotes),
-            }))
-            .sort((a, b) => {
-              const ia = ALL_GRADES.indexOf(a.gradeLabel as (typeof ALL_GRADES)[number]);
-              const ib = ALL_GRADES.indexOf(b.gradeLabel as (typeof ALL_GRADES)[number]);
-              return (ia === -1 ? 999 : ia) - (ib === -1 ? 999 : ib);
-            });
+          const hiddenInBundleNotes = selectedBundleNotes.filter(
+            (n) =>
+              !n.isPublished ||
+              !isGradeOpen(n.grade, settingsForm) ||
+              !isSubjectOpen(n.subject, settingsForm)
+          );
 
           const filteredBundleChoices = paidAdminNotes.filter((n) => {
             const q = bundleNoteSearch.trim().toLowerCase();
@@ -2935,7 +2920,7 @@ export function SellerDashboard({
                         {editingBundleId ? 'تعديل الباقة' : 'إضافة باقة جديدة'}
                       </h2>
                       <p className="text-xs text-[#5C5A54]">
-                        اجمع مذكرتين أو أكثر في باقة مخصصة وحدد طريقة الخصم أو السعر النهائي.
+                        اختر المذكرات المشمولة وحدد نسبة الخصم أو السعر الثابت بدقة.
                       </p>
                     </div>
                     <button
@@ -2955,11 +2940,6 @@ export function SellerDashboard({
                     onSubmit={handleSaveBundle}
                     className="bg-white border border-[#E5E3DC] rounded-xl p-6 space-y-5"
                   >
-                    {customizingAutoGrade && (
-                      <div className="bg-[#0F5C4D]/10 border border-[#0F5C4D]/25 rounded-lg px-4 py-2.5 text-xs font-semibold text-[#0F5C4D]">
-                        سيتم استبدال الباقة التلقائية لـ «{customizingAutoGrade}» بهذه الباقة المعدّلة في المتجر فور الحفظ.
-                      </div>
-                    )}
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       <label className="block">
                         <span className="block text-xs font-semibold text-[#141413] mb-1">
@@ -3095,15 +3075,14 @@ export function SellerDashboard({
                             طريقة تسعير الباقة
                           </span>
                           <select
-                            value={bundleDiscountMode}
+                            value={bundleDiscountMode === 'fixed' ? 'fixed' : 'percent'}
                             onChange={(e) =>
                               setBundleDiscountMode(e.target.value as BundleDiscountMode)
                             }
                             className="w-full px-3 py-2 border border-[#E5E3DC] rounded-lg text-sm bg-white focus:outline-none focus:border-[#0F5C4D]"
                           >
-                            <option value="percent">نسبة خصم مخصصة للباقة (%)</option>
+                            <option value="percent">نسبة خصم ثابتة للباقة (%)</option>
                             <option value="fixed">سعر نهائي ثابت للباقة</option>
-                            <option value="auto">الخصم التلقائي حسب إعدادات السلة</option>
                           </select>
                         </label>
 
@@ -3113,12 +3092,11 @@ export function SellerDashboard({
                               نسبة الخصم (%)
                             </span>
                             <input
-                              type="number"
-                              min={0}
-                              max={90}
-                              required
+                              type="text"
+                              inputMode="numeric"
                               value={bundleDiscountPercent}
                               onChange={(e) => setBundleDiscountPercent(e.target.value)}
+                              placeholder="مثال: 30"
                               className="w-full px-3 py-2 border border-[#E5E3DC] rounded-lg text-sm font-mono-num focus:outline-none focus:border-[#0F5C4D]"
                             />
                           </label>
@@ -3130,11 +3108,8 @@ export function SellerDashboard({
                               السعر النهائي للباقة ({settingsForm.currency})
                             </span>
                             <input
-                              type="number"
-                              min={0}
-                              max={1000000}
-                              step="any"
-                              required
+                              type="text"
+                              inputMode="decimal"
                               value={bundleCustomPrice}
                               onChange={(e) => setBundleCustomPrice(e.target.value)}
                               placeholder="مثال: 120"
@@ -3193,6 +3168,12 @@ export function SellerDashboard({
                       </div>
                     </div>
 
+                    {hiddenInBundleNotes.length > 0 && (
+                      <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3">
+                        تنبيه: {hiddenInBundleNotes.length} من المذكرات المختارة مخفية أو قسمها مغلق حالياً، ولن تظهر للزوار داخل الباقة إلا بعد نشرها وفتح قسمها.
+                      </p>
+                    )}
+
                     {bundleFormError && (
                       <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg p-3">
                         {bundleFormError}
@@ -3223,16 +3204,16 @@ export function SellerDashboard({
                 </div>
               ) : (
                 <>
-                  {/* Custom Bundles Section */}
+                  {/* Custom Bundles Section (Manual Control Only) */}
                   <div className="bg-white border border-[#E5E3DC] rounded-xl p-5 space-y-4">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div>
                         <h2 className="text-base font-bold text-[#141413] inline-flex items-center gap-2">
                           <Package className="w-4 h-4 text-[#0F5C4D]" />
-                          <span>الباقات المخصصة ({adminBundles.length})</span>
+                          <span>باقاتك المخصصة ({adminBundles.length})</span>
                         </h2>
                         <p className="text-xs text-[#5C5A54] mt-0.5">
-                          أنشئ باقات تجمع أي مذكرات تختارها وحدد لها خصماً أو سعراً خاصاً أو احذفها في أي وقت.
+                          تظهر هذه الباقات فقط للزوار بالأسعار ونسب الخصم التي تحددها أنت يدوياً بدون أي حساب تلقائي.
                         </p>
                       </div>
 
@@ -3263,10 +3244,10 @@ export function SellerDashboard({
                     ) : adminBundles.length === 0 ? (
                       <div className="bg-[#FAF9F6] border border-dashed border-[#E5E3DC] rounded-xl p-8 text-center space-y-2.5">
                         <p className="text-sm font-bold text-[#141413]">
-                          لا توجد باقات مخصصة مضافة يدوياً بعد
+                          لا توجد باقات مضافة بعد
                         </p>
                         <p className="text-xs text-[#5C5A54] max-w-md mx-auto">
-                          يمكنك إضافة باقة مخصصة جديدة لأي مذكرات أو تحويل أي من باقات الصفوف التلقائية أدناه لتعديلها.
+                          اضغط «إضافة باقة جديدة» لاختيار المذكرات وتحديد نسبة الخصم أو السعر النهائي الذي يناسبك.
                         </p>
                       </div>
                     ) : (
@@ -3315,14 +3296,19 @@ export function SellerDashboard({
                                       {bPricing.originalSum} {settingsForm.currency}
                                     </span>
                                   )}
-                                  {bPricing.bundleDiscountPercent > 0 && (
+                                  {bundle.discountMode === 'fixed' ? (
+                                    <>
+                                      <span aria-hidden="true">·</span>
+                                      <span className="text-[#0F5C4D] font-semibold">سعر ثابت</span>
+                                    </>
+                                  ) : bPricing.bundleDiscountPercent > 0 ? (
                                     <>
                                       <span aria-hidden="true">·</span>
                                       <span className="text-[#0F5C4D] font-semibold">
                                         خصم {bPricing.bundleDiscountPercent}%
                                       </span>
                                     </>
-                                  )}
+                                  ) : null}
                                 </div>
                               </div>
 
@@ -3359,96 +3345,6 @@ export function SellerDashboard({
                             </div>
                           );
                         })}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Auto-Detected Grade Bundles Control */}
-                  <div className="bg-white border border-[#E5E3DC] rounded-xl p-5 space-y-4">
-                    <div className="pb-3 border-b border-[#E5E3DC]">
-                      <h3 className="text-base font-bold text-[#141413]">
-                        باقات الصفوف التلقائية ({autoGradeEntries.length})
-                      </h3>
-                      <p className="text-xs text-[#5C5A54] mt-0.5">
-                        يُولّد المتجر تلقائياً باقة لأي صف يحتوي على مذكرتين مدفوعتين فأكثر. يمكنك إخفاء/حذف أي باقة تلقائية أو تخصيصها كباقة مستقلة.
-                      </p>
-                    </div>
-
-                    {autoGradeEntries.length === 0 ? (
-                      <p className="text-xs text-[#5C5A54] py-4 text-center">
-                        لا توجد باقات صفوف تلقائية حالياً (تظهر عند توفر مذكرتين مدفوعتين منشورتين في نفس الصف).
-                      </p>
-                    ) : (
-                      <div className="space-y-2.5">
-                        {autoGradeEntries.map((entry) => (
-                          <div
-                            key={entry.gradeLabel}
-                            className={`border rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-                              entry.isHidden
-                                ? 'bg-[#FAF9F6] border-dashed border-[#E5E3DC] opacity-85'
-                                : 'bg-white border-[#E5E3DC]'
-                            }`}
-                          >
-                            <div className="min-w-0 space-y-0.5">
-                              <div className="flex items-center gap-2">
-                                <span className="text-sm font-bold text-[#141413]">
-                                  باقة {entry.gradeLabel}
-                                </span>
-                                <span
-                                  className={`text-[11px] font-semibold ${
-                                    entry.isHidden ? 'text-red-700' : 'text-[#0F5C4D]'
-                                  }`}
-                                >
-                                  {entry.isHidden ? 'محذوفة من العرض' : 'تظهر تلقائياً'}
-                                </span>
-                              </div>
-                              <div className="text-xs text-[#5C5A54] font-mono-num">
-                                {entry.notes.length} مذكرات · السعر التلقائي: {entry.pricing.finalTotal}{' '}
-                                {settingsForm.currency}
-                              </div>
-                            </div>
-
-                            <div className="flex flex-wrap items-center gap-2 shrink-0">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  handleCustomizeAutoBundle(entry.gradeLabel, entry.notes)
-                                }
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
-                              >
-                                <Pencil className="w-3.5 h-3.5 text-[#0F5C4D]" />
-                                <span>تخصيص وتعديل</span>
-                              </button>
-
-                              {entry.isHidden ? (
-                                <button
-                                  type="button"
-                                  disabled={savingSettings}
-                                  onClick={() => handleRestoreAutoBundle(entry.gradeLabel)}
-                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0F5C4D] hover:bg-[#0A4237] disabled:opacity-60 text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
-                                >
-                                  <RotateCcw className="w-3.5 h-3.5" />
-                                  <span>استعادة للعرض</span>
-                                </button>
-                              ) : (
-                                <button
-                                  type="button"
-                                  disabled={savingSettings}
-                                  onClick={() =>
-                                    setPendingDeleteTarget({
-                                      type: 'autoBundle',
-                                      gradeLabel: entry.gradeLabel,
-                                    })
-                                  }
-                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-red-200 hover:bg-red-50 text-red-700 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                  <span>حذف من المتجر</span>
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        ))}
                       </div>
                     )}
                   </div>
@@ -4927,48 +4823,42 @@ export function SellerDashboard({
                     <label className="block">
                       <span className="block text-[11px] font-semibold text-[#141413] mb-1">مذكرتين (%)</span>
                       <input
-                        type="number"
-                        min={0}
-                        max={90}
-                        value={settingsForm.tier2Percent ?? 15}
-                        onChange={(e) =>
-                          setSettingsForm({
-                            ...settingsForm,
-                            tier2Percent: Math.max(0, Math.min(90, Number(e.target.value) || 0)),
-                          })
-                        }
+                        type="text"
+                        inputMode="numeric"
+                        value={String(settingsForm.tier2Percent ?? 15)}
+                        onChange={(e) => {
+                          const v = toLatinDigits(e.target.value).replace(/[^0-9]/g, '');
+                          const num = v === '' ? 0 : Math.min(90, Number(v));
+                          setSettingsForm({ ...settingsForm, tier2Percent: num });
+                        }}
                         className="w-full px-3 py-2 border border-[#E5E3DC] rounded-lg text-sm font-mono-num focus:outline-none focus:border-[#0F5C4D]"
                       />
                     </label>
                     <label className="block">
                       <span className="block text-[11px] font-semibold text-[#141413] mb-1">3 مذكرات (%)</span>
                       <input
-                        type="number"
-                        min={0}
-                        max={90}
-                        value={settingsForm.tier3Percent ?? 30}
-                        onChange={(e) =>
-                          setSettingsForm({
-                            ...settingsForm,
-                            tier3Percent: Math.max(0, Math.min(90, Number(e.target.value) || 0)),
-                          })
-                        }
+                        type="text"
+                        inputMode="numeric"
+                        value={String(settingsForm.tier3Percent ?? 30)}
+                        onChange={(e) => {
+                          const v = toLatinDigits(e.target.value).replace(/[^0-9]/g, '');
+                          const num = v === '' ? 0 : Math.min(90, Number(v));
+                          setSettingsForm({ ...settingsForm, tier3Percent: num });
+                        }}
                         className="w-full px-3 py-2 border border-[#E5E3DC] rounded-lg text-sm font-mono-num focus:outline-none focus:border-[#0F5C4D]"
                       />
                     </label>
                     <label className="block">
                       <span className="block text-[11px] font-semibold text-[#141413] mb-1">4+ مذكرات (%)</span>
                       <input
-                        type="number"
-                        min={0}
-                        max={90}
-                        value={settingsForm.tier4Percent ?? 40}
-                        onChange={(e) =>
-                          setSettingsForm({
-                            ...settingsForm,
-                            tier4Percent: Math.max(0, Math.min(90, Number(e.target.value) || 0)),
-                          })
-                        }
+                        type="text"
+                        inputMode="numeric"
+                        value={String(settingsForm.tier4Percent ?? 40)}
+                        onChange={(e) => {
+                          const v = toLatinDigits(e.target.value).replace(/[^0-9]/g, '');
+                          const num = v === '' ? 0 : Math.min(90, Number(v));
+                          setSettingsForm({ ...settingsForm, tier4Percent: num });
+                        }}
                         className="w-full px-3 py-2 border border-[#E5E3DC] rounded-lg text-sm font-mono-num focus:outline-none focus:border-[#0F5C4D]"
                       />
                     </label>
@@ -4981,16 +4871,14 @@ export function SellerDashboard({
                       نسبة الخصم الثابتة (%)
                     </span>
                     <input
-                      type="number"
-                      min={0}
-                      max={90}
-                      value={settingsForm.flatBundlePercent ?? 30}
-                      onChange={(e) =>
-                        setSettingsForm({
-                          ...settingsForm,
-                          flatBundlePercent: Math.max(0, Math.min(90, Number(e.target.value) || 0)),
-                        })
-                      }
+                      type="text"
+                      inputMode="numeric"
+                      value={String(settingsForm.flatBundlePercent ?? 30)}
+                      onChange={(e) => {
+                        const v = toLatinDigits(e.target.value).replace(/[^0-9]/g, '');
+                        const num = v === '' ? 0 : Math.min(90, Number(v));
+                        setSettingsForm({ ...settingsForm, flatBundlePercent: num });
+                      }}
                       className="w-full px-3 py-2 border border-[#E5E3DC] rounded-lg text-sm font-mono-num focus:outline-none focus:border-[#0F5C4D]"
                     />
                   </label>
@@ -5002,19 +4890,14 @@ export function SellerDashboard({
                       خصم باقة الصف الكامل (%) — 3 مذكرات فأكثر من نفس الصف
                     </span>
                     <input
-                      type="number"
-                      min={0}
-                      max={90}
-                      value={settingsForm.fullGradeBundlePercent ?? 35}
-                      onChange={(e) =>
-                        setSettingsForm({
-                          ...settingsForm,
-                          fullGradeBundlePercent: Math.max(
-                            0,
-                            Math.min(90, Number(e.target.value) || 0)
-                          ),
-                        })
-                      }
+                      type="text"
+                      inputMode="numeric"
+                      value={String(settingsForm.fullGradeBundlePercent ?? 35)}
+                      onChange={(e) => {
+                        const v = toLatinDigits(e.target.value).replace(/[^0-9]/g, '');
+                        const num = v === '' ? 0 : Math.min(90, Number(v));
+                        setSettingsForm({ ...settingsForm, fullGradeBundlePercent: num });
+                      }}
                       className="w-full max-w-xs px-3 py-2 border border-[#E5E3DC] rounded-lg text-sm font-mono-num focus:outline-none focus:border-[#0F5C4D]"
                     />
                   </label>
@@ -5275,8 +5158,6 @@ export function SellerDashboard({
                 ? 'تأكيد حذف المذكرة'
                 : pendingDeleteTarget.type === 'bundle'
                 ? 'تأكيد حذف الباقة'
-                : pendingDeleteTarget.type === 'autoBundle'
-                ? 'تأكيد إزالة الباقة التلقائية'
                 : 'تأكيد حذف الكود'}
             </h3>
 
@@ -5292,14 +5173,6 @@ export function SellerDashboard({
                   هل أنت متأكد من حذف الباقة{' '}
                   <strong className="text-[#141413]">«{pendingDeleteTarget.bundle.title}»</strong>{' '}
                   نهائياً؟ لا يؤثر حذف الباقة على المذكرات الفردية داخلها.
-                </>
-              ) : pendingDeleteTarget.type === 'autoBundle' ? (
-                <>
-                  هل تريد إزالة{' '}
-                  <strong className="text-[#141413]">
-                    «باقة {pendingDeleteTarget.gradeLabel}»
-                  </strong>{' '}
-                  من قسم الباقات في المتجر؟ يمكنك استعادتها لاحقاً في أي وقت من لوحة التحكم.
                 </>
               ) : (
                 <>
@@ -5324,8 +5197,6 @@ export function SellerDashboard({
                       await handleDeleteNote(pendingDeleteTarget.note);
                     } else if (pendingDeleteTarget.type === 'bundle') {
                       await handleDeleteBundle(pendingDeleteTarget.bundle);
-                    } else if (pendingDeleteTarget.type === 'autoBundle') {
-                      await handleHideAutoBundle(pendingDeleteTarget.gradeLabel);
                     } else {
                       await handleDeleteDownloadCode(pendingDeleteTarget.code);
                     }
@@ -5341,13 +5212,7 @@ export function SellerDashboard({
                 ) : (
                   <Trash2 className="w-4 h-4" />
                 )}
-                <span>
-                  {deletingTarget
-                    ? 'جارٍ الحذف...'
-                    : pendingDeleteTarget.type === 'autoBundle'
-                    ? 'نعم، أزل من المتجر'
-                    : 'نعم، احذف'}
-                </span>
+                <span>{deletingTarget ? 'جارٍ الحذف...' : 'نعم، احذف'}</span>
               </button>
 
               <button

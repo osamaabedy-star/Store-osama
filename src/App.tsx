@@ -43,7 +43,6 @@ import {
   buildWhatsAppCartUrl,
   buildWhatsAppUrl,
   calculateBundlePricing,
-  calculateCartPricing,
   formatWhatsAppDisplay,
   getStorePromoHeadline,
   resolveCartPricingWithBundles,
@@ -249,7 +248,7 @@ function StorefrontApp() {
       const q = query(
         collection(db, 'notes'),
         where('isPublished', '==', true),
-        limit(50)
+        limit(100)
       );
       const snap = await getDocs(q);
       const loaded = snap.docs.map((d) => ({
@@ -267,7 +266,7 @@ function StorefrontApp() {
       const bq = query(
         collection(db, 'bundles'),
         where('isActive', '==', true),
-        limit(25)
+        limit(50)
       );
       const bSnap = await getDocs(bq);
       const loadedBundles = bSnap.docs.map((d) => ({
@@ -275,7 +274,8 @@ function StorefrontApp() {
         ...(d.data() as Omit<StoreBundle, 'id'>),
       }));
       setLiveBundles(loadedBundles);
-    } catch {
+    } catch (err) {
+      console.warn('Could not load bundles:', err);
       setLiveBundles([]);
     }
   }, []);
@@ -377,15 +377,15 @@ function StorefrontApp() {
       return true;
     };
 
-    // 1. Admin-created custom bundles
-    const customItems = liveBundles
+    // Only show admin-created active bundles (no automatic grade bundles)
+    return liveBundles
       .filter((b) => b.isActive !== false)
       .map((bundle) => {
         const resolved = (bundle.noteIds || [])
           .map((id) => notesById.get(id))
           .filter((n): n is StudyNote => Boolean(n));
         if (resolved.length < 2) return null;
-        if (!resolved.every(matchesCurrentSemAndStage)) return null;
+        if (!resolved.some(matchesCurrentSemAndStage)) return null;
 
         const pricing = calculateBundlePricing(
           bundle,
@@ -421,55 +421,6 @@ function StorefrontApp() {
         };
       })
       .filter((item): item is NonNullable<typeof item> => Boolean(item));
-
-    // 2. Automatic grade bundles (excluding grades hidden/removed by admin)
-    const hiddenGrades = new Set(
-      (settings.hiddenAutoBundleGrades || []).map((g) => normalizeGradeLabel(g))
-    );
-    const groups = new Map<string, StudyNote[]>();
-    for (const note of openPaidCatalogNotes) {
-      if (!matchesCurrentSemAndStage(note)) continue;
-      const gLabel = normalizeGradeLabel(note.grade);
-      if (hiddenGrades.has(gLabel)) continue;
-      const list = groups.get(gLabel) || [];
-      list.push(note);
-      groups.set(gLabel, list);
-    }
-
-    const autoItems = Array.from(groups.entries())
-      .filter(([, list]) => list.length >= 2)
-      .map(([gradeLabel, notes]) => {
-        const pricing = calculateCartPricing(notes, settings, openPaidCatalogNotes);
-        const allInCart = notes.every((n) => cartSet.has(n.id));
-        const totalPages = notes.reduce((sum, n) => sum + (Number(n.pageCount) || 0), 0);
-        const stageLabel = getStageForGrade(notes[0]?.grade || gradeLabel)?.label || '';
-        const subjectsPreview = Array.from(
-          new Set(notes.map((n) => n.subject.trim()).filter(Boolean))
-        ).slice(0, 3);
-        return {
-          key: `auto_${gradeLabel}`,
-          title: `باقة ${gradeLabel}`,
-          subtitle: '',
-          notes,
-          pricing,
-          allInCart,
-          totalPages,
-          stageLabel,
-          subjectsPreview,
-          customBundle: null as StoreBundle | null,
-        };
-      })
-      .filter((b) => settings.bundlePromoMode !== 'off' || b.pricing.totalSavings > 0);
-
-    autoItems.sort((a, b) => {
-      const aGrade = a.notes[0]?.grade ? normalizeGradeLabel(a.notes[0].grade) : '';
-      const bGrade = b.notes[0]?.grade ? normalizeGradeLabel(b.notes[0].grade) : '';
-      const ia = ALL_GRADES.indexOf(aGrade as (typeof ALL_GRADES)[number]);
-      const ib = ALL_GRADES.indexOf(bGrade as (typeof ALL_GRADES)[number]);
-      return (ia === -1 ? 999 : ia) - (ib === -1 ? 999 : ib);
-    });
-
-    return [...customItems, ...autoItems.slice(0, Math.max(0, 9 - customItems.length))];
   }, [
     liveBundles,
     openPaidCatalogNotes,
@@ -1260,77 +1211,71 @@ function StorefrontApp() {
               </div>
             )}
 
-              {/* Clean, Simplified 3-Step Purchase & Instant Download Guide */}
+              {/* Compact 3-Step Purchase & Instant Download Strip */}
               {!isCurrentSelectionClosed && (
-                <div className="mt-8 bg-white border border-[#E5E3DC] rounded-xl p-5 sm:p-6">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-[#E5E3DC]">
-                    <h2 className="text-base font-extrabold text-[#141413]">
-                      كيف تحصل على المذكرة في 3 خطوات
-                    </h2>
-                    <span className="text-xs text-[#5C5A54]">
-                      تسليم فوري بصيغة PDF بعد تأكيد الطلب
+                <div className="mt-5 bg-white border border-[#E5E3DC] rounded-xl px-4 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-5 flex-1 min-w-0">
+                    <span className="text-xs font-extrabold text-[#141413] whitespace-nowrap shrink-0">
+                      الطلب في 3 خطوات:
                     </span>
-                  </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-5 md:gap-0 md:divide-x md:divide-x-reverse md:divide-[#E5E3DC] pt-5">
-                    <div className="md:pl-6 space-y-2">
-                      <div className="flex items-center gap-2.5">
-                        <span className="w-7 h-7 rounded-full bg-[#0F5C4D]/10 text-[#0F5C4D] text-xs font-extrabold font-mono-num flex items-center justify-center shrink-0">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-4 flex-1 min-w-0">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="w-5 h-5 rounded-full bg-[#0F5C4D]/10 text-[#0F5C4D] text-[11px] font-extrabold font-mono-num flex items-center justify-center shrink-0">
                           1
                         </span>
-                        <h3 className="text-sm font-bold text-[#141413]">
-                          اختر المذكرة أو الباقة
-                        </h3>
+                        <div className="min-w-0 flex items-baseline gap-1.5 flex-wrap">
+                          <span className="text-xs font-bold text-[#141413] whitespace-nowrap">
+                            اختر المذكرة
+                          </span>
+                          <span className="text-[11px] text-[#5C5A54] truncate">
+                            معاينة مجانية أو إضافة للسلة
+                          </span>
+                        </div>
                       </div>
-                      <p className="text-xs text-[#5C5A54] leading-relaxed pr-9.5">
-                        تصفح صفحات المعاينة المجانية، واضغط «شراء مباشر» أو أضف للسلة للاستفادة من الخصم.
-                      </p>
-                    </div>
 
-                    <div className="md:px-6 pt-4 md:pt-0 border-t md:border-t-0 border-[#E5E3DC] space-y-2">
-                      <div className="flex items-center gap-2.5">
-                        <span className="w-7 h-7 rounded-full bg-[#0F5C4D]/10 text-[#0F5C4D] text-xs font-extrabold font-mono-num flex items-center justify-center shrink-0">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="w-5 h-5 rounded-full bg-[#0F5C4D]/10 text-[#0F5C4D] text-[11px] font-extrabold font-mono-num flex items-center justify-center shrink-0">
                           2
                         </span>
-                        <h3 className="text-sm font-bold text-[#141413]">
-                          أكّد الطلب عبر واتساب
-                        </h3>
-                      </div>
-                      <p className="text-xs text-[#5C5A54] leading-relaxed pr-9.5">
-                        أرسل رسالة الطلب الجاهزة وحوّل المبلغ ليصلك كود التحميل الخاص بك مباشرة.
-                      </p>
-                    </div>
-
-                    <div className="md:pr-6 pt-4 md:pt-0 border-t md:border-t-0 border-[#E5E3DC] flex flex-col justify-between gap-3">
-                      <div className="space-y-2">
-                        <div className="flex items-center gap-2.5">
-                          <span className="w-7 h-7 rounded-full bg-[#0F5C4D] text-white text-xs font-extrabold font-mono-num flex items-center justify-center shrink-0">
-                            3
+                        <div className="min-w-0 flex items-baseline gap-1.5 flex-wrap">
+                          <span className="text-xs font-bold text-[#141413] whitespace-nowrap">
+                            أكّد عبر واتساب
                           </span>
-                          <h3 className="text-sm font-bold text-[#141413]">
-                            أدخل الكود وحمّل PDF
-                          </h3>
+                          <span className="text-[11px] text-[#5C5A54] truncate">
+                            أرسل الطلب واستلم الكود
+                          </span>
                         </div>
-                        <p className="text-xs text-[#5C5A54] leading-relaxed pr-9.5">
-                          اضغط «لدي كود تحميل» وأدخل الكود لتنزيل جميع ملفاتك فوراً.
-                        </p>
                       </div>
-                      <div className="pr-9.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setShowCodeModal(true);
-                            setStoreCodeError('');
-                            setStoreUnlocked(null);
-                          }}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
-                        >
-                          <KeyRound className="w-3.5 h-3.5" />
-                          <span>لدي كود تحميل</span>
-                        </button>
+
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="w-5 h-5 rounded-full bg-[#0F5C4D] text-white text-[11px] font-extrabold font-mono-num flex items-center justify-center shrink-0">
+                          3
+                        </span>
+                        <div className="min-w-0 flex items-baseline gap-1.5 flex-wrap">
+                          <span className="text-xs font-bold text-[#141413] whitespace-nowrap">
+                            أدخل الكود وحمّل
+                          </span>
+                          <span className="text-[11px] text-[#5C5A54] truncate">
+                            تنزيل فوري بصيغة PDF
+                          </span>
+                        </div>
                       </div>
                     </div>
                   </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowCodeModal(true);
+                      setStoreCodeError('');
+                      setStoreUnlocked(null);
+                    }}
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 self-start lg:self-auto"
+                  >
+                    <KeyRound className="w-3.5 h-3.5" />
+                    <span>لدي كود تحميل</span>
+                  </button>
                 </div>
               )}
 
@@ -1347,13 +1292,11 @@ function StorefrontApp() {
                           توفير أكبر عند طلب باقة متكاملة
                         </span>
                         <h2 className="text-base sm:text-lg font-extrabold text-[#141413]">
-                          {settings.bundlePromoMode !== 'off'
-                            ? 'باقات الصفوف الجاهزة بخصم تلقائي'
-                            : 'باقات الصفوف الجاهزة'}
+                          الباقات الجاهزة
                         </h2>
                       </div>
                       <p className="text-xs text-[#5C5A54]">
-                        تتضمن كل باقة عدة مذكرات بخصم فوري عند الإضافة للسلة أو الطلب عبر واتساب
+                        باقات مجمّعة بأسعار خاصة عند الإضافة للسلة أو الطلب عبر واتساب
                       </p>
                     </div>
 

@@ -328,18 +328,63 @@ export function resolveCartPricingWithBundles(
     return base;
   }
 
-  const cartIds = new Set(notes.map((n) => n.id));
+  const cartById = new Map(notes.map((n) => [n.id, n]));
   const matchingCustomPricings: CartPricingSummary[] = [];
 
   for (const bundle of activeBundles) {
     if (!bundle.isActive || bundle.discountMode === 'auto') continue;
     const bundleIds = Array.from(new Set(bundle.noteIds || []));
     if (bundleIds.length < 2) continue;
-    if (bundleIds.length === notes.length && bundleIds.every((id) => cartIds.has(id))) {
+    if (!bundleIds.every((id) => cartById.has(id))) continue;
+
+    const bundleNotes = bundleIds
+      .map((id) => cartById.get(id))
+      .filter((n): n is StudyNote => Boolean(n));
+
+    if (bundleIds.length === notes.length) {
       matchingCustomPricings.push(
-        calculateBundlePricing(bundle, notes, settings, allPaidCatalogNotes)
+        calculateBundlePricing(bundle, bundleNotes, settings, allPaidCatalogNotes)
       );
+      continue;
     }
+
+    // Bundle + additional notes in cart: apply bundle's configured pricing to its notes and normal pricing to remaining notes
+    const bundleSet = new Set(bundleIds);
+    const remainingNotes = notes.filter((n) => !bundleSet.has(n.id));
+    const bundlePart = calculateBundlePricing(bundle, bundleNotes, settings, allPaidCatalogNotes);
+    const restPart = calculateCartPricing(remainingNotes, settings, allPaidCatalogNotes);
+
+    const combinedOriginal = roundCurrency(bundlePart.originalSum + restPart.originalSum);
+    const combinedCatalog = roundCurrency(bundlePart.catalogSum + restPart.catalogSum);
+    const combinedFinal = roundCurrency(bundlePart.finalTotal + restPart.finalTotal);
+    const combinedDiscountAmount = roundCurrency(Math.max(0, combinedCatalog - combinedFinal));
+    const combinedDiscountPercent =
+      combinedCatalog > 0 && combinedDiscountAmount > 0
+        ? Math.round((combinedDiscountAmount / combinedCatalog) * 100)
+        : 0;
+    const combinedTotalSavings = roundCurrency(Math.max(0, combinedOriginal - combinedFinal));
+    const cur = settings?.currency || 'ر.س';
+
+    matchingCustomPricings.push({
+      itemCount: notes.length,
+      originalSum: combinedOriginal,
+      catalogSum: combinedCatalog,
+      hasItemDiscounts: combinedOriginal > combinedCatalog,
+      hasBundleDiscount: combinedDiscountAmount > 0,
+      bundleDiscountPercent: combinedDiscountPercent,
+      bundleDiscountAmount: combinedDiscountAmount,
+      bundleDiscountLabel:
+        bundlePart.bundleDiscountLabel || `سعر باقة ${bundle.title}`,
+      isFullGradeBundle: false,
+      matchedFullGradeLabel: '',
+      upsellHint:
+        combinedTotalSavings > 0
+          ? `تم تطبيق عرض ${bundle.title} — وفّرت ${combinedTotalSavings} ${cur}!`
+          : '',
+      progressPercent: 100,
+      finalTotal: combinedFinal,
+      totalSavings: combinedTotalSavings,
+    });
   }
 
   if (matchingCustomPricings.length === 0) {

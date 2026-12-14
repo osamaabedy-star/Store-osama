@@ -40,7 +40,7 @@ service cloud.firestore {
           && (!('transferAccountNumber' in data) || (data.transferAccountNumber is string && data.transferAccountNumber.size() <= 120))
           && (!('transferAccountName' in data) || (data.transferAccountName is string && data.transferAccountName.size() <= 100))
           && (!('closedStages' in data) || (data.closedStages is list && data.closedStages.size() <= 10))
-          && (!('closedGrades' in data) || (data.closedGrades is list && data.closedGrades.size() <= 20))
+          && (!('closedGrades' in data) || (data.closedGrades is list && data.closedGrades.size() <= 25))
           && (!('closedStageMessage' in data) || (data.closedStageMessage is string && data.closedStageMessage.size() <= 300))
           && (!('isStoreClosed' in data) || data.isStoreClosed is bool)
           && (!('closedStoreMessage' in data) || (data.closedStoreMessage is string && data.closedStoreMessage.size() <= 300))
