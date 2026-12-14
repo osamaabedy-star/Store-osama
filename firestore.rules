@@ -179,9 +179,147 @@ service cloud.firestore {
       allow delete: if isValidId(noteId) && isAdmin();
     }
 
-    // Completely locked down to all client SDKs; managed exclusively by Firebase Admin SDK on the server
+    // Admin-only download code management (anonymous/regular buyers have zero read/write access)
     match /downloadCodes/{codeId} {
-      allow read, write: if false;
+      function isValidDownloadCode(data) {
+        return data.keys().hasAll([
+            'noteId', 'noteTitle', 'driveUrl', 'isRevoked', 'usedCount',
+            'expiresAt', 'ownerUid', 'createdAt', 'updatedAt'
+          ])
+          && data.keys().hasOnly([
+            'noteId', 'noteTitle', 'buyerLabel', 'driveUrl', 'storagePath',
+            'items', 'redeemedIndices', 'isRevoked', 'usedCount',
+            'expiresAt', 'ownerUid', 'createdAt', 'updatedAt'
+          ])
+          && data.noteId is string && data.noteId.size() >= 1 && data.noteId.size() <= 128
+          && data.noteTitle is string && data.noteTitle.size() >= 1 && data.noteTitle.size() <= 120
+          && (!('buyerLabel' in data) || (data.buyerLabel is string && data.buyerLabel.size() <= 80))
+          && data.driveUrl is string && data.driveUrl.size() <= 1000
+          && (!('storagePath' in data) || (data.storagePath is string && data.storagePath.size() <= 300))
+          && (!('items' in data) || (data.items is list && data.items.size() <= 30 && (data.items.size() == 0 || data.items[0] is map)))
+          && (!('redeemedIndices' in data) || (data.redeemedIndices is list && data.redeemedIndices.size() <= 30 && (data.redeemedIndices.size() == 0 || data.redeemedIndices[0] is number)))
+          && data.isRevoked is bool
+          && data.usedCount is number && data.usedCount >= 0 && data.usedCount <= 100000
+          && data.expiresAt is timestamp
+          && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+          && data.createdAt is timestamp
+          && data.updatedAt == request.time;
+      }
+
+      allow get: if isValidId(codeId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(codeId)
+        && isValidDownloadCode(request.resource.data)
+        && isAdmin()
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.createdAt == request.time;
+      allow update: if isValidId(codeId)
+        && isValidDownloadCode(request.resource.data)
+        && isAdmin()
+        && request.resource.data.ownerUid == resource.data.ownerUid
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'isRevoked', 'usedCount', 'redeemedIndices', 'expiresAt', 'updatedAt'
+        ]);
+      allow delete: if isValidId(codeId) && isAdmin();
+    }
+
+    // SHA-256 hash-keyed AES-GCM encrypted redemption tickets (never listable by non-admins; unguessable 64-hex key)
+    match /redeemTickets/{ticketId} {
+      function isValidTicketId(id) {
+        return id is string && id.size() == 64 && id.matches('^[a-f0-9]{64}$');
+      }
+
+      function isValidRedeemTicket(data) {
+        return data.keys().hasAll([
+            'encPayload', 'itemCount', 'expiresAtMs', 'isRevoked',
+            'usedCount', 'redeemedIndices', 'chunkGraceUntilMs',
+            'ownerUid', 'createdAt', 'updatedAt'
+          ])
+          && data.keys().hasOnly([
+            'encPayload', 'itemCount', 'expiresAtMs', 'isRevoked',
+            'usedCount', 'redeemedIndices', 'chunkGraceUntilMs',
+            'ownerUid', 'createdAt', 'updatedAt'
+          ])
+          && data.encPayload is string && data.encPayload.size() >= 20 && data.encPayload.size() <= 16000
+          && data.itemCount is number && data.itemCount >= 1 && data.itemCount <= 30
+          && data.expiresAtMs is number && data.expiresAtMs >= 0 && data.expiresAtMs <= 9999999999999
+          && data.isRevoked is bool
+          && data.usedCount is number && data.usedCount >= 0 && data.usedCount <= 100000
+          && data.redeemedIndices is list && data.redeemedIndices.size() <= 30
+          && (data.redeemedIndices.size() == 0 || data.redeemedIndices[0] is number)
+          && data.chunkGraceUntilMs is number && data.chunkGraceUntilMs >= 0 && data.chunkGraceUntilMs <= 9999999999999
+          && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+          && data.createdAt is timestamp
+          && data.updatedAt == request.time;
+      }
+
+      function isValidBuyerTicketRedemption() {
+        return resource != null
+          && request.resource.data.encPayload == resource.data.encPayload
+          && request.resource.data.itemCount == resource.data.itemCount
+          && request.resource.data.expiresAtMs == resource.data.expiresAtMs
+          && request.resource.data.ownerUid == resource.data.ownerUid
+          && request.resource.data.createdAt == resource.data.createdAt
+          && resource.data.expiresAtMs > request.time.toMillis()
+          && (
+            (
+              resource.data.isRevoked == false
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                'isRevoked', 'usedCount', 'redeemedIndices', 'chunkGraceUntilMs', 'updatedAt'
+              ])
+              && (request.resource.data.chunkGraceUntilMs == 0 || (
+                request.resource.data.chunkGraceUntilMs > request.time.toMillis()
+                && request.resource.data.chunkGraceUntilMs <= request.time.toMillis() + 300000
+              ))
+              && (
+                (
+                  request.resource.data.isRevoked == false
+                  && resource.data.itemCount > 1
+                  && request.resource.data.usedCount == resource.data.usedCount
+                  && request.resource.data.redeemedIndices.size() == resource.data.redeemedIndices.size() + 1
+                  && request.resource.data.redeemedIndices.hasAll(resource.data.redeemedIndices)
+                )
+                ||
+                (
+                  request.resource.data.isRevoked == true
+                  && request.resource.data.usedCount == resource.data.usedCount + 1
+                  && request.resource.data.redeemedIndices.size() >= resource.data.redeemedIndices.size()
+                  && request.resource.data.redeemedIndices.hasAll(resource.data.redeemedIndices)
+                )
+              )
+            )
+            ||
+            (
+              resource.data.chunkGraceUntilMs > request.time.toMillis()
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['chunkGraceUntilMs', 'updatedAt'])
+              && request.resource.data.chunkGraceUntilMs == 0
+            )
+          );
+      }
+
+      allow get: if isValidTicketId(ticketId);
+      allow list: if isAdmin();
+      allow create: if isValidTicketId(ticketId)
+        && isValidRedeemTicket(request.resource.data)
+        && isAdmin()
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.createdAt == request.time;
+      allow update: if isValidTicketId(ticketId)
+        && isValidRedeemTicket(request.resource.data)
+        && (
+          (
+            isAdmin()
+            && request.resource.data.ownerUid == resource.data.ownerUid
+            && request.resource.data.createdAt == resource.data.createdAt
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'encPayload', 'itemCount', 'expiresAtMs', 'isRevoked', 'usedCount', 'redeemedIndices', 'chunkGraceUntilMs', 'updatedAt'
+            ])
+          )
+          ||
+          isValidBuyerTicketRedemption()
+        );
+      allow delete: if isValidTicketId(ticketId) && isAdmin();
     }
 
     // Server-only brute-force rate-limit counters
@@ -310,11 +448,55 @@ service cloud.firestore {
       allow list: if isAdmin();
       allow create: if isValidDownloadAnalyticsDocId(docId)
         && isValidDownloadAnalytics(request.resource.data)
-        && isAdmin();
+        && (
+          (isAdmin()
+            && request.resource.data.downloadCount == 0
+            && (!('paidCount' in request.resource.data) || request.resource.data.paidCount == 0)
+            && (!('freeCount' in request.resource.data) || request.resource.data.freeCount == 0))
+          ||
+          (request.resource.data.downloadCount == 1
+            && (
+              ('paidCount' in request.resource.data
+                && request.resource.data.paidCount == 1
+                && (!('freeCount' in request.resource.data) || request.resource.data.freeCount == 0))
+              ||
+              ('freeCount' in request.resource.data
+                && request.resource.data.freeCount == 1
+                && (!('paidCount' in request.resource.data) || request.resource.data.paidCount == 0))
+            ))
+        );
       allow update: if isValidDownloadAnalyticsDocId(docId)
         && isValidDownloadAnalytics(request.resource.data)
-        && isAdmin()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['downloadCount', 'paidCount', 'freeCount', 'updatedAt']);
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['downloadCount', 'paidCount', 'freeCount', 'updatedAt'])
+        && (
+          isAdmin()
+          ||
+          (resource != null
+            && request.resource.data.downloadCount == resource.data.downloadCount + 1
+            && (
+              (
+                (('paidCount' in request.resource.data) && (
+                  (!('paidCount' in resource.data) && request.resource.data.paidCount == 1)
+                  || ('paidCount' in resource.data && request.resource.data.paidCount == resource.data.paidCount + 1)
+                ))
+                && (
+                  (!('freeCount' in resource.data) && !('freeCount' in request.resource.data))
+                  || ('freeCount' in resource.data && 'freeCount' in request.resource.data && request.resource.data.freeCount == resource.data.freeCount)
+                )
+              )
+              ||
+              (
+                (('freeCount' in request.resource.data) && (
+                  (!('freeCount' in resource.data) && request.resource.data.freeCount == 1)
+                  || ('freeCount' in resource.data && request.resource.data.freeCount == resource.data.freeCount + 1)
+                ))
+                && (
+                  (!('paidCount' in resource.data) && !('paidCount' in request.resource.data))
+                  || ('paidCount' in resource.data && 'paidCount' in request.resource.data && request.resource.data.paidCount == resource.data.paidCount)
+                )
+              )
+            ))
+        );
       allow delete: if isValidDownloadAnalyticsDocId(docId) && isAdmin();
     }
 

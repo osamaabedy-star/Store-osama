@@ -4,8 +4,19 @@ import http from 'node:http';
 import path from 'node:path';
 import test, { after, before, beforeEach } from 'node:test';
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
-import { setAdminServicesForTesting } from '../api/_firebaseAdmin.js';
-import { clearRedeemRateLimitForTests, getSaudiDateKey } from '../api/_shared.js';
+import {
+  isFirebaseAdminConfigured,
+  setAdminServicesForTesting,
+  setVerifyOnlyAuthForTesting,
+} from '../api/_firebaseAdmin.js';
+import {
+  clearRedeemRateLimitForTests,
+  computeRedeemTicketId,
+  decryptTicketPayload,
+  fromFsValue,
+  getSaudiDateKey,
+  toFsFields,
+} from '../api/_shared.js';
 import adminDownloadCodesHandler from '../api/admin/download-codes.js';
 import adminMigrateStorageHandler from '../api/admin/migrate-storage.js';
 import extractDrivePreviewHandler from '../api/extract-drive-preview.js';
@@ -453,7 +464,10 @@ test('1. Reading downloadCodes without auth & checking Firestore/Storage lockdow
   assert.equal(unauthGet.status, 401);
 
   const rulesText = fs.readFileSync(path.resolve(process.cwd(), 'firestore.rules'), 'utf8');
-  assert.match(rulesText, /match \/downloadCodes\/\{codeId\}\s*\{\s*allow read, write: if false;/);
+  assert.match(rulesText, /match \/downloadCodes\/\{codeId\}[\s\S]*allow get:\s*if isValidId\(codeId\) && isAdmin\(\);/);
+  assert.match(rulesText, /match \/downloadCodes\/\{codeId\}[\s\S]*allow list:\s*if isAdmin\(\);/);
+  assert.match(rulesText, /match \/redeemTickets\/\{ticketId\}[\s\S]*allow get:\s*if isValidTicketId\(ticketId\);/);
+  assert.match(rulesText, /match \/redeemTickets\/\{ticketId\}[\s\S]*allow list:\s*if isAdmin\(\);/);
   assert.match(rulesText, /match \/rateLimits\/\{ipHash\}\s*\{\s*allow read, write: if false;/);
 
   const storageRulesText = fs.readFileSync(path.resolve(process.cwd(), 'storage.rules'), 'utf8');
@@ -832,5 +846,227 @@ test('11. Signed-URL failure never consumes code, download codes pagination supp
     { Authorization: 'Bearer buyer-valid-token' }
   );
   assert.equal(nonAdminExtract.status, 403);
+});
+
+test('12. Zero-service-account mode works securely via verify-only auth, encrypted tickets, and Vercel chunked PDF proxy', async () => {
+  const restStore = new Map<string, { fields: Record<string, unknown>; updateTime: string }>();
+  let seq = 1;
+  const seedRest = (col: string, id: string, data: Record<string, unknown>) => {
+    const resName = `projects/project-2bfbe41f-0137-4512-aef/databases/ai-studio-14083814-f88c-4e8a-af6e-3199687c7ad7/documents/${col}/${id}`;
+    restStore.set(resName, {
+      fields: toFsFields({ ...data, createdAt: new Date(), updatedAt: new Date() }) as Record<string, unknown>,
+      updateTime: `2026-12-14T00:00:${String(seq++).padStart(2, '0')}Z`,
+    });
+  };
+  seedRest('notes', 'note_1', { title: 'مذكرة الرياضيات ١', price: 65, isPublished: true });
+  seedRest('noteSecrets', 'note_1', {
+    driveUrl: 'https://drive.google.com/file/d/SecretDriveFileId111/view',
+    driveFileId: 'SecretDriveFileId111',
+    ownerUid: 'admin_uid_1',
+  });
+
+  const savedFetch = globalThis.fetch;
+  setAdminServicesForTesting(null);
+  setVerifyOnlyAuthForTesting({
+    async verifyIdToken(token: string) {
+      const entry = TOKENS[token];
+      if (!entry) throw new Error('Invalid token');
+      return {
+        uid: entry.uid,
+        email: entry.email,
+        email_verified: entry.email_verified,
+      } as never;
+    },
+  });
+  assert.equal(isFirebaseAdminConfigured(), false);
+
+  try {
+    process.env.VERCEL = '1';
+    driveFetchMode = 'large-pdf';
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const urlStr = typeof input === 'string' ? input : input.toString();
+      if (urlStr.startsWith(baseUrl)) {
+        return originalFetch(input, init);
+      }
+      if (urlStr.startsWith('https://firestore.googleapis.com/v1/')) {
+        const u = new URL(urlStr);
+        const bodyObj = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+        if (u.pathname.endsWith(':batchGet')) {
+          const docs = Array.isArray(bodyObj.documents) ? (bodyObj.documents as string[]) : [];
+          const out = docs.map((name) => {
+            const found = restStore.get(name);
+            return found
+              ? { found: { name, fields: found.fields, updateTime: found.updateTime } }
+              : { missing: name };
+          });
+          return new Response(JSON.stringify(out), { status: 200 });
+        }
+        if (u.pathname.endsWith(':runQuery')) {
+          const q = (bodyObj.structuredQuery as { from?: Array<{ collectionId?: string }> }) || {};
+          const colId = q.from?.[0]?.collectionId || '';
+          const rows: unknown[] = [];
+          for (const [name, entry] of restStore.entries()) {
+            if (name.includes(`/documents/${colId}/`)) {
+              rows.push({ document: { name, fields: entry.fields, updateTime: entry.updateTime } });
+            }
+          }
+          return new Response(JSON.stringify(rows), { status: 200 });
+        }
+        if (u.pathname.endsWith(':commit')) {
+          const writes = Array.isArray(bodyObj.writes) ? (bodyObj.writes as Array<Record<string, unknown>>) : [];
+          for (const w of writes) {
+            if (w.delete) {
+              restStore.delete(String(w.delete));
+              continue;
+            }
+            if (w.transform) continue;
+            const upd = w.update as { name: string; fields: Record<string, unknown> };
+            const pre = w.currentDocument as { exists?: boolean; updateTime?: string } | undefined;
+            const existing = restStore.get(upd.name);
+            if (pre?.exists === false && existing) {
+              return new Response(JSON.stringify({ error: { status: 'ALREADY_EXISTS' } }), { status: 409 });
+            }
+            if (pre?.updateTime && (!existing || existing.updateTime !== pre.updateTime)) {
+              return new Response(JSON.stringify({ error: { status: 'ABORTED' } }), { status: 409 });
+            }
+            const nextFields = { ...upd.fields };
+            const transforms = Array.isArray(w.updateTransforms)
+              ? (w.updateTransforms as Array<{ fieldPath: string }>)
+              : [];
+            for (const tf of transforms) {
+              nextFields[tf.fieldPath] = { timestampValue: new Date().toISOString() };
+            }
+            restStore.set(upd.name, {
+              fields: nextFields,
+              updateTime: `2026-12-14T00:01:${String(seq++).padStart(2, '0')}Z`,
+            });
+          }
+          return new Response(JSON.stringify({ writeResults: [] }), { status: 200 });
+        }
+        const docIdx = u.pathname.indexOf('/documents/');
+        if (docIdx !== -1 && (!init?.method || init.method === 'GET')) {
+          const docName = u.pathname.slice(1); // strip leading /v1/ -> wait: pathname starts with /v1/projects/...
+          const fullName = docName.replace(/^v1\//, '');
+          const found = restStore.get(fullName);
+          if (!found) return new Response('{}', { status: 404 });
+          return new Response(
+            JSON.stringify({ name: fullName, fields: found.fields, updateTime: found.updateTime }),
+            { status: 200 }
+          );
+        }
+      }
+      // Outbound Drive fetch
+      const pdfBuf = makeFakePdfBuffer(4_500_000);
+      return new Response(new Uint8Array(pdfBuf), {
+        status: 200,
+        headers: { 'Content-Type': 'application/pdf', 'Content-Length': String(pdfBuf.length) },
+      });
+    }) as typeof fetch;
+
+    // Non-admin rejected on preview extract without service account
+    const unauthExtract = await reqJson(
+      'POST',
+      '/api/extract-drive-preview',
+      { driveUrl: 'https://drive.google.com/file/d/SecretDriveFileId111/view' },
+      { Authorization: 'Bearer buyer-valid-token' }
+    );
+    assert.equal(unauthExtract.status, 403);
+
+    // Admin creates a download code without FIREBASE_SERVICE_ACCOUNT
+    const created = await reqJson(
+      'POST',
+      '/api/admin/download-codes',
+      { noteIds: ['note_1'], buyerLabel: 'طالب بدون مفتاح', expiryHours: 24 },
+      { Authorization: 'Bearer admin-valid-token' }
+    );
+    assert.equal(created.status, 201);
+    const code = (created.json.item as { code: string }).code;
+    assert.equal((created.json.item as { driveUrl?: unknown }).driveUrl, undefined);
+
+    // Encrypted ticket exists in redeemTickets & reveals nothing without raw code
+    const ticketId = computeRedeemTicketId(code);
+    const ticketName = `projects/project-2bfbe41f-0137-4512-aef/databases/ai-studio-14083814-f88c-4e8a-af6e-3199687c7ad7/documents/redeemTickets/${ticketId}`;
+    const storedTicket = restStore.get(ticketName);
+    assert.ok(storedTicket);
+    const encPayload = String(fromFsValue(storedTicket.fields.encPayload as never) || '');
+    assert.equal(encPayload.includes('SecretDriveFileId111'), false);
+    assert.equal(encPayload.includes('note_1'), false);
+    assert.equal(decryptTicketPayload('WRONGCOD', encPayload), null);
+    assert.ok(decryptTicketPayload(code, encPayload));
+
+    // Buyer downloads 4.5MB PDF on Vercel via 2 binary chunks without exposing Drive link
+    const chunk0 = await reqJson('POST', '/api/redeem-download', { code, noteId: 'note_1', chunkIndex: 0 });
+    assert.equal(chunk0.status, 200);
+    assert.equal(chunk0.headers.get('x-chunk-index'), '0');
+    assert.equal(chunk0.headers.get('x-total-chunks'), '2');
+    assert.equal(chunk0.buffer.length, 3_000_000);
+
+    const chunk1 = await reqJson('POST', '/api/redeem-download', { code, noteId: 'note_1', chunkIndex: 1 });
+    assert.equal(chunk1.status, 200);
+    assert.equal(chunk1.headers.get('x-chunk-index'), '1');
+    assert.equal(chunk1.buffer.length, 1_500_000);
+
+    const assembled = Buffer.concat([chunk0.buffer, chunk1.buffer]);
+    assert.equal(assembled.subarray(0, 5).toString('ascii'), '%PDF-');
+    assert.equal(assembled.length, 4_500_000);
+    assert.equal(assembled.toString('utf8').includes('drive.google.com'), false);
+
+    // Chunk grace was cleared on last chunk and code cannot be reused
+    const replayChunk1 = await reqJson('POST', '/api/redeem-download', { code, noteId: 'note_1', chunkIndex: 1 });
+    assert.equal(replayChunk1.status, 403);
+    const reuse = await reqJson('POST', '/api/redeem-download', { code, noteId: 'note_1' });
+    assert.equal(reuse.status, 403);
+
+    // Admin GET list reflects usedCount=1 and isRevoked=true from redeemTickets
+    const listAfter = await reqJson('GET', '/api/admin/download-codes', undefined, {
+      Authorization: 'Bearer admin-valid-token',
+    });
+    assert.equal(listAfter.status, 200);
+    const listedItem = (listAfter.json.items as Array<{ code: string; isRevoked: boolean; usedCount: number }>)[0];
+    assert.equal(listedItem.code, code);
+    assert.equal(listedItem.isRevoked, true);
+    assert.equal(listedItem.usedCount, 1);
+
+    // Admin reactivates and then deletes the code
+    const reactivated = await reqJson(
+      'PATCH',
+      '/api/admin/download-codes',
+      { code, action: 'activate' },
+      { Authorization: 'Bearer admin-valid-token' }
+    );
+    assert.equal(reactivated.status, 200);
+    assert.equal((reactivated.json.item as { isRevoked: boolean }).isRevoked, false);
+
+    const deleted = await reqJson(
+      'DELETE',
+      '/api/admin/download-codes',
+      { code },
+      { Authorization: 'Bearer admin-valid-token' }
+    );
+    assert.equal(deleted.status, 200);
+    assert.equal(restStore.has(ticketName), false);
+  } finally {
+    delete process.env.VERCEL;
+    globalThis.fetch = savedFetch;
+    setVerifyOnlyAuthForTesting(null);
+    // Restore original test services for clean teardown
+    setAdminServicesForTesting({
+      auth: {
+        async verifyIdToken(token: string, checkRevoked?: boolean) {
+          const entry = TOKENS[token];
+          if (!entry) throw new Error('Invalid token');
+          if (checkRevoked && entry.revoked) throw new Error('auth/id-token-revoked');
+          return {
+            uid: entry.uid,
+            email: entry.email,
+            email_verified: entry.email_verified,
+          } as never;
+        },
+      },
+      db: memDb as never,
+      storage: memStorage as never,
+    });
+  }
 });
 

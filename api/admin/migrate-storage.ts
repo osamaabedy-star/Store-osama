@@ -1,6 +1,10 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { FieldValue } from 'firebase-admin/firestore';
-import { FirebaseAdminConfigError, getAdminDb } from '../_firebaseAdmin.js';
+import {
+  FirebaseAdminConfigError,
+  getAdminDb,
+  isFirebaseAdminConfigured,
+} from '../_firebaseAdmin.js';
 import {
   buildPrivateStoragePath,
   extractDriveSource,
@@ -26,6 +30,13 @@ export default async function handler(
     const authResult = await requireAdminBearerToken(req.headers.authorization);
     if (!authResult.ok) {
       sendNodeJson(res, authResult.status, { error: authResult.error });
+      return;
+    }
+
+    if (!isFirebaseAdminConfigured()) {
+      sendNodeJson(res, 503, {
+        error: 'حماية الروابط وتوصيل الملفات تعمل تلقائياً من الخادم ولا تحتاج إلى هذه الخطوة.',
+      });
       return;
     }
 

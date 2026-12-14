@@ -4,7 +4,6 @@ import { fileURLToPath } from 'node:url';
 import {
   applicationDefault,
   cert,
-  getApp,
   getApps,
   initializeApp,
   type App,
@@ -131,6 +130,8 @@ function parseServiceAccountFromEnv(): ServiceAccount | null {
   };
 }
 
+const VERIFY_ONLY_APP_NAME = 'verify-only';
+
 export interface TestAdminServicesOverride {
   auth: Pick<Auth, 'verifyIdToken'>;
   db: Firestore;
@@ -138,6 +139,7 @@ export interface TestAdminServicesOverride {
 }
 
 let testOverride: TestAdminServicesOverride | null = null;
+let testVerifyOnlyAuthOverride: Pick<Auth, 'verifyIdToken'> | null = null;
 
 export function setAdminServicesForTesting(override: TestAdminServicesOverride | null): void {
   if (process.env.NODE_ENV !== 'test') {
@@ -146,19 +148,29 @@ export function setAdminServicesForTesting(override: TestAdminServicesOverride |
   testOverride = override;
 }
 
+export function setVerifyOnlyAuthForTesting(
+  override: Pick<Auth, 'verifyIdToken'> | null
+): void {
+  if (process.env.NODE_ENV !== 'test') {
+    throw new Error('Test override is strictly restricted to NODE_ENV=test');
+  }
+  testVerifyOnlyAuthOverride = override;
+}
+
 export function isFirebaseAdminConfigured(): boolean {
   if (process.env.NODE_ENV === 'test' && testOverride) {
     return true;
   }
-  if (getApps().length > 0) return true;
+  if (getApps().some((app) => app.name !== VERIFY_ONLY_APP_NAME)) return true;
   if ((process.env.FIREBASE_SERVICE_ACCOUNT || '').trim()) return true;
   if ((process.env.GOOGLE_APPLICATION_CREDENTIALS || '').trim()) return true;
   return false;
 }
 
 export function getFirebaseAdminApp(): App {
-  if (getApps().length > 0) {
-    return getApp();
+  const existingDefault = getApps().find((app) => app.name === '[DEFAULT]');
+  if (existingDefault) {
+    return existingDefault;
   }
 
   const cfg = loadFirebaseRuntimeConfig();
@@ -181,8 +193,25 @@ export function getFirebaseAdminApp(): App {
   }
 
   throw new FirebaseAdminConfigError(
-    'متغير FIREBASE_SERVICE_ACCOUNT غير مضبوط على الخادم. يرجى إضافته في إعدادات البيئة.'
+    'خدمة Firebase Admin الكاملة غير مفعّلة على الخادم.'
   );
+}
+
+export function getVerifyOnlyAuth(): Pick<Auth, 'verifyIdToken'> {
+  if (process.env.NODE_ENV === 'test') {
+    if (testOverride) return testOverride.auth;
+    if (testVerifyOnlyAuthOverride) return testVerifyOnlyAuthOverride;
+  }
+  if (isFirebaseAdminConfigured()) {
+    return getAuth(getFirebaseAdminApp());
+  }
+  const existing = getApps().find((app) => app.name === VERIFY_ONLY_APP_NAME);
+  if (existing) {
+    return getAuth(existing);
+  }
+  const cfg = loadFirebaseRuntimeConfig();
+  const app = initializeApp({ projectId: cfg.projectId }, VERIFY_ONLY_APP_NAME);
+  return getAuth(app);
 }
 
 export function getAdminAuth(): Pick<Auth, 'verifyIdToken'> {

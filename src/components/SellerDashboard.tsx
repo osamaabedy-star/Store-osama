@@ -513,7 +513,7 @@ export function SellerDashboard({
       return {
         ok: false,
         data: parsed,
-        errorMessage: `خطأ في خادم Vercel (HTTP ${res.status}): تأكد من ضبط Node.js 22.x ومتغير FIREBASE_SERVICE_ACCOUNT في إعدادات Vercel ثم أعد النشر.`,
+        errorMessage: `خطأ مؤقت في الخادم (HTTP ${res.status}): يرجى المحاولة مجدداً بعد لحظات أو التأكد من رفع آخر نسخة إلى Vercel.`,
       };
     }
 

@@ -74,6 +74,49 @@ function triggerSignedUrlDownload(signedUrl: string, filename: string) {
   link.remove();
 }
 
+async function assembleChunkedOrSinglePdfResponse(
+  firstRes: Response,
+  payloadBase: { code: string; noteId?: string; itemIndex?: number },
+  fallbackTitle: string,
+  fallbackNoteId: string
+): Promise<{ blob: Blob; noteTitle: string; noteId: string }> {
+  const totalChunks = Math.max(1, Number(firstRes.headers.get('x-total-chunks') || '1') || 1);
+  const rawTitle = firstRes.headers.get('x-note-title');
+  const noteTitle = rawTitle ? decodeURIComponent(rawTitle) : fallbackTitle;
+  const noteId = firstRes.headers.get('x-note-id') || fallbackNoteId;
+
+  if (totalChunks === 1) {
+    const blob = await firstRes.blob();
+    return { blob, noteTitle, noteId };
+  }
+
+  const parts: ArrayBuffer[] = [await firstRes.arrayBuffer()];
+  for (let chunkIndex = 1; chunkIndex < totalChunks; chunkIndex++) {
+    const nextRes = await fetch('/api/redeem-download', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        code: payloadBase.code,
+        ...(payloadBase.noteId !== undefined ? { noteId: payloadBase.noteId } : {}),
+        ...(payloadBase.itemIndex !== undefined ? { itemIndex: payloadBase.itemIndex } : {}),
+        chunkIndex,
+      }),
+    });
+
+    if (!nextRes.ok) {
+      const errData = (await nextRes.json().catch(() => ({}))) as { error?: string };
+      throw new Error(errData.error || 'تعذر استكمال تحميل أجزاء الملف.');
+    }
+    parts.push(await nextRes.arrayBuffer());
+  }
+
+  return {
+    blob: new Blob(parts, { type: 'application/pdf' }),
+    noteTitle,
+    noteId,
+  };
+}
+
 export async function redeemBundleSingleItem(
   rawCode: string,
   itemIndex: number,
@@ -88,20 +131,36 @@ export async function redeemBundleSingleItem(
   });
 
   const contentType = res.headers.get('content-type') || '';
-  if (res.ok && contentType.includes('application/pdf')) {
-    const blob = await res.blob();
-    const rawTitle = res.headers.get('x-note-title');
-    const noteTitle = rawTitle ? decodeURIComponent(rawTitle) : fallbackTitle;
-    const noteId = res.headers.get('x-note-id') || fallbackNoteId;
-    const safeName = `${noteTitle.replace(/[/\\?%*:|"<>]/g, '-')}.pdf`;
-    triggerBlobDownload(blob, safeName);
-    return {
-      index: itemIndex,
-      noteId,
-      noteTitle,
-      status: 'done',
-      downloadedDirectly: true,
-    };
+  if (
+    res.ok &&
+    (contentType.includes('application/pdf') || contentType.includes('application/octet-stream'))
+  ) {
+    try {
+      const assembled = await assembleChunkedOrSinglePdfResponse(
+        res,
+        { code, itemIndex },
+        fallbackTitle,
+        fallbackNoteId
+      );
+      const safeName = `${assembled.noteTitle.replace(/[/\\?%*:|"<>]/g, '-')}.pdf`;
+      triggerBlobDownload(assembled.blob, safeName);
+      return {
+        index: itemIndex,
+        noteId: assembled.noteId,
+        noteTitle: assembled.noteTitle,
+        status: 'done',
+        downloadedDirectly: true,
+      };
+    } catch (err) {
+      return {
+        index: itemIndex,
+        noteId: fallbackNoteId,
+        noteTitle: fallbackTitle,
+        status: 'error',
+        downloadedDirectly: false,
+        error: err instanceof Error ? err.message : 'تعذر تحميل هذا الملف.',
+      };
+    }
   }
 
   if (res.ok && contentType.includes('application/json')) {
@@ -154,16 +213,21 @@ export async function redeemDownloadCode(
   });
 
   const contentType = res.headers.get('content-type') || '';
-  if (res.ok && contentType.includes('application/pdf')) {
-    const blob = await res.blob();
-    const rawTitle = res.headers.get('x-note-title');
-    const noteTitle = rawTitle ? decodeURIComponent(rawTitle) : 'study-note';
-    const noteId = res.headers.get('x-note-id') || expectedNoteId || '';
-    const safeName = `${noteTitle.replace(/[/\\?%*:|"<>]/g, '-')}.pdf`;
-    triggerBlobDownload(blob, safeName);
+  if (
+    res.ok &&
+    (contentType.includes('application/pdf') || contentType.includes('application/octet-stream'))
+  ) {
+    const assembled = await assembleChunkedOrSinglePdfResponse(
+      res,
+      { code, noteId: expectedNoteId || '' },
+      'study-note',
+      expectedNoteId || ''
+    );
+    const safeName = `${assembled.noteTitle.replace(/[/\\?%*:|"<>]/g, '-')}.pdf`;
+    triggerBlobDownload(assembled.blob, safeName);
     return {
-      noteId,
-      noteTitle,
+      noteId: assembled.noteId,
+      noteTitle: assembled.noteTitle,
       downloadedDirectly: true,
     };
   }

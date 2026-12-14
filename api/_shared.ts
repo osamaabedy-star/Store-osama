@@ -7,6 +7,7 @@ import {
   getAdminDb,
   getAdminStorage,
   getResolvedStorageBucketName,
+  getVerifyOnlyAuth,
   isFirebaseAdminConfigured,
   loadFirebaseRuntimeConfig,
 } from './_firebaseAdmin.js';
@@ -66,7 +67,7 @@ export function loadFirebaseProjectId(): string {
 }
 
 export type AdminAuthVerificationResult =
-  | { ok: true; uid: string; email: string }
+  | { ok: true; uid: string; email: string; idToken: string }
   | { ok: false; status: 401 | 403 | 503; error: string };
 
 export async function requireAdminBearerToken(
@@ -90,9 +91,11 @@ export async function requireAdminBearerToken(
   }
 
   try {
-    const auth = getAdminAuth();
-    // Strictly check token revocation against Firebase Auth backend
-    const decoded = await auth.verifyIdToken(idToken, true);
+    const useFullAdmin = isFirebaseAdminConfigured();
+    const auth = useFullAdmin ? getAdminAuth() : getVerifyOnlyAuth();
+    // When full Admin SDK is configured, check token revocation against Firebase Auth backend;
+    // otherwise verify Google RS256 signature & claims without requiring IAM/service account keys.
+    const decoded = await auth.verifyIdToken(idToken, useFullAdmin);
     if (!decoded.uid || !decoded.email || decoded.email_verified !== true) {
       return {
         ok: false,
@@ -107,7 +110,7 @@ export async function requireAdminBearerToken(
         error: 'هذه العملية مخصصة لحساب المدير فقط.',
       };
     }
-    return { ok: true, uid: decoded.uid, email: decoded.email };
+    return { ok: true, uid: decoded.uid, email: decoded.email, idToken };
   } catch (err) {
     if (err instanceof FirebaseAdminConfigError) {
       return {
@@ -129,6 +132,371 @@ export async function verifyBearerToken(
 ): Promise<{ uid: string; email: string } | null> {
   const res = await requireAdminBearerToken(authHeader);
   return res.ok ? { uid: res.uid, email: res.email } : null;
+}
+
+const TICKET_ID_SALT = 'osama-notes-ticket-v1:';
+const TICKET_CIPHER_SALT = 'osama-notes-cipher-v1:';
+
+export interface TicketPayloadItem {
+  noteId: string;
+  noteTitle: string;
+  driveUrl: string;
+  storagePath?: string;
+}
+
+export interface TicketDecryptedPayload {
+  noteId: string;
+  noteTitle: string;
+  items: TicketPayloadItem[];
+}
+
+export function computeRedeemTicketId(code: string): string {
+  const clean = code.replace(/[\s-]+/g, '').toUpperCase();
+  return crypto.createHash('sha256').update(`${TICKET_ID_SALT}${clean}`).digest('hex');
+}
+
+function deriveTicketEncryptionKey(code: string): Buffer {
+  const clean = code.replace(/[\s-]+/g, '').toUpperCase();
+  return crypto.createHash('sha256').update(`${TICKET_CIPHER_SALT}${clean}`).digest();
+}
+
+export function encryptTicketPayload(code: string, payload: TicketDecryptedPayload): string {
+  const iv = crypto.randomBytes(12);
+  const key = deriveTicketEncryptionKey(code);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const plaintext = Buffer.from(JSON.stringify(payload), 'utf8');
+  const encrypted = Buffer.concat([cipher.update(plaintext), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `v1:${iv.toString('base64url')}:${tag.toString('base64url')}:${encrypted.toString('base64url')}`;
+}
+
+export function decryptTicketPayload(
+  code: string,
+  encPayload: string
+): TicketDecryptedPayload | null {
+  try {
+    const parts = encPayload.split(':');
+    if (parts.length !== 4 || parts[0] !== 'v1') return null;
+    const iv = Buffer.from(parts[1], 'base64url');
+    const tag = Buffer.from(parts[2], 'base64url');
+    const encrypted = Buffer.from(parts[3], 'base64url');
+    if (iv.length !== 12 || tag.length !== 16 || encrypted.length === 0) return null;
+    const key = deriveTicketEncryptionKey(code);
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+    decipher.setAuthTag(tag);
+    const decrypted = Buffer.concat([decipher.update(encrypted), decipher.final()]).toString('utf8');
+    const parsed = JSON.parse(decrypted) as Partial<TicketDecryptedPayload>;
+    if (!parsed || !Array.isArray(parsed.items)) return null;
+    return {
+      noteId: typeof parsed.noteId === 'string' ? parsed.noteId : '',
+      noteTitle: typeof parsed.noteTitle === 'string' ? parsed.noteTitle : 'المذكرة',
+      items: parsed.items.filter(
+        (it): it is TicketPayloadItem =>
+          Boolean(it && typeof it.noteId === 'string' && typeof it.driveUrl === 'string')
+      ),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export interface FsValue {
+  nullValue?: null;
+  booleanValue?: boolean;
+  integerValue?: string;
+  doubleValue?: number;
+  timestampValue?: string;
+  stringValue?: string;
+  mapValue?: { fields?: Record<string, FsValue> };
+  arrayValue?: { values?: FsValue[] };
+}
+
+export interface ParsedFsDocument {
+  id: string;
+  name: string;
+  updateTime: string;
+  data: Record<string, unknown>;
+  rawFields: Record<string, FsValue>;
+}
+
+export function fsRestDocResourceName(collection: string, docId: string): string {
+  const cfg = loadFirebaseClientConfig();
+  return `projects/${cfg.projectId}/databases/${cfg.firestoreDatabaseId}/documents/${collection}/${docId}`;
+}
+
+function fsRestEndpoint(subPath: string, includeApiKey = true): string {
+  const cfg = loadFirebaseClientConfig();
+  const base =
+    `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(cfg.projectId)}` +
+    `/databases/${encodeURIComponent(cfg.firestoreDatabaseId)}${subPath}`;
+  if (!includeApiKey || !cfg.apiKey) return base;
+  const sep = base.includes('?') ? '&' : '?';
+  return `${base}${sep}key=${encodeURIComponent(cfg.apiKey)}`;
+}
+
+export function toFsValue(val: unknown): FsValue {
+  if (val === null || val === undefined) {
+    return { nullValue: null };
+  }
+  if (typeof val === 'boolean') {
+    return { booleanValue: val };
+  }
+  if (typeof val === 'number') {
+    if (!Number.isFinite(val)) return { integerValue: '0' };
+    return Number.isInteger(val) ? { integerValue: String(val) } : { doubleValue: val };
+  }
+  if (val instanceof Timestamp) {
+    return { timestampValue: new Date(val.toMillis()).toISOString() };
+  }
+  if (val instanceof Date) {
+    return { timestampValue: val.toISOString() };
+  }
+  if (typeof val === 'string') {
+    return { stringValue: val };
+  }
+  if (Array.isArray(val)) {
+    return { arrayValue: { values: val.map((item) => toFsValue(item)) } };
+  }
+  if (typeof val === 'object') {
+    const obj = val as Record<string, unknown>;
+    if (
+      typeof obj.timestampValue === 'string' &&
+      Object.keys(obj).length === 1
+    ) {
+      return { timestampValue: obj.timestampValue };
+    }
+    const fields: Record<string, FsValue> = {};
+    for (const [k, v] of Object.entries(obj)) {
+      if (v !== undefined) {
+        fields[k] = toFsValue(v);
+      }
+    }
+    return { mapValue: { fields } };
+  }
+  return { stringValue: String(val) };
+}
+
+export function toFsFields(data: Record<string, unknown>): Record<string, FsValue> {
+  const fields: Record<string, FsValue> = {};
+  for (const [k, v] of Object.entries(data)) {
+    if (v !== undefined) {
+      fields[k] = toFsValue(v);
+    }
+  }
+  return fields;
+}
+
+export function fromFsValue(val: FsValue | undefined): unknown {
+  if (!val || typeof val !== 'object') return undefined;
+  if ('nullValue' in val) return null;
+  if ('booleanValue' in val) return Boolean(val.booleanValue);
+  if ('integerValue' in val) return Number(val.integerValue);
+  if ('doubleValue' in val) return Number(val.doubleValue);
+  if ('timestampValue' in val && typeof val.timestampValue === 'string') {
+    const ms = Date.parse(val.timestampValue);
+    return Number.isFinite(ms) ? Timestamp.fromMillis(ms) : Timestamp.fromMillis(0);
+  }
+  if ('stringValue' in val) return val.stringValue ?? '';
+  if ('arrayValue' in val) {
+    const arr = val.arrayValue?.values || [];
+    return arr.map((item) => fromFsValue(item));
+  }
+  if ('mapValue' in val) {
+    const out: Record<string, unknown> = {};
+    const fields = val.mapValue?.fields || {};
+    for (const [k, v] of Object.entries(fields)) {
+      out[k] = fromFsValue(v);
+    }
+    return out;
+  }
+  return undefined;
+}
+
+function parseRawFsDoc(raw: {
+  name?: string;
+  fields?: Record<string, FsValue>;
+  updateTime?: string;
+}): ParsedFsDocument | null {
+  if (!raw || !raw.name || !raw.fields) return null;
+  const parts = raw.name.split('/');
+  const id = parts[parts.length - 1] || '';
+  const data: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(raw.fields)) {
+    data[k] = fromFsValue(v);
+  }
+  return {
+    id,
+    name: raw.name,
+    updateTime: raw.updateTime || '',
+    data,
+    rawFields: raw.fields,
+  };
+}
+
+export async function fsRestGetDoc(
+  collection: string,
+  docId: string,
+  bearerToken?: string
+): Promise<{ ok: true; doc: ParsedFsDocument | null } | { ok: false; status: number; error: string }> {
+  const url = fsRestEndpoint(`/documents/${encodeURIComponent(collection)}/${encodeURIComponent(docId)}`);
+  const headers: Record<string, string> = {};
+  if (bearerToken) headers.Authorization = `Bearer ${bearerToken}`;
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 10000);
+  try {
+    const response = await fetch(url, { method: 'GET', headers, signal: controller.signal });
+    if (response.status === 404) {
+      return { ok: true, doc: null };
+    }
+    if (!response.ok) {
+      const errBody = await response.text().catch(() => '');
+      return { ok: false, status: response.status, error: errBody || `HTTP ${response.status}` };
+    }
+    const raw = (await response.json()) as {
+      name?: string;
+      fields?: Record<string, FsValue>;
+      updateTime?: string;
+    };
+    return { ok: true, doc: parseRawFsDoc(raw) };
+  } catch (err) {
+    return {
+      ok: false,
+      status: 500,
+      error: err instanceof Error ? err.message : 'REST GET failed',
+    };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+export async function fsRestBatchGetDocs(
+  docResourceNames: string[],
+  bearerToken?: string
+): Promise<Map<string, ParsedFsDocument>> {
+  const result = new Map<string, ParsedFsDocument>();
+  if (docResourceNames.length === 0) return result;
+
+  const url = fsRestEndpoint('/documents:batchGet');
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (bearerToken) headers.Authorization = `Bearer ${bearerToken}`;
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 12000);
+  try {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers,
+      signal: controller.signal,
+      body: JSON.stringify({ documents: docResourceNames }),
+    });
+    if (!response.ok) return result;
+    const rows = (await response.json()) as Array<{
+      found?: { name?: string; fields?: Record<string, FsValue>; updateTime?: string };
+    }>;
+    if (Array.isArray(rows)) {
+      for (const row of rows) {
+        if (row.found) {
+          const parsed = parseRawFsDoc(row.found);
+          if (parsed) {
+            result.set(parsed.name, parsed);
+          }
+        }
+      }
+    }
+    return result;
+  } catch {
+    return result;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+export async function fsRestRunQuery(
+  collectionId: string,
+  orderByField: string,
+  direction: 'ASCENDING' | 'DESCENDING',
+  queryLimit: number,
+  bearerToken?: string
+): Promise<{ ok: true; docs: ParsedFsDocument[] } | { ok: false; status: number; error: string }> {
+  const url = fsRestEndpoint('/documents:runQuery');
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (bearerToken) headers.Authorization = `Bearer ${bearerToken}`;
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 12000);
+  try {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers,
+      signal: controller.signal,
+      body: JSON.stringify({
+        structuredQuery: {
+          from: [{ collectionId }],
+          orderBy: [{ field: { fieldPath: orderByField }, direction }],
+          limit: queryLimit,
+        },
+      }),
+    });
+    if (!response.ok) {
+      const errBody = await response.text().catch(() => '');
+      return { ok: false, status: response.status, error: errBody || `HTTP ${response.status}` };
+    }
+    const rows = (await response.json()) as Array<{
+      document?: { name?: string; fields?: Record<string, FsValue>; updateTime?: string };
+    }>;
+    const docs: ParsedFsDocument[] = [];
+    if (Array.isArray(rows)) {
+      for (const row of rows) {
+        if (row.document) {
+          const parsed = parseRawFsDoc(row.document);
+          if (parsed) docs.push(parsed);
+        }
+      }
+    }
+    return { ok: true, docs };
+  } catch (err) {
+    return {
+      ok: false,
+      status: 500,
+      error: err instanceof Error ? err.message : 'REST runQuery failed',
+    };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+export async function fsRestCommit(
+  writes: unknown[],
+  bearerToken?: string
+): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
+  const url = fsRestEndpoint('/documents:commit');
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (bearerToken) headers.Authorization = `Bearer ${bearerToken}`;
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 12000);
+  try {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers,
+      signal: controller.signal,
+      body: JSON.stringify({ writes }),
+    });
+    if (!response.ok) {
+      const errBody = await response.text().catch(() => '');
+      return { ok: false, status: response.status, error: errBody || `HTTP ${response.status}` };
+    }
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      status: 500,
+      error: err instanceof Error ? err.message : 'REST commit failed',
+    };
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 export function generateServerDownloadCode(length = 8): string {
@@ -554,6 +922,8 @@ export interface VerifiedDownloadCodeRecord {
   storagePath: string;
   items: VerifiedBundleDownloadItem[];
   redeemedIndices: number[];
+  isRevoked?: boolean;
+  chunkGraceUntilMs?: number;
 }
 
 function timestampToMs(val: unknown): number {
@@ -575,13 +945,124 @@ function timestampToMs(val: unknown): number {
   return 0;
 }
 
+async function verifyDownloadCodeViaRestTicket(
+  code: string,
+  expectedNoteId?: string,
+  chunkIndex = 0
+): Promise<VerifiedDownloadCodeRecord | { ok: false; status: number; error: string }> {
+  const ticketId = computeRedeemTicketId(code);
+  const fetched = await fsRestGetDoc('redeemTickets', ticketId);
+  if (!fetched.ok) {
+    return { ok: false, status: fetched.status >= 500 ? 500 : 404, error: 'تعذر التحقق من الكود حالياً.' };
+  }
+  if (!fetched.doc) {
+    return {
+      ok: false,
+      status: 404,
+      error: 'كود التحميل غير صحيح أو منتهي الصلاحية أو تم إيقافه.',
+    };
+  }
+
+  const data = fetched.doc.data;
+  const encPayload = typeof data.encPayload === 'string' ? data.encPayload : '';
+  const decrypted = encPayload ? decryptTicketPayload(code, encPayload) : null;
+  if (!decrypted) {
+    return {
+      ok: false,
+      status: 404,
+      error: 'كود التحميل غير صحيح أو منتهي الصلاحية أو تم إيقافه.',
+    };
+  }
+
+  const isRevoked = Boolean(data.isRevoked);
+  const chunkGraceUntilMs =
+    typeof data.chunkGraceUntilMs === 'number' && Number.isFinite(data.chunkGraceUntilMs)
+      ? data.chunkGraceUntilMs
+      : 0;
+  const expiresAtMs =
+    typeof data.expiresAtMs === 'number' && Number.isFinite(data.expiresAtMs)
+      ? data.expiresAtMs
+      : 0;
+  const rawUsed = typeof data.usedCount === 'number' ? data.usedCount : 0;
+  const usedCount = Number.isFinite(rawUsed) && rawUsed >= 0 ? Math.floor(rawUsed) : 0;
+
+  if (!expiresAtMs || expiresAtMs <= Date.now()) {
+    return { ok: false, status: 403, error: 'انتهت صلاحية هذا الكود.' };
+  }
+  if (isRevoked && !(chunkIndex > 0 && chunkGraceUntilMs > Date.now())) {
+    return { ok: false, status: 403, error: 'تم إيقاف هذا الكود أو استخدامه مسبقاً.' };
+  }
+
+  const parsedItems: VerifiedBundleDownloadItem[] = [];
+  for (const entry of decrypted.items) {
+    const itemNoteId = typeof entry.noteId === 'string' ? entry.noteId.trim() : '';
+    const itemTitle =
+      typeof entry.noteTitle === 'string' && entry.noteTitle.trim() ? entry.noteTitle.trim() : 'المذكرة';
+    const itemDriveUrl = typeof entry.driveUrl === 'string' ? entry.driveUrl.trim() : '';
+    const itemStoragePath = sanitizeStoragePath(entry.storagePath);
+    const itemSrc = itemDriveUrl ? extractDriveSource(itemDriveUrl) : null;
+
+    if (itemNoteId && (itemSrc || itemStoragePath)) {
+      parsedItems.push({
+        noteId: itemNoteId,
+        noteTitle: itemTitle,
+        driveUrl: itemDriveUrl,
+        downloadUrl: itemSrc ? itemSrc.downloadUrl : '',
+        storagePath: itemStoragePath,
+      });
+    }
+  }
+
+  if (parsedItems.length === 0) {
+    return { ok: false, status: 400, error: 'مصدر الملف المرتبط بالكود غير صالح.' };
+  }
+
+  const cleanExpected = expectedNoteId ? expectedNoteId.trim() : '';
+  if (cleanExpected) {
+    const matchesNote = parsedItems.some((it) => it.noteId === cleanExpected);
+    if (!matchesNote) {
+      return {
+        ok: false,
+        status: 403,
+        error: `هذا الكود مخصص لمذكرة أخرى (${decrypted.noteTitle || parsedItems[0].noteTitle}).`,
+      };
+    }
+  }
+
+  const redeemedRaw = Array.isArray(data.redeemedIndices) ? data.redeemedIndices : [];
+  const redeemedIndices = redeemedRaw
+    .map((v) => (typeof v === 'number' ? v : -1))
+    .filter((n) => Number.isInteger(n) && n >= 0 && n < parsedItems.length);
+
+  return {
+    ok: true,
+    code,
+    usedCount,
+    noteId: decrypted.noteId || (parsedItems.length > 1 ? 'bundle' : parsedItems[0].noteId),
+    noteTitle: decrypted.noteTitle || parsedItems[0].noteTitle,
+    downloadUrl: parsedItems[0].downloadUrl,
+    storagePath: parsedItems[0].storagePath,
+    items: parsedItems,
+    redeemedIndices: Array.from(new Set(redeemedIndices)),
+    isRevoked,
+    chunkGraceUntilMs,
+  };
+}
+
 export async function verifyDownloadCodeWithAdmin(
   rawCode: string,
-  expectedNoteId?: string
+  expectedNoteId?: string,
+  options?: { chunkIndex?: number }
 ): Promise<VerifiedDownloadCodeRecord | { ok: false; status: number; error: string }> {
   const code = rawCode.replace(/[\s-]+/g, '').toUpperCase();
   if (!/^[A-Z0-9]{8,32}$/.test(code)) {
     return { ok: false, status: 400, error: 'كود التحميل غير صالح.' };
+  }
+
+  const chunkIndex = options?.chunkIndex ?? 0;
+
+  if (!isFirebaseAdminConfigured()) {
+    return verifyDownloadCodeViaRestTicket(code, expectedNoteId, chunkIndex);
   }
 
   let db;
@@ -727,6 +1208,8 @@ export async function verifyDownloadCodeWithAdmin(
       storagePath: parsedItems[0].storagePath,
       items: parsedItems,
       redeemedIndices: Array.from(new Set(redeemedIndices)),
+      isRevoked,
+      chunkGraceUntilMs: 0,
     };
   } catch (err) {
     if (err instanceof FirebaseAdminConfigError) {
@@ -750,13 +1233,229 @@ export function getSaudiDateKey(date = new Date()): string {
   }
 }
 
+async function recordDownloadStatsViaRest(
+  noteId: string,
+  kind: 'paid' | 'free'
+): Promise<boolean> {
+  const dayDocId = `day_${getSaudiDateKey()}`;
+  const kindField = kind === 'paid' ? 'paidCount' : 'freeCount';
+  const analyticsWrites = [
+    {
+      transform: {
+        document: fsRestDocResourceName('downloadAnalytics', 'main'),
+        fieldTransforms: [
+          { fieldPath: 'downloadCount', increment: { integerValue: '1' } },
+          { fieldPath: kindField, increment: { integerValue: '1' } },
+          { fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' },
+        ],
+      },
+    },
+    {
+      transform: {
+        document: fsRestDocResourceName('downloadAnalytics', dayDocId),
+        fieldTransforms: [
+          { fieldPath: 'downloadCount', increment: { integerValue: '1' } },
+          { fieldPath: kindField, increment: { integerValue: '1' } },
+          { fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' },
+        ],
+      },
+    },
+  ];
+
+  const cleanId = noteId.trim();
+  const noteStatWrite =
+    cleanId && /^[a-zA-Z0-9_-]{1,128}$/.test(cleanId)
+      ? [
+          {
+            transform: {
+              document: fsRestDocResourceName('noteStats', cleanId),
+              fieldTransforms: [
+                { fieldPath: 'downloadCount', increment: { integerValue: '1' } },
+                { fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' },
+              ],
+            },
+          },
+        ]
+      : [];
+
+  const results = await Promise.allSettled([
+    noteStatWrite.length > 0 ? fsRestCommit(noteStatWrite) : Promise.resolve({ ok: true as const }),
+    fsRestCommit(analyticsWrites),
+  ]);
+  return results.some((r) => r.status === 'fulfilled' && r.value.ok);
+}
+
+async function consumeRedeemTicketViaRest(params: {
+  code: string;
+  targetItemIndex?: number;
+  isBundle: boolean;
+  itemsCount: number;
+  targetNoteId: string;
+  chunkGraceMs?: number;
+}): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
+  const { code, targetItemIndex, isBundle, itemsCount, targetNoteId, chunkGraceMs = 0 } = params;
+  const ticketId = computeRedeemTicketId(code);
+  const ticketPath = fsRestDocResourceName('redeemTickets', ticketId);
+  const maxAttempts = isBundle ? 3 : 1;
+
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const fetched = await fsRestGetDoc('redeemTickets', ticketId);
+    if (!fetched.ok) {
+      return { ok: false, status: 500, error: 'تعذر التحقق من حالة الكود حالياً.' };
+    }
+    const doc = fetched.doc;
+    if (!doc) {
+      return { ok: false, status: 404, error: 'كود التحميل غير صحيح.' };
+    }
+
+    const fresh = doc.data;
+    if (Boolean(fresh.isRevoked)) {
+      return {
+        ok: false,
+        status: 409,
+        error: 'تم استخدام هذا الكود بالفعل. تواصل مع أستاذ أسامة لإعادة تفعيله عند الحاجة.',
+      };
+    }
+
+    const expiresAtMs =
+      typeof fresh.expiresAtMs === 'number' && Number.isFinite(fresh.expiresAtMs)
+        ? fresh.expiresAtMs
+        : 0;
+    if (!expiresAtMs || expiresAtMs <= Date.now()) {
+      return { ok: false, status: 403, error: 'انتهت صلاحية هذا الكود.' };
+    }
+
+    const currentUsedCount =
+      typeof fresh.usedCount === 'number' && Number.isFinite(fresh.usedCount) && fresh.usedCount >= 0
+        ? Math.floor(fresh.usedCount)
+        : 0;
+
+    let nextIsRevoked = true;
+    let nextUsedCount = currentUsedCount + 1;
+    let nextRedeemedIndices = Array.isArray(fresh.redeemedIndices)
+      ? fresh.redeemedIndices.filter(
+          (n): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n < itemsCount
+        )
+      : [];
+
+    if (isBundle) {
+      if (
+        targetItemIndex === undefined ||
+        !Number.isInteger(targetItemIndex) ||
+        targetItemIndex < 0 ||
+        targetItemIndex >= itemsCount
+      ) {
+        return { ok: false, status: 400, error: 'المذكرة المطلوبة غير موجودة ضمن هذا الكود.' };
+      }
+      if (nextRedeemedIndices.includes(targetItemIndex)) {
+        return { ok: false, status: 409, error: 'تم تحميل هذه المذكرة مسبقاً بهذا الكود.' };
+      }
+      nextRedeemedIndices = Array.from(new Set([...nextRedeemedIndices, targetItemIndex])).sort(
+        (a, b) => a - b
+      );
+      const allDownloaded = nextRedeemedIndices.length >= itemsCount;
+      nextIsRevoked = allDownloaded;
+      nextUsedCount = allDownloaded ? currentUsedCount + 1 : currentUsedCount;
+    }
+
+    const nextChunkGraceUntilMs = chunkGraceMs > 0 ? Date.now() + Math.min(240_000, chunkGraceMs) : 0;
+    const nextFields: Record<string, FsValue> = {
+      ...doc.rawFields,
+      isRevoked: toFsValue(nextIsRevoked),
+      usedCount: toFsValue(nextUsedCount),
+      redeemedIndices: toFsValue(nextRedeemedIndices),
+      chunkGraceUntilMs: toFsValue(nextChunkGraceUntilMs),
+    };
+    delete nextFields.updatedAt;
+
+    const commitRes = await fsRestCommit([
+      {
+        update: {
+          name: ticketPath,
+          fields: nextFields,
+        },
+        updateTransforms: [{ fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' }],
+        currentDocument: { updateTime: doc.updateTime },
+      },
+    ]);
+
+    if (commitRes.ok) {
+      await recordDownloadStatsViaRest(targetNoteId, 'paid').catch(() => false);
+      return { ok: true };
+    }
+
+    if (commitRes.status === 409 || commitRes.status === 400) {
+      if (!isBundle) {
+        return {
+          ok: false,
+          status: 409,
+          error: 'تم استخدام هذا الكود بالفعل. تواصل مع أستاذ أسامة لإعادة تفعيله عند الحاجة.',
+        };
+      }
+      continue;
+    }
+
+    return {
+      ok: false,
+      status: 409,
+      error: 'تم استخدام هذا الكود بالفعل. تواصل مع أستاذ أسامة لإعادة تفعيله عند الحاجة.',
+    };
+  }
+
+  return {
+    ok: false,
+    status: 409,
+    error: 'تم استخدام هذا الكود بالفعل. تواصل مع أستاذ أسامة لإعادة تفعيله عند الحاجة.',
+  };
+}
+
+export async function clearTicketChunkGraceViaRest(code: string): Promise<void> {
+  if (isFirebaseAdminConfigured()) return;
+  const cleanCode = code.replace(/[\s-]+/g, '').toUpperCase();
+  if (!/^[A-Z0-9]{8,32}$/.test(cleanCode)) return;
+  try {
+    const ticketId = computeRedeemTicketId(cleanCode);
+    const fetched = await fsRestGetDoc('redeemTickets', ticketId);
+    if (!fetched.ok || !fetched.doc) return;
+    const grace =
+      typeof fetched.doc.data.chunkGraceUntilMs === 'number'
+        ? fetched.doc.data.chunkGraceUntilMs
+        : 0;
+    if (grace <= 0) return;
+
+    const nextFields: Record<string, FsValue> = {
+      ...fetched.doc.rawFields,
+      chunkGraceUntilMs: toFsValue(0),
+    };
+    delete nextFields.updatedAt;
+
+    await fsRestCommit([
+      {
+        update: {
+          name: fsRestDocResourceName('redeemTickets', ticketId),
+          fields: nextFields,
+        },
+        updateTransforms: [{ fieldPath: 'updatedAt', setToServerValue: 'REQUEST_TIME' }],
+        currentDocument: { updateTime: fetched.doc.updateTime },
+      },
+    ]);
+  } catch {
+    // Best-effort grace cleanup
+  }
+}
+
 export async function consumeDownloadCodeAtomically(params: {
   code: string;
   targetItemIndex?: number;
   isBundle: boolean;
   itemsCount: number;
   targetNoteId: string;
+  chunkGraceMs?: number;
 }): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
+  if (!isFirebaseAdminConfigured()) {
+    return consumeRedeemTicketViaRest(params);
+  }
+
   const { code, targetItemIndex, isBundle, itemsCount, targetNoteId } = params;
   const db = getAdminDb();
   const codeRef = db.collection('downloadCodes').doc(code);
@@ -1070,49 +1769,5 @@ export async function incrementNoteDownloadCountInFirestore(noteId: string): Pro
     }
   }
 
-  const cfg = loadFirebaseClientConfig();
-  if (!cfg.projectId || !cfg.apiKey) return false;
-
-  const commitUrl =
-    `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(cfg.projectId)}` +
-    `/databases/${encodeURIComponent(cfg.firestoreDatabaseId)}` +
-    `/documents:commit?key=${encodeURIComponent(cfg.apiKey)}`;
-
-  const docPath =
-    `projects/${cfg.projectId}/databases/${cfg.firestoreDatabaseId}/documents/noteStats/${cleanId}`;
-
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 8000);
-  try {
-    const response = await fetch(commitUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      signal: controller.signal,
-      body: JSON.stringify({
-        writes: [
-          {
-            transform: {
-              document: docPath,
-              fieldTransforms: [
-                {
-                  fieldPath: 'downloadCount',
-                  increment: { integerValue: '1' },
-                },
-                {
-                  fieldPath: 'updatedAt',
-                  setToServerValue: 'REQUEST_TIME',
-                },
-              ],
-            },
-          },
-        ],
-      }),
-    });
-
-    return response.ok;
-  } catch {
-    return false;
-  } finally {
-    clearTimeout(timeout);
-  }
+  return recordDownloadStatsViaRest(cleanId, 'free');
 }

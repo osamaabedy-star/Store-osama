@@ -588,6 +588,71 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "RedeemTicket": {
+      "title": "RedeemTicket",
+      "description": "Hash-keyed encrypted download ticket containing AES-256-GCM encrypted source metadata decryptable only with the buyer's raw download code.",
+      "type": "object",
+      "properties": {
+        "encPayload": {
+          "type": "string",
+          "minLength": 20,
+          "maxLength": 16000,
+          "description": "AES-256-GCM encrypted JSON payload (driveUrl, storagePath, items) keyed by the raw download code."
+        },
+        "itemCount": {
+          "type": "number",
+          "description": "Number of study notes included in this ticket (1 to 30)."
+        },
+        "expiresAtMs": {
+          "type": "number",
+          "description": "Epoch milliseconds timestamp after which redemption is rejected."
+        },
+        "isRevoked": {
+          "type": "boolean",
+          "description": "Whether the ticket has been revoked or completely redeemed."
+        },
+        "usedCount": {
+          "type": "number",
+          "description": "Number of completed code redemptions."
+        },
+        "redeemedIndices": {
+          "type": "array",
+          "description": "Bounded list (max 30) of zero-based item indices already downloaded."
+        },
+        "chunkGraceUntilMs": {
+          "type": "number",
+          "description": "Temporary window (epoch ms) allowing remaining HTTP chunks for large PDF proxy transfers."
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "UID of the admin who issued the code."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": [
+        "encPayload",
+        "itemCount",
+        "expiresAtMs",
+        "isRevoked",
+        "usedCount",
+        "redeemedIndices",
+        "chunkGraceUntilMs",
+        "ownerUid",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -613,7 +678,11 @@
     },
     "/downloadCodes/{codeId}": {
       "schema": { "$ref": "#/entities/DownloadCode" },
-      "description": "Server-only download unlock codes managed exclusively via Firebase Admin SDK (no client read/write)."
+      "description": "Admin-only download unlock codes managed via Admin SDK or authenticated admin REST calls."
+    },
+    "/redeemTickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/RedeemTicket" },
+      "description": "SHA-256 hash-keyed AES-GCM encrypted tickets enabling secure server code redemption without service account keys."
     },
     "/rateLimits/{ipHash}": {
       "schema": { "$ref": "#/entities/RateLimit" },
