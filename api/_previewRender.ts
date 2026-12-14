@@ -1,3 +1,7 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 function escapeXml(str: string): string {
   return str
     .replace(/&/g, '&amp;')
@@ -9,10 +13,25 @@ function escapeXml(str: string): string {
 
 const MAX_PREVIEW_PAGES = 7;
 
+function ensureMupdfWasmAvailable(): void {
+  if (process.env.VERCEL === '1') {
+    throw new Error('Serverless browser-fallback mode active');
+  }
+  const currentFile = fileURLToPath(import.meta.url);
+  const currentDir = path.dirname(currentFile);
+  const wasmNextToBundle = path.resolve(currentDir, 'mupdf-wasm.wasm');
+  const wasmInNodeModules = path.resolve(process.cwd(), 'node_modules/mupdf/dist/mupdf-wasm.wasm');
+  const isUnbundledTs = currentFile.endsWith('.ts') || currentFile.endsWith('.mts');
+  if (!fs.existsSync(wasmNextToBundle) && !(isUnbundledTs && fs.existsSync(wasmInNodeModules))) {
+    throw new Error('محرك معالجة PDF على الخادم غير متوفر في هذه البيئة.');
+  }
+}
+
 export async function renderProtectedPreviewPages(
   pdfBuffer: Buffer,
   watermarkText: string
 ): Promise<{ totalPages: number; previewCount: number; pages: string[]; coverDataUrl: string }> {
+  ensureMupdfWasmAvailable();
   const mupdf = await import('mupdf');
   const sharpMod = await import('sharp');
   const sharp = sharpMod.default;

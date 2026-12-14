@@ -1,5 +1,4 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { FieldValue } from 'firebase-admin/firestore';
 import { getAdminDb, isFirebaseAdminConfigured } from './_firebaseAdmin.js';
 import {
   buildPrivateStoragePath,
@@ -155,7 +154,11 @@ export default async function handler(
             deliveryMode = 'signed-url';
 
             if (targetItem.noteId && targetItem.noteId !== 'bundle') {
-              await getAdminDb()
+              const [db, { FieldValue }] = await Promise.all([
+                getAdminDb(),
+                import('firebase-admin/firestore'),
+              ]);
+              await db
                 .collection('noteSecrets')
                 .doc(targetItem.noteId)
                 .set(

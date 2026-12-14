@@ -1,6 +1,5 @@
 import crypto from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import {
   FirebaseAdminConfigError,
   getAdminAuth,
@@ -14,6 +13,13 @@ import {
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+function makeTimestampLike(ms: number): { toMillis: () => number } {
+  const safeMs = Number.isFinite(ms) ? ms : 0;
+  return {
+    toMillis: () => safeMs,
+  };
+}
 
 export const ADMIN_EMAIL = 'osamaabedy@gmail.com';
 export const MAX_PREVIEW_PAGES = 7;
@@ -92,7 +98,7 @@ export async function requireAdminBearerToken(
 
   try {
     const useFullAdmin = isFirebaseAdminConfigured();
-    const auth = useFullAdmin ? getAdminAuth() : getVerifyOnlyAuth();
+    const auth = useFullAdmin ? await getAdminAuth() : getVerifyOnlyAuth();
     // When full Admin SDK is configured, check token revocation against Firebase Auth backend;
     // otherwise verify Google RS256 signature & claims without requiring IAM/service account keys.
     const decoded = await auth.verifyIdToken(idToken, useFullAdmin);
@@ -245,11 +251,14 @@ export function toFsValue(val: unknown): FsValue {
     if (!Number.isFinite(val)) return { integerValue: '0' };
     return Number.isInteger(val) ? { integerValue: String(val) } : { doubleValue: val };
   }
-  if (val instanceof Timestamp) {
-    return { timestampValue: new Date(val.toMillis()).toISOString() };
-  }
   if (val instanceof Date) {
     return { timestampValue: val.toISOString() };
+  }
+  if (
+    typeof val === 'object' &&
+    typeof (val as { toMillis?: unknown }).toMillis === 'function'
+  ) {
+    return { timestampValue: new Date((val as { toMillis: () => number }).toMillis()).toISOString() };
   }
   if (typeof val === 'string') {
     return { stringValue: val };
@@ -294,7 +303,7 @@ export function fromFsValue(val: FsValue | undefined): unknown {
   if ('doubleValue' in val) return Number(val.doubleValue);
   if ('timestampValue' in val && typeof val.timestampValue === 'string') {
     const ms = Date.parse(val.timestampValue);
-    return Number.isFinite(ms) ? Timestamp.fromMillis(ms) : Timestamp.fromMillis(0);
+    return Number.isFinite(ms) ? makeTimestampLike(ms) : makeTimestampLike(0);
   }
   if ('stringValue' in val) return val.stringValue ?? '';
   if ('arrayValue' in val) {
@@ -728,7 +737,8 @@ export async function storageFileExists(storagePath: string): Promise<boolean> {
   if (!clean) return false;
   const bucketName = getResolvedStorageBucketName();
   if (!bucketName) return false;
-  const bucket = getAdminStorage().bucket(bucketName);
+  const storage = await getAdminStorage();
+  const bucket = storage.bucket(bucketName);
   const [exists] = await bucket.file(clean).exists();
   return Boolean(exists);
 }
@@ -745,7 +755,8 @@ export async function uploadPrivatePdfToStorage(
   if (!bucketName) {
     throw new Error('اسم حاوية Firebase Storage غير مضبوط.');
   }
-  const bucket = getAdminStorage().bucket(bucketName);
+  const storage = await getAdminStorage();
+  const bucket = storage.bucket(bucketName);
   const file = bucket.file(clean);
   await file.save(pdfBuffer, {
     resumable: false,
@@ -769,7 +780,8 @@ export async function createShortLivedPdfSignedUrl(
   if (!bucketName) {
     throw new Error('اسم حاوية Firebase Storage غير مضبوط.');
   }
-  const bucket = getAdminStorage().bucket(bucketName);
+  const storage = await getAdminStorage();
+  const bucket = storage.bucket(bucketName);
   const file = bucket.file(clean);
   const encodedTitle = encodeURIComponent(
     (noteTitle || 'study-note').replace(/[/\\?%*:|"<>]/g, '-').slice(0, 100)
@@ -841,7 +853,7 @@ export async function checkRedeemRateLimit(
 
   if (isFirebaseAdminConfigured()) {
     try {
-      const db = getAdminDb();
+      const db = await getAdminDb();
       const snap = await db.collection('rateLimits').doc(ipHash).get();
       if (snap.exists) {
         const data = snap.data() as { count?: number; windowStartMs?: number } | undefined;
@@ -870,7 +882,10 @@ export async function recordRedeemFailure(ipHash: string): Promise<void> {
 
   if (isFirebaseAdminConfigured()) {
     try {
-      const db = getAdminDb();
+      const [db, { FieldValue }] = await Promise.all([
+        getAdminDb(),
+        import('firebase-admin/firestore'),
+      ]);
       const ref = db.collection('rateLimits').doc(ipHash);
       await db.runTransaction(async (tx) => {
         const snap = await tx.get(ref);
@@ -928,7 +943,6 @@ export interface VerifiedDownloadCodeRecord {
 
 function timestampToMs(val: unknown): number {
   if (!val) return 0;
-  if (val instanceof Timestamp) return val.toMillis();
   if (typeof (val as { toMillis?: () => number }).toMillis === 'function') {
     return (val as { toMillis: () => number }).toMillis();
   }
@@ -1067,7 +1081,7 @@ export async function verifyDownloadCodeWithAdmin(
 
   let db;
   try {
-    db = getAdminDb();
+    db = await getAdminDb();
   } catch (err) {
     if (err instanceof FirebaseAdminConfigError) {
       return { ok: false, status: 503, error: err.message };
@@ -1457,7 +1471,10 @@ export async function consumeDownloadCodeAtomically(params: {
   }
 
   const { code, targetItemIndex, isBundle, itemsCount, targetNoteId } = params;
-  const db = getAdminDb();
+  const [db, { FieldValue }] = await Promise.all([
+    getAdminDb(),
+    import('firebase-admin/firestore'),
+  ]);
   const codeRef = db.collection('downloadCodes').doc(code);
   const statsRef =
     targetNoteId && /^[a-zA-Z0-9_-]{1,128}$/.test(targetNoteId)
@@ -1607,7 +1624,7 @@ export async function verifyFreeNoteFromFirestore(
 
   if (isFirebaseAdminConfigured()) {
     try {
-      const db = getAdminDb();
+      const db = await getAdminDb();
       const snap = await db.collection('notes').doc(noteId).get();
       if (!snap.exists) {
         return { ok: false, status: 404, error: 'تعذر العثور على المذكرة.' };
@@ -1727,7 +1744,10 @@ export async function incrementNoteDownloadCountInFirestore(noteId: string): Pro
 
   if (isFirebaseAdminConfigured()) {
     try {
-      const db = getAdminDb();
+      const [db, { FieldValue }] = await Promise.all([
+        getAdminDb(),
+        import('firebase-admin/firestore'),
+      ]);
       const dayDocId = `day_${getSaudiDateKey()}`;
       await Promise.all([
         db

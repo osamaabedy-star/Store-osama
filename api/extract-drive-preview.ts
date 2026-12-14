@@ -6,7 +6,42 @@ import {
   requireAdminBearerToken,
   sendNodeJson,
 } from './_shared.js';
-import { renderProtectedPreviewPages } from './_previewRender.js';
+
+const VERCEL_PREVIEW_CHUNK_BYTES = 3_000_000;
+
+function sendDriveBytesOrChunks(
+  res: ServerResponse,
+  driveFileId: string,
+  pdfBuffer: Buffer,
+  chunkIndex: number
+): void {
+  if (pdfBuffer.length <= VERCEL_PREVIEW_CHUNK_BYTES && chunkIndex === 0) {
+    sendNodeJson(res, 200, {
+      driveFileId,
+      fallbackPdfBase64: pdfBuffer.toString('base64'),
+    });
+    return;
+  }
+
+  const totalChunks = Math.max(1, Math.ceil(pdfBuffer.length / VERCEL_PREVIEW_CHUNK_BYTES));
+  if (chunkIndex >= totalChunks) {
+    sendNodeJson(res, 400, { error: 'فهرس الجزء المطلوب يتجاوز حجم الملف.' });
+    return;
+  }
+
+  const start = chunkIndex * VERCEL_PREVIEW_CHUNK_BYTES;
+  const end = Math.min(pdfBuffer.length, start + VERCEL_PREVIEW_CHUNK_BYTES);
+  const slice = pdfBuffer.subarray(start, end);
+
+  res.statusCode = 200;
+  res.setHeader('Content-Type', 'application/octet-stream');
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Drive-File-Id', driveFileId);
+  res.setHeader('X-Chunk-Index', String(chunkIndex));
+  res.setHeader('X-Total-Chunks', String(totalChunks));
+  res.setHeader('X-Total-Bytes', String(pdfBuffer.length));
+  res.end(slice);
+}
 
 export default async function handler(
   req: IncomingMessage & { body?: unknown },
@@ -30,6 +65,15 @@ export default async function handler(
       return;
     }
 
+    const hasChunkIndex =
+      typeof body.chunkIndex === 'number' ||
+      (typeof body.chunkIndex === 'string' && body.chunkIndex.trim() !== '');
+    const requestedChunkIndex = hasChunkIndex ? Number(body.chunkIndex) : 0;
+    if (!Number.isInteger(requestedChunkIndex) || requestedChunkIndex < 0 || requestedChunkIndex > 50) {
+      sendNodeJson(res, 400, { error: 'معامل تجزئة الملف غير صالح.' });
+      return;
+    }
+
     const source = extractDriveSource(body.driveUrl);
     if (!source) {
       sendNodeJson(res, 400, {
@@ -44,7 +88,13 @@ export default async function handler(
 
     const pdfBuffer = await fetchLimitedBuffer(source.downloadUrl);
 
+    if (process.env.VERCEL === '1' || requestedChunkIndex > 0) {
+      sendDriveBytesOrChunks(res, source.fileId, pdfBuffer, requestedChunkIndex);
+      return;
+    }
+
     try {
+      const { renderProtectedPreviewPages } = await import('./_previewRender.js');
       const result = await renderProtectedPreviewPages(pdfBuffer, watermarkText);
       sendNodeJson(res, 200, {
         driveFileId: source.fileId,
@@ -53,19 +103,10 @@ export default async function handler(
         pages: result.pages,
         coverDataUrl: result.coverDataUrl,
       });
-    } catch (renderErr) {
-      // Fallback: if serverless PDF engine is unavailable in this environment and file <= 3.1MB,
-      // send the PDF bytes so the browser pdf.js renderer completes the 7-page extraction seamlessly.
-      if (pdfBuffer.length <= 3_100_000) {
-        sendNodeJson(res, 200, {
-          driveFileId: source.fileId,
-          fallbackPdfBase64: pdfBuffer.toString('base64'),
-        });
-        return;
-      }
-      const msg =
-        renderErr instanceof Error ? renderErr.message : 'تعذر تحويل صفحات ملف PDF على الخادم.';
-      sendNodeJson(res, 400, { error: msg });
+    } catch {
+      // Fallback: if server PDF engine is unavailable or file is large, send base64 or binary chunks
+      // so the authenticated admin browser renders the 7 watermarked pages via pdf.js seamlessly.
+      sendDriveBytesOrChunks(res, source.fileId, pdfBuffer, requestedChunkIndex);
     }
   } catch (error) {
     const message =

@@ -1070,3 +1070,52 @@ test('12. Zero-service-account mode works securely via verify-only auth, encrypt
   }
 });
 
+test('13. extract-drive-preview handles small base64 and >3MB chunked streaming cleanly on Vercel without mupdf', async () => {
+  process.env.VERCEL = '1';
+  try {
+    // Small Drive PDF (<= 3MB) returns JSON fallbackPdfBase64 cleanly
+    driveFetchMode = 'small-pdf';
+    const smallExtract = await reqJson(
+      'POST',
+      '/api/extract-drive-preview',
+      { driveUrl: 'https://drive.google.com/file/d/SecretDriveFileId111/view' },
+      { Authorization: 'Bearer admin-valid-token' }
+    );
+    assert.equal(smallExtract.status, 200);
+    assert.equal(smallExtract.json.driveFileId, 'SecretDriveFileId111');
+    assert.ok(typeof smallExtract.json.fallbackPdfBase64 === 'string');
+    const decodedSmall = Buffer.from(String(smallExtract.json.fallbackPdfBase64), 'base64');
+    assert.equal(decodedSmall.subarray(0, 5).toString('ascii'), '%PDF-');
+
+    // Large Drive PDF (> 3MB, e.g. 4.5MB) streams cleanly in 3MB binary chunks
+    driveFetchMode = 'large-pdf';
+    const chunk0 = await reqJson(
+      'POST',
+      '/api/extract-drive-preview',
+      { driveUrl: 'https://drive.google.com/file/d/SecretDriveFileId111/view', chunkIndex: 0 },
+      { Authorization: 'Bearer admin-valid-token' }
+    );
+    assert.equal(chunk0.status, 200);
+    assert.match(chunk0.headers.get('content-type') || '', /application\/octet-stream/);
+    assert.equal(chunk0.headers.get('x-drive-file-id'), 'SecretDriveFileId111');
+    assert.equal(chunk0.headers.get('x-total-chunks'), '2');
+    assert.equal(chunk0.buffer.length, 3_000_000);
+
+    const chunk1 = await reqJson(
+      'POST',
+      '/api/extract-drive-preview',
+      { driveUrl: 'https://drive.google.com/file/d/SecretDriveFileId111/view', chunkIndex: 1 },
+      { Authorization: 'Bearer admin-valid-token' }
+    );
+    assert.equal(chunk1.status, 200);
+    assert.equal(chunk1.headers.get('x-chunk-index'), '1');
+    assert.equal(chunk1.buffer.length, 1_500_000);
+
+    const assembled = Buffer.concat([chunk0.buffer, chunk1.buffer]);
+    assert.equal(assembled.subarray(0, 5).toString('ascii'), '%PDF-');
+    assert.equal(assembled.length, 4_500_000);
+  } finally {
+    delete process.env.VERCEL;
+  }
+});
+

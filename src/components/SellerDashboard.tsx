@@ -73,6 +73,7 @@ import {
 import {
   renderBase64PdfPreviewInBrowser,
   renderLocalPdfPreviewInBrowser,
+  renderPdfBytesPreviewInBrowser,
 } from '../lib/localPdfPreview';
 import { calculateBundlePricing, calculateCartPricing } from '../lib/whatsapp';
 import { SAMPLE_NOTES } from '../data/sampleNotes';
@@ -657,6 +658,67 @@ export function SellerDashboard({
         }),
       });
 
+      const watermark = settingsForm.storeName || 'متجر أستاذ أسامة إبراهيم';
+      const contentType = (res.headers.get('content-type') || '').toLowerCase();
+
+      if (res.ok && contentType.includes('application/octet-stream')) {
+        const totalChunks = Math.max(1, Number(res.headers.get('x-total-chunks') || '1'));
+        const headerDriveId = res.headers.get('x-drive-file-id') || '';
+        const chunkParts: Uint8Array[] = [new Uint8Array(await res.arrayBuffer())];
+
+        for (let idx = 1; idx < totalChunks; idx++) {
+          const nextRes = await fetch('/api/extract-drive-preview', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${idToken}`,
+            },
+            body: JSON.stringify({
+              driveUrl: rawUrl.trim(),
+              watermarkText: watermark,
+              chunkIndex: idx,
+            }),
+          });
+          if (!nextRes.ok) {
+            let chunkErr = `تعذر استخراج صفحات الملف الكبيرة من Google Drive (رمز ${nextRes.status}).`;
+            try {
+              const parsedErr = (await nextRes.json()) as { error?: string };
+              if (parsedErr.error) chunkErr = parsedErr.error;
+            } catch {
+              // Ignore non-JSON error
+            }
+            setExtractError(chunkErr);
+            setFormError(chunkErr);
+            return null;
+          }
+          chunkParts.push(new Uint8Array(await nextRes.arrayBuffer()));
+        }
+
+        const totalLen = chunkParts.reduce((acc, part) => acc + part.length, 0);
+        const combined = new Uint8Array(totalLen);
+        let offset = 0;
+        for (const part of chunkParts) {
+          combined.set(part, offset);
+          offset += part.length;
+        }
+
+        const localResult = await renderPdfBytesPreviewInBrowser(combined, watermark);
+        const resolvedCover =
+          localResult.coverDataUrl || (await compressImageSourceToCover(localResult.pages[0]));
+        setExtractedPages(localResult.pages);
+        setCoverUrl((prev) =>
+          !prev || prev.startsWith('/src/assets/images/cover_') ? resolvedCover : prev
+        );
+        if (localResult.totalPages) setPageCount(String(localResult.totalPages));
+        if (headerDriveId) setDriveFileId(headerDriveId);
+        return {
+          pages: localResult.pages,
+          totalPages: localResult.totalPages || localResult.pages.length,
+          driveFileId: headerDriveId,
+          coverDataUrl: resolvedCover,
+        };
+      }
+
       const rawText = await res.text();
       let data: {
         error?: string;
@@ -673,7 +735,6 @@ export function SellerDashboard({
       }
 
       if (res.ok && data.fallbackPdfBase64) {
-        const watermark = settingsForm.storeName || 'متجر أستاذ أسامة إبراهيم';
         const localResult = await renderBase64PdfPreviewInBrowser(data.fallbackPdfBase64, watermark);
         const resolvedCover =
           localResult.coverDataUrl || (await compressImageSourceToCover(localResult.pages[0]));

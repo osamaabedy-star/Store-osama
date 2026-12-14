@@ -1,17 +1,11 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import {
-  applicationDefault,
-  cert,
-  getApps,
-  initializeApp,
-  type App,
-  type ServiceAccount,
-} from 'firebase-admin/app';
-import { getAuth, type Auth } from 'firebase-admin/auth';
-import { getFirestore, type Firestore } from 'firebase-admin/firestore';
-import { getStorage, type Storage } from 'firebase-admin/storage';
+import type { App, ServiceAccount } from 'firebase-admin/app';
+import type { Auth } from 'firebase-admin/auth';
+import type { Firestore } from 'firebase-admin/firestore';
+import type { Storage } from 'firebase-admin/storage';
 
 const FALLBACK_FIREBASE_PROJECT_ID = 'project-2bfbe41f-0137-4512-aef';
 const FALLBACK_FIRESTORE_DATABASE_ID = 'ai-studio-14083814-f88c-4e8a-af6e-3199687c7ad7';
@@ -130,8 +124,6 @@ function parseServiceAccountFromEnv(): ServiceAccount | null {
   };
 }
 
-const VERIFY_ONLY_APP_NAME = 'verify-only';
-
 export interface TestAdminServicesOverride {
   auth: Pick<Auth, 'verifyIdToken'>;
   db: Firestore;
@@ -140,6 +132,7 @@ export interface TestAdminServicesOverride {
 
 let testOverride: TestAdminServicesOverride | null = null;
 let testVerifyOnlyAuthOverride: Pick<Auth, 'verifyIdToken'> | null = null;
+let adminAppInitialized = false;
 
 export function setAdminServicesForTesting(override: TestAdminServicesOverride | null): void {
   if (process.env.NODE_ENV !== 'test') {
@@ -161,15 +154,17 @@ export function isFirebaseAdminConfigured(): boolean {
   if (process.env.NODE_ENV === 'test' && testOverride) {
     return true;
   }
-  if (getApps().some((app) => app.name !== VERIFY_ONLY_APP_NAME)) return true;
+  if (adminAppInitialized) return true;
   if ((process.env.FIREBASE_SERVICE_ACCOUNT || '').trim()) return true;
   if ((process.env.GOOGLE_APPLICATION_CREDENTIALS || '').trim()) return true;
   return false;
 }
 
-export function getFirebaseAdminApp(): App {
+export async function getFirebaseAdminApp(): Promise<App> {
+  const { applicationDefault, cert, getApps, initializeApp } = await import('firebase-admin/app');
   const existingDefault = getApps().find((app) => app.name === '[DEFAULT]');
   if (existingDefault) {
+    adminAppInitialized = true;
     return existingDefault;
   }
 
@@ -177,19 +172,23 @@ export function getFirebaseAdminApp(): App {
   const serviceAccount = parseServiceAccountFromEnv();
 
   if (serviceAccount) {
-    return initializeApp({
+    const app = initializeApp({
       credential: cert(serviceAccount),
       projectId: cfg.projectId || serviceAccount.projectId,
       storageBucket: cfg.storageBucket,
     });
+    adminAppInitialized = true;
+    return app;
   }
 
   if ((process.env.GOOGLE_APPLICATION_CREDENTIALS || '').trim()) {
-    return initializeApp({
+    const app = initializeApp({
       credential: applicationDefault(),
       projectId: cfg.projectId,
       storageBucket: cfg.storageBucket,
     });
+    adminAppInitialized = true;
+    return app;
   }
 
   throw new FirebaseAdminConfigError(
@@ -197,35 +196,164 @@ export function getFirebaseAdminApp(): App {
   );
 }
 
-export function getVerifyOnlyAuth(): Pick<Auth, 'verifyIdToken'> {
-  if (process.env.NODE_ENV === 'test') {
-    if (testOverride) return testOverride.auth;
-    if (testVerifyOnlyAuthOverride) return testVerifyOnlyAuthOverride;
+const FIREBASE_PUBLIC_CERTS_URL =
+  'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
+
+let cachedCerts: Record<string, string> | null = null;
+let cachedCertsExpiresAtMs = 0;
+let cachedCertsFetchedAtMs = 0;
+
+async function getFirebasePublicCerts(forceRefresh = false): Promise<Record<string, string>> {
+  const now = Date.now();
+  if (!forceRefresh && cachedCerts && now < cachedCertsExpiresAtMs) {
+    return cachedCerts;
   }
-  if (isFirebaseAdminConfigured()) {
-    return getAuth(getFirebaseAdminApp());
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8000);
+  try {
+    const res = await fetch(FIREBASE_PUBLIC_CERTS_URL, {
+      method: 'GET',
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      throw new Error(`Failed to fetch Firebase public keys (${res.status})`);
+    }
+    const certs = (await res.json()) as Record<string, string>;
+    if (!certs || typeof certs !== 'object') {
+      throw new Error('Invalid Firebase public keys response');
+    }
+    const cc = res.headers.get('cache-control') || '';
+    const maxAgeMatch = cc.match(/max-age=(\d+)/i);
+    const maxAgeSec = maxAgeMatch ? Math.max(60, Math.min(86400, Number(maxAgeMatch[1]))) : 300;
+    cachedCerts = certs;
+    cachedCertsFetchedAtMs = now;
+    cachedCertsExpiresAtMs = now + maxAgeSec * 1000;
+    return certs;
+  } finally {
+    clearTimeout(timeout);
   }
-  const existing = getApps().find((app) => app.name === VERIFY_ONLY_APP_NAME);
-  if (existing) {
-    return getAuth(existing);
-  }
-  const cfg = loadFirebaseRuntimeConfig();
-  const app = initializeApp({ projectId: cfg.projectId }, VERIFY_ONLY_APP_NAME);
-  return getAuth(app);
 }
 
-export function getAdminAuth(): Pick<Auth, 'verifyIdToken'> {
+function decodeBase64UrlJson<T>(segment: string): T {
+  const json = Buffer.from(segment, 'base64url').toString('utf8');
+  return JSON.parse(json) as T;
+}
+
+async function verifyFirebaseIdTokenWithPublicCerts(
+  idToken: string,
+  projectId: string
+): Promise<{ uid: string; email?: string; email_verified?: boolean }> {
+  const parts = idToken.split('.');
+  if (parts.length !== 3 || !parts[0] || !parts[1] || !parts[2]) {
+    throw new Error('Malformed Firebase ID token');
+  }
+
+  const [headerB64, payloadB64, sigB64] = parts;
+  const header = decodeBase64UrlJson<{ alg?: string; kid?: string }>(headerB64);
+  if (header.alg !== 'RS256' || typeof header.kid !== 'string' || !header.kid) {
+    throw new Error('Unsupported Firebase ID token header');
+  }
+
+  const payload = decodeBase64UrlJson<{
+    aud?: unknown;
+    iss?: unknown;
+    sub?: unknown;
+    exp?: unknown;
+    iat?: unknown;
+    auth_time?: unknown;
+    email?: unknown;
+    email_verified?: unknown;
+  }>(payloadB64);
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (payload.aud !== projectId) {
+    throw new Error('Invalid Firebase ID token audience');
+  }
+  if (payload.iss !== `https://securetoken.google.com/${projectId}`) {
+    throw new Error('Invalid Firebase ID token issuer');
+  }
+  if (typeof payload.sub !== 'string' || !payload.sub || payload.sub.length > 128) {
+    throw new Error('Invalid Firebase ID token subject');
+  }
+  if (typeof payload.exp !== 'number' || payload.exp <= nowSec - 30) {
+    throw new Error('Expired Firebase ID token');
+  }
+  if (typeof payload.iat !== 'number' || payload.iat > nowSec + 300) {
+    throw new Error('Firebase ID token issued in the future');
+  }
+  if (typeof payload.auth_time === 'number' && payload.auth_time > nowSec + 300) {
+    throw new Error('Firebase ID token auth_time in the future');
+  }
+
+  let certs = await getFirebasePublicCerts(false);
+  let certPem = certs[header.kid];
+  if (!certPem && Date.now() - cachedCertsFetchedAtMs > 30_000) {
+    certs = await getFirebasePublicCerts(true);
+    certPem = certs[header.kid];
+  }
+  if (!certPem) {
+    throw new Error('Unknown Firebase ID token signing key');
+  }
+
+  const verifier = crypto.createVerify('RSA-SHA256');
+  verifier.update(`${headerB64}.${payloadB64}`);
+  verifier.end();
+  const sigBuf = Buffer.from(sigB64, 'base64url');
+  if (!verifier.verify(certPem, sigBuf)) {
+    throw new Error('Invalid Firebase ID token signature');
+  }
+
+  return {
+    uid: payload.sub,
+    ...(typeof payload.email === 'string' ? { email: payload.email } : {}),
+    ...(typeof payload.email_verified === 'boolean'
+      ? { email_verified: payload.email_verified }
+      : {}),
+  };
+}
+
+export function getVerifyOnlyAuth(): Pick<Auth, 'verifyIdToken'> {
+  return {
+    verifyIdToken: async (idToken: string, checkRevoked?: boolean) => {
+      if (process.env.NODE_ENV === 'test') {
+        if (testOverride) {
+          return testOverride.auth.verifyIdToken(idToken, checkRevoked);
+        }
+        if (testVerifyOnlyAuthOverride) {
+          return testVerifyOnlyAuthOverride.verifyIdToken(idToken, checkRevoked);
+        }
+      }
+      if (isFirebaseAdminConfigured()) {
+        const auth = await getAdminAuth();
+        return auth.verifyIdToken(idToken, checkRevoked);
+      }
+      const cfg = loadFirebaseRuntimeConfig();
+      const decoded = await verifyFirebaseIdTokenWithPublicCerts(idToken, cfg.projectId);
+      return decoded as never;
+    },
+  };
+}
+
+export async function getAdminAuth(): Promise<Pick<Auth, 'verifyIdToken'>> {
   if (process.env.NODE_ENV === 'test' && testOverride) {
     return testOverride.auth;
   }
-  return getAuth(getFirebaseAdminApp());
+  const [app, { getAuth }] = await Promise.all([
+    getFirebaseAdminApp(),
+    import('firebase-admin/auth'),
+  ]);
+  return getAuth(app);
 }
 
-export function getAdminDb(): Firestore {
+export async function getAdminDb(): Promise<Firestore> {
   if (process.env.NODE_ENV === 'test' && testOverride) {
     return testOverride.db;
   }
-  const app = getFirebaseAdminApp();
+  const [app, { getFirestore }] = await Promise.all([
+    getFirebaseAdminApp(),
+    import('firebase-admin/firestore'),
+  ]);
   const cfg = loadFirebaseRuntimeConfig();
   if (cfg.firestoreDatabaseId && cfg.firestoreDatabaseId !== '(default)') {
     return getFirestore(app, cfg.firestoreDatabaseId);
@@ -233,11 +361,15 @@ export function getAdminDb(): Firestore {
   return getFirestore(app);
 }
 
-export function getAdminStorage(): Storage {
+export async function getAdminStorage(): Promise<Storage> {
   if (process.env.NODE_ENV === 'test' && testOverride?.storage) {
     return testOverride.storage;
   }
-  return getStorage(getFirebaseAdminApp());
+  const [app, { getStorage }] = await Promise.all([
+    getFirebaseAdminApp(),
+    import('firebase-admin/storage'),
+  ]);
+  return getStorage(app);
 }
 
 export function getResolvedStorageBucketName(): string {

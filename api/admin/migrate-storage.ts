@@ -1,5 +1,4 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { FieldValue } from 'firebase-admin/firestore';
 import {
   FirebaseAdminConfigError,
   getAdminDb,
@@ -41,8 +40,14 @@ export default async function handler(
     }
 
     let db;
+    let FieldValue: typeof import('firebase-admin/firestore').FieldValue;
     try {
-      db = getAdminDb();
+      const [adminDb, fsMod] = await Promise.all([
+        getAdminDb(),
+        import('firebase-admin/firestore'),
+      ]);
+      db = adminDb;
+      FieldValue = fsMod.FieldValue;
     } catch (err) {
       if (err instanceof FirebaseAdminConfigError) {
         sendNodeJson(res, 503, { error: err.message });

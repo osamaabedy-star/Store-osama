@@ -1,5 +1,4 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import {
   FirebaseAdminConfigError,
   getAdminDb,
@@ -27,7 +26,6 @@ import {
 
 function timestampToMs(val: unknown): number {
   if (!val) return 0;
-  if (val instanceof Timestamp) return val.toMillis();
   if (typeof (val as { toMillis?: () => number }).toMillis === 'function') {
     return (val as { toMillis: () => number }).toMillis();
   }
@@ -247,7 +245,7 @@ async function handleWithoutAdminSdk(
         ...(isBundle ? { items: resolvedItems, redeemedIndices: [] } : {}),
         isRevoked: false,
         usedCount: 0,
-        expiresAt: Timestamp.fromMillis(expiresAtMs),
+        expiresAt: new Date(expiresAtMs),
         ownerUid: authResult.uid,
       });
 
@@ -381,7 +379,7 @@ async function handleWithoutAdminSdk(
       ...codeDoc.rawFields,
       isRevoked: toFsValue(nextRevoked),
       usedCount: toFsValue(currentUsedCount),
-      expiresAt: toFsValue(Timestamp.fromMillis(nextExpiresMs)),
+      expiresAt: toFsValue(new Date(nextExpiresMs)),
     };
     if (isBundle) {
       nextCodeFields.redeemedIndices = toFsValue(nextRedeemedIndices);
@@ -529,8 +527,16 @@ export default async function handler(
     }
 
     let db;
+    let FieldValue: typeof import('firebase-admin/firestore').FieldValue;
+    let Timestamp: typeof import('firebase-admin/firestore').Timestamp;
     try {
-      db = getAdminDb();
+      const [adminDb, fsMod] = await Promise.all([
+        getAdminDb(),
+        import('firebase-admin/firestore'),
+      ]);
+      db = adminDb;
+      FieldValue = fsMod.FieldValue;
+      Timestamp = fsMod.Timestamp;
     } catch (err) {
       if (err instanceof FirebaseAdminConfigError) {
         sendNodeJson(res, 503, { error: err.message });
