@@ -194,6 +194,7 @@ export interface StudyNote {
   coverUrl: string;
   isPublished: boolean;
   isNafis?: boolean;
+  isFeatured?: boolean;
   hasDriveSource: boolean;
   freeDownloadUrl?: string;
   ownerUid: string;
@@ -244,6 +245,7 @@ export interface StoreBundle {
   discountPercent?: number;
   customPrice?: number;
   isActive: boolean;
+  isFeatured?: boolean;
   ownerUid: string;
 }
 

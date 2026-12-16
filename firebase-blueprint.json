@@ -214,6 +214,10 @@
           "type": "boolean",
           "description": "Whether the note is included in the Nafis national assessment collection in addition to its grade and subject."
         },
+        "isFeatured": {
+          "type": "boolean",
+          "description": "Whether the note is highlighted as most requested on the storefront."
+        },
         "hasDriveSource": {
           "type": "boolean",
           "description": "Indicates a Google Drive file is linked privately in noteSecrets."
@@ -565,6 +569,10 @@
         "isActive": {
           "type": "boolean",
           "description": "Whether the bundle is visible on the storefront."
+        },
+        "isFeatured": {
+          "type": "boolean",
+          "description": "Whether the bundle is highlighted as most requested on the storefront."
         },
         "ownerUid": {
           "type": "string",

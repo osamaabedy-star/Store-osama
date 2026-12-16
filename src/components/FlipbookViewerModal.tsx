@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Download,
   KeyRound,
+  Link2,
   Loader2,
   Lock,
   MessageCircle,
@@ -72,8 +73,21 @@ export function FlipbookViewerModal({
     error?: string;
     fallbackUrl?: string;
   } | null>(null);
+  const [copiedNoteLink, setCopiedNoteLink] = useState(false);
 
   const waUrl = buildWhatsAppUrl(note, settings);
+
+  const handleCopyNoteLink = async () => {
+    if (typeof window === 'undefined' || note.isSample) return;
+    const shareUrl = `${window.location.origin}/?note=${encodeURIComponent(note.id)}`;
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setCopiedNoteLink(true);
+      setTimeout(() => setCopiedNoteLink(false), 2000);
+    } catch {
+      // Ignore clipboard failures
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -270,6 +284,28 @@ export function FlipbookViewerModal({
                 </a>
               </>
             ) : null}
+            {!note.isSample && (
+              <button
+                type="button"
+                onClick={handleCopyNoteLink}
+                title="نسخ رابط المذكرة للمشاركة"
+                aria-label="نسخ رابط المذكرة"
+                className={`p-2 rounded-lg transition-colors inline-flex items-center gap-1 text-xs font-semibold ${
+                  copiedNoteLink
+                    ? 'text-[#0F5C4D] bg-[#0F5C4D]/10'
+                    : 'text-[#5C5A54] hover:text-[#141413] hover:bg-[#F2EFE9]'
+                }`}
+              >
+                {copiedNoteLink ? (
+                  <>
+                    <Check className="w-4 h-4 shrink-0" />
+                    <span className="hidden sm:inline">تم النسخ</span>
+                  </>
+                ) : (
+                  <Link2 className="w-4 h-4 shrink-0" />
+                )}
+              </button>
+            )}
             <button
               type="button"
               onClick={onClose}

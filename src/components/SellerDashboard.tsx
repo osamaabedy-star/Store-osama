@@ -33,6 +33,7 @@ import {
   Settings,
   ShieldCheck,
   Sparkles,
+  Star,
   Store,
   Tag,
   Trash2,
@@ -252,10 +253,12 @@ export function SellerDashboard({
   const [bundleDiscountPercent, setBundleDiscountPercent] = useState('30');
   const [bundleCustomPrice, setBundleCustomPrice] = useState('');
   const [bundleIsActive, setBundleIsActive] = useState(true);
+  const [bundleIsFeatured, setBundleIsFeatured] = useState(false);
   const [bundleNoteSearch, setBundleNoteSearch] = useState('');
   const [bundleFormError, setBundleFormError] = useState('');
   const [bundleStatusMsg, setBundleStatusMsg] = useState('');
   const [savingBundle, setSavingBundle] = useState(false);
+  const [togglingFeaturedId, setTogglingFeaturedId] = useState<string | null>(null);
 
   // Download Codes State
   const [downloadCodes, setDownloadCodes] = useState<DownloadCodeItem[]>([]);
@@ -290,6 +293,8 @@ export function SellerDashboard({
   const [coverUrl, setCoverUrl] = useState<string>('');
   const [isPublished, setIsPublished] = useState(true);
   const [isNafis, setIsNafis] = useState(false);
+  const [isFeatured, setIsFeatured] = useState(false);
+  const [copiedShareKey, setCopiedShareKey] = useState('');
   const [driveUrl, setDriveUrl] = useState('');
   const [originalDriveUrl, setOriginalDriveUrl] = useState('');
   const [noteStoragePath, setNoteStoragePath] = useState('');
@@ -645,6 +650,7 @@ export function SellerDashboard({
     setCoverUrl('');
     setIsPublished(true);
     setIsNafis(false);
+    setIsFeatured(false);
     setDriveUrl('');
     setOriginalDriveUrl('');
     setNoteStoragePath('');
@@ -970,6 +976,7 @@ export function SellerDashboard({
     setCoverUrl(note.coverUrl || '');
     setIsPublished(note.isPublished);
     setIsNafis(isNafisNote(note));
+    setIsFeatured(Boolean(note.isFeatured));
     setExtractedPages([]);
     setExtractError('');
     setFormError('');
@@ -1145,6 +1152,7 @@ export function SellerDashboard({
         coverUrl: finalCoverUrl,
         isPublished,
         isNafis,
+        isFeatured,
         hasDriveSource: Boolean(cleanDriveUrl),
         freeDownloadUrl,
         updatedAt: serverTimestamp(),
@@ -1213,6 +1221,7 @@ export function SellerDashboard({
         coverUrl: finalCoverUrl,
         isPublished,
         isNafis,
+        isFeatured,
         hasDriveSource: Boolean(cleanDriveUrl),
         freeDownloadUrl,
         ownerUid: user.uid,
@@ -1247,6 +1256,28 @@ export function SellerDashboard({
       onNotesChanged();
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `notes/${note.id}`);
+    }
+  };
+
+  const handleToggleNoteFeatured = async (note: StudyNote) => {
+    if (!isVerifiedAdmin || togglingFeaturedId === note.id) return;
+    const nextFeatured = !note.isFeatured;
+    setTogglingFeaturedId(note.id);
+    try {
+      await updateDoc(doc(db, 'notes', note.id), {
+        isFeatured: nextFeatured,
+        updatedAt: serverTimestamp(),
+      });
+      setAdminNotes((prev) =>
+        prev.map((item) =>
+          item.id === note.id ? { ...item, isFeatured: nextFeatured } : item
+        )
+      );
+      onNotesChanged();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `notes/${note.id}`);
+    } finally {
+      setTogglingFeaturedId(null);
     }
   };
 
@@ -1318,6 +1349,7 @@ export function SellerDashboard({
     setBundleDiscountPercent('20');
     setBundleCustomPrice('');
     setBundleIsActive(true);
+    setBundleIsFeatured(false);
     setBundleNoteSearch('');
     setBundleFormError('');
     if (!keepFeedback) {
@@ -1358,6 +1390,7 @@ export function SellerDashboard({
         : ''
     );
     setBundleIsActive(bundle.isActive !== false);
+    setBundleIsFeatured(Boolean(bundle.isFeatured));
     setBundleFormError(
       removedMissingCount > 0
         ? `تمت إزالة ${removedMissingCount} مذكرة لم تعد متوفرة أو تحولت لمجانية؛ تأكد من اختيار مذكرتين على الأقل قبل الحفظ.`
@@ -1445,6 +1478,7 @@ export function SellerDashboard({
         discountPercent: effectiveMode === 'percent' ? parsedPercent : 0,
         customPrice: effectiveMode === 'fixed' ? parsedCustomPrice : 0,
         isActive: bundleIsActive,
+        isFeatured: bundleIsFeatured,
         updatedAt: serverTimestamp(),
       };
 
@@ -1468,6 +1502,7 @@ export function SellerDashboard({
           discountPercent: effectiveMode === 'percent' ? parsedPercent : 0,
           customPrice: effectiveMode === 'fixed' ? parsedCustomPrice : 0,
           isActive: bundleIsActive,
+          isFeatured: bundleIsFeatured,
           ownerUid: user.uid,
         };
         const withoutOld = prev.filter((b) => b.id !== bundleId);
@@ -1510,6 +1545,33 @@ export function SellerDashboard({
       onBundlesChanged();
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, `bundles/${bundle.id}`);
+    }
+  };
+
+  const handleToggleBundleFeatured = async (bundle: StoreBundle) => {
+    if (!isVerifiedAdmin || togglingFeaturedId === bundle.id) return;
+    const nextFeatured = !bundle.isFeatured;
+    setTogglingFeaturedId(bundle.id);
+    try {
+      await updateDoc(doc(db, 'bundles', bundle.id), {
+        isFeatured: nextFeatured,
+        updatedAt: serverTimestamp(),
+      });
+      setAdminBundles((prev) =>
+        prev.map((item) =>
+          item.id === bundle.id ? { ...item, isFeatured: nextFeatured } : item
+        )
+      );
+      setBundleStatusMsg(
+        nextFeatured
+          ? `تم تمييز «${bundle.title}» ضمن الأكثر طلباً.`
+          : `تمت إزالة تمييز «${bundle.title}» من الأكثر طلباً.`
+      );
+      onBundlesChanged();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `bundles/${bundle.id}`);
+    } finally {
+      setTogglingFeaturedId(null);
     }
   };
 
@@ -2560,14 +2622,14 @@ export function SellerDashboard({
 
               <label className="block">
                 <span className="block text-xs font-semibold text-[#141413] mb-1">
-                  وصف المذكرة <span className="font-normal text-[#5C5A54]">(يظهر للطلاب في البطاقة والمعاينة)</span>
+                  وصف المذكرة <span className="font-normal text-[#5C5A54]">(يظهر للطلاب في البطاقة والمعاينة — يُفضّل سطران مختصران)</span>
                 </span>
                 <textarea
                   rows={2}
                   maxLength={FIELD_LIMITS.descriptionMax}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  placeholder="أهم الدروس والتمارين التي تغطيها المذكرة..."
+                  placeholder="مثال مختصر: شرح مبسط للمنهج · تدريبات محلولة · نماذج اختبارات PDF"
                   className="w-full px-3 py-2 border border-[#E5E3DC] rounded-lg text-sm focus:outline-none focus:border-[#0F5C4D]"
                 />
               </label>
@@ -2666,6 +2728,18 @@ export function SellerDashboard({
                     تضمين في أيقونة «نافس» (مع بقائها في الصف والمادة)
                   </span>
                 </label>
+
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={isFeatured}
+                    onChange={(e) => setIsFeatured(e.target.checked)}
+                    className="w-4 h-4 accent-[#0F5C4D]"
+                  />
+                  <span className="text-xs font-semibold text-[#141413]">
+                    تمييز بـ «الأكثر طلباً»
+                  </span>
+                </label>
               </div>
 
               <button
@@ -2741,30 +2815,75 @@ export function SellerDashboard({
               </div>
 
               {adminNotes.length > 0 && (
-                <div className="flex items-center gap-1 p-1 bg-[#F2EFE9] rounded-lg overflow-x-auto w-fit max-w-full">
-                  {(
-                    [
-                      { id: 'all', label: 'الكل' },
-                      { id: 'published', label: 'منشورة' },
-                      { id: 'draft', label: 'مخفية' },
-                      { id: 'free', label: 'مجانية' },
-                      { id: 'paid', label: 'مدفوعة' },
-                      { id: 'nafis', label: 'نافس' },
-                    ] as const
-                  ).map((f) => (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1 p-1 bg-[#F2EFE9] rounded-lg overflow-x-auto w-fit max-w-full">
+                    {(
+                      [
+                        { id: 'all', label: 'الكل' },
+                        { id: 'published', label: 'منشورة' },
+                        { id: 'draft', label: 'مخفية' },
+                        { id: 'free', label: 'مجانية' },
+                        { id: 'paid', label: 'مدفوعة' },
+                        { id: 'nafis', label: 'نافس' },
+                      ] as const
+                    ).map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setNoteFilterStatus(f.id)}
+                        className={`px-2.5 py-1 text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap ${
+                          noteFilterStatus === f.id
+                            ? 'bg-white text-[#141413] shadow-sm'
+                            : 'text-[#5C5A54] hover:text-[#141413]'
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
                     <button
-                      key={f.id}
                       type="button"
-                      onClick={() => setNoteFilterStatus(f.id)}
-                      className={`px-2.5 py-1 text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap ${
-                        noteFilterStatus === f.id
-                          ? 'bg-white text-[#141413] shadow-sm'
-                          : 'text-[#5C5A54] hover:text-[#141413]'
-                      }`}
+                      onClick={() => {
+                        const url = `${window.location.origin}/?nafis=1`;
+                        void navigator.clipboard?.writeText(url).then(() => {
+                          setCopiedShareKey('nafis_section');
+                          setTimeout(() => setCopiedShareKey(''), 2000);
+                        });
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#0F5C4D] text-[11px] font-semibold rounded-lg transition-colors whitespace-nowrap"
                     >
-                      {f.label}
+                      {copiedShareKey === 'nafis_section' ? (
+                        <Check className="w-3.5 h-3.5 shrink-0" />
+                      ) : (
+                        <Link2 className="w-3.5 h-3.5 shrink-0" />
+                      )}
+                      <span>
+                        {copiedShareKey === 'nafis_section' ? 'تم نسخ رابط نافس' : 'نسخ رابط نافس'}
+                      </span>
                     </button>
-                  ))}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const url = `${window.location.origin}/?free=1`;
+                        void navigator.clipboard?.writeText(url).then(() => {
+                          setCopiedShareKey('free_section');
+                          setTimeout(() => setCopiedShareKey(''), 2000);
+                        });
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-[11px] font-semibold rounded-lg transition-colors whitespace-nowrap"
+                    >
+                      {copiedShareKey === 'free_section' ? (
+                        <Check className="w-3.5 h-3.5 text-[#0F5C4D] shrink-0" />
+                      ) : (
+                        <Link2 className="w-3.5 h-3.5 text-[#0F5C4D] shrink-0" />
+                      )}
+                      <span>
+                        {copiedShareKey === 'free_section' ? 'تم نسخ رابط المجانية' : 'نسخ رابط المجانية'}
+                      </span>
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
@@ -2860,6 +2979,12 @@ export function SellerDashboard({
                                   <span className="text-[#0F5C4D] font-semibold">نافس</span>
                                 </>
                               )}
+                              {note.isFeatured && (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <span className="text-[#0F5C4D] font-bold">الأكثر طلباً</span>
+                                </>
+                              )}
                               <span aria-hidden="true">·</span>
                               <span className="font-mono-num">
                                 {note.price === 0 ? (
@@ -2884,6 +3009,54 @@ export function SellerDashboard({
                         </div>
 
                         <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleToggleNoteFeatured(note)}
+                            disabled={togglingFeaturedId === note.id}
+                            aria-pressed={Boolean(note.isFeatured)}
+                            title={
+                              note.isFeatured
+                                ? 'إزالة من الأكثر طلباً'
+                                : 'تمييز كـ الأكثر طلباً'
+                            }
+                            className={`p-2 rounded-lg transition-colors disabled:opacity-60 ${
+                              note.isFeatured
+                                ? 'text-amber-500 bg-amber-50 hover:bg-amber-100'
+                                : 'text-[#5C5A54] hover:text-amber-500 hover:bg-[#F2EFE9]'
+                            }`}
+                          >
+                            {togglingFeaturedId === note.id ? (
+                              <Loader2 className="w-4 h-4 animate-spin" />
+                            ) : (
+                              <Star
+                                className={`w-4 h-4 ${
+                                  note.isFeatured ? 'fill-amber-500 text-amber-500' : ''
+                                }`}
+                              />
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const url = `${window.location.origin}/?note=${encodeURIComponent(note.id)}`;
+                              void navigator.clipboard?.writeText(url).then(() => {
+                                setCopiedShareKey(note.id);
+                                setTimeout(() => setCopiedShareKey(''), 2000);
+                              });
+                            }}
+                            title="نسخ الرابط المباشر للمذكرة (لمشاركته في تيك توك)"
+                            className={`p-2 rounded-lg transition-colors ${
+                              copiedShareKey === note.id
+                                ? 'text-[#0F5C4D] bg-[#0F5C4D]/10'
+                                : 'text-[#5C5A54] hover:text-[#0F5C4D] hover:bg-[#F2EFE9]'
+                            }`}
+                          >
+                            {copiedShareKey === note.id ? (
+                              <Check className="w-4 h-4" />
+                            ) : (
+                              <Link2 className="w-4 h-4" />
+                            )}
+                          </button>
                           <button
                             type="button"
                             onClick={() => handleOpenCreateCodeForNote(note.id)}
@@ -3206,6 +3379,18 @@ export function SellerDashboard({
                             عرض الباقة للزوار في المتجر
                           </span>
                         </label>
+
+                        <label className="flex items-center gap-2 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={bundleIsFeatured}
+                            onChange={(e) => setBundleIsFeatured(e.target.checked)}
+                            className="w-4 h-4 accent-[#0F5C4D]"
+                          />
+                          <span className="text-xs font-semibold text-[#0F5C4D]">
+                            تمييز بـ «الأكثر طلباً» (تظهر أولاً)
+                          </span>
+                        </label>
                       </div>
 
                       {/* Live Pricing Preview Box */}
@@ -3432,6 +3617,12 @@ export function SellerDashboard({
                                       </span>
                                     </>
                                   ) : null}
+                                  {bundle.isFeatured && (
+                                    <>
+                                      <span aria-hidden="true">·</span>
+                                      <span className="text-[#0F5C4D] font-bold">الأكثر طلباً</span>
+                                    </>
+                                  )}
                                 </div>
                                 {(blockedEntries.length > 0 || missingCount > 0) && (
                                   <div className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2">
@@ -3460,6 +3651,32 @@ export function SellerDashboard({
                               </div>
 
                               <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleBundleFeatured(bundle)}
+                                  disabled={togglingFeaturedId === bundle.id}
+                                  aria-pressed={Boolean(bundle.isFeatured)}
+                                  title={
+                                    bundle.isFeatured
+                                      ? 'إزالة من الأكثر طلباً'
+                                      : 'تمييز الباقة كـ الأكثر طلباً'
+                                  }
+                                  className={`p-2 rounded-lg transition-colors disabled:opacity-60 ${
+                                    bundle.isFeatured
+                                      ? 'text-amber-500 bg-amber-50 hover:bg-amber-100'
+                                      : 'text-[#5C5A54] hover:text-amber-500 hover:bg-white'
+                                  }`}
+                                >
+                                  {togglingFeaturedId === bundle.id ? (
+                                    <Loader2 className="w-4 h-4 animate-spin" />
+                                  ) : (
+                                    <Star
+                                      className={`w-4 h-4 ${
+                                        bundle.isFeatured ? 'fill-amber-500 text-amber-500' : ''
+                                      }`}
+                                    />
+                                  )}
+                                </button>
                                 <button
                                   type="button"
                                   onClick={() => handleToggleBundleActive(bundle)}

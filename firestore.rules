@@ -88,7 +88,7 @@ service cloud.firestore {
           && data.keys().hasOnly([
             'title', 'grade', 'subject', 'semester', 'description', 'price',
             'originalPrice', 'pageCount', 'previewCount', 'coverUrl',
-            'isPublished', 'isNafis', 'hasDriveSource', 'freeDownloadUrl',
+            'isPublished', 'isNafis', 'isFeatured', 'hasDriveSource', 'freeDownloadUrl',
             'ownerUid', 'createdAt', 'updatedAt'
           ])
           && data.title is string && data.title.size() >= 2 && data.title.size() <= 120
@@ -103,6 +103,7 @@ service cloud.firestore {
           && (!('coverUrl' in data) || (data.coverUrl is string && data.coverUrl.size() <= 120000))
           && data.isPublished is bool
           && (!('isNafis' in data) || data.isNafis is bool)
+          && (!('isFeatured' in data) || data.isFeatured is bool)
           && data.hasDriveSource is bool
           && (!('freeDownloadUrl' in data) || (data.freeDownloadUrl is string && data.freeDownloadUrl.size() <= 1000 && (data.freeDownloadUrl == '' || data.price == 0)))
           && data.ownerUid is string && data.ownerUid.size() <= 128
@@ -125,7 +126,7 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'title', 'grade', 'subject', 'semester', 'description', 'price',
           'originalPrice', 'pageCount', 'previewCount', 'coverUrl',
-          'isPublished', 'isNafis', 'hasDriveSource', 'freeDownloadUrl', 'updatedAt'
+          'isPublished', 'isNafis', 'isFeatured', 'hasDriveSource', 'freeDownloadUrl', 'updatedAt'
         ]);
       allow delete: if isValidId(noteId) && isAdmin();
 
@@ -514,7 +515,7 @@ service cloud.firestore {
           ])
           && data.keys().hasOnly([
             'title', 'subtitle', 'noteIds', 'discountMode',
-            'discountPercent', 'customPrice', 'isActive',
+            'discountPercent', 'customPrice', 'isActive', 'isFeatured',
             'ownerUid', 'createdAt', 'updatedAt'
           ])
           && data.title is string && data.title.size() >= 2 && data.title.size() <= 120
@@ -525,6 +526,7 @@ service cloud.firestore {
           && (!('discountPercent' in data) || (data.discountPercent is number && data.discountPercent >= 0 && data.discountPercent <= 90))
           && (!('customPrice' in data) || (data.customPrice is number && data.customPrice >= 0 && data.customPrice <= 1000000))
           && data.isActive is bool
+          && (!('isFeatured' in data) || data.isFeatured is bool)
           && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
           && data.createdAt is timestamp
           && data.updatedAt == request.time;
@@ -544,7 +546,7 @@ service cloud.firestore {
         && request.resource.data.createdAt == resource.data.createdAt
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'title', 'subtitle', 'noteIds', 'discountMode',
-          'discountPercent', 'customPrice', 'isActive', 'updatedAt'
+          'discountPercent', 'customPrice', 'isActive', 'isFeatured', 'updatedAt'
         ]);
       allow delete: if isValidId(bundleId) && isAdmin();
     }
