@@ -193,11 +193,19 @@ export interface StudyNote {
   previewCount: number;
   coverUrl: string;
   isPublished: boolean;
+  isNafis?: boolean;
   hasDriveSource: boolean;
   freeDownloadUrl?: string;
   ownerUid: string;
   isSample?: boolean;
   samplePages?: string[];
+}
+
+export function isNafisNote(
+  note: Pick<StudyNote, 'isNafis' | 'title' | 'subject' | 'description'>
+): boolean {
+  if (note.isNafis) return true;
+  return /نافس|nafis/i.test(`${note.title} ${note.subject} ${note.description || ''}`);
 }
 
 export interface PreviewPageItem {

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Award,
   BookOpen,
   Check,
   CheckCircle2,
@@ -56,6 +57,7 @@ import {
   EDUCATION_STAGES,
   getStageForGrade,
   isGradeOpen,
+  isNafisNote,
   isNoteSemesterOpen,
   isSemesterOpen,
   isStageOpen,
@@ -113,6 +115,7 @@ function StorefrontApp() {
   const [selectedStage, setSelectedStage] = useState<'all' | StageId>('all');
   const [selectedGrade, setSelectedGrade] = useState<string>('الكل');
   const [selectedSubject, setSelectedSubject] = useState<string>('الكل');
+  const [onlyNafis, setOnlyNafis] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
 
   const [previewNote, setPreviewNote] = useState<StudyNote | null>(null);
@@ -161,13 +164,6 @@ function StorefrontApp() {
     setViewMode('admin');
     if (typeof window !== 'undefined' && window.location.hash !== '#admin') {
       window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#admin`);
-    }
-  }, []);
-
-  const returnToStorefront = useCallback(() => {
-    setViewMode('store');
-    if (typeof window !== 'undefined' && window.location.hash === '#admin') {
-      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
     }
   }, []);
 
@@ -248,7 +244,7 @@ function StorefrontApp() {
       const q = query(
         collection(db, 'notes'),
         where('isPublished', '==', true),
-        limit(100)
+        limit(500)
       );
       const snap = await getDocs(q);
       const loaded = snap.docs.map((d) => ({
@@ -266,7 +262,7 @@ function StorefrontApp() {
       const bq = query(
         collection(db, 'bundles'),
         where('isActive', '==', true),
-        limit(50)
+        limit(200)
       );
       const bSnap = await getDocs(bq);
       const loadedBundles = bSnap.docs.map((d) => ({
@@ -279,6 +275,14 @@ function StorefrontApp() {
       setLiveBundles([]);
     }
   }, []);
+
+  const returnToStorefront = useCallback(() => {
+    setViewMode('store');
+    if (typeof window !== 'undefined' && window.location.hash === '#admin') {
+      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+    }
+    void fetchStoreData();
+  }, [fetchStoreData]);
 
   useEffect(() => {
     fetchStoreData();
@@ -365,13 +369,22 @@ function StorefrontApp() {
     const cartSet = new Set(cartNoteIds);
     const notesById = new Map(openPaidCatalogNotes.map((n) => [n.id, n]));
 
-    const matchesCurrentSemAndStage = (note: StudyNote) => {
+    const matchesCurrentFilters = (note: StudyNote) => {
+      if (onlyNafis && !isNafisNote(note)) {
+        return false;
+      }
       const noteSem = note.semester || 'both';
       if (selectedSemester !== 'all' && noteSem !== 'both' && noteSem !== selectedSemester) {
         return false;
       }
       const noteStage = getStageForGrade(note.grade);
       if (selectedStage !== 'all' && (!noteStage || noteStage.id !== selectedStage)) {
+        return false;
+      }
+      if (selectedGrade !== 'الكل' && normalizeGradeLabel(note.grade) !== selectedGrade) {
+        return false;
+      }
+      if (selectedSubject !== 'الكل' && note.subject.trim() !== selectedSubject) {
         return false;
       }
       return true;
@@ -385,7 +398,7 @@ function StorefrontApp() {
           .map((id) => notesById.get(id))
           .filter((n): n is StudyNote => Boolean(n));
         if (resolved.length < 2) return null;
-        if (!resolved.some(matchesCurrentSemAndStage)) return null;
+        if (!resolved.some(matchesCurrentFilters)) return null;
 
         const pricing = calculateBundlePricing(
           bundle,
@@ -426,6 +439,9 @@ function StorefrontApp() {
     openPaidCatalogNotes,
     selectedSemester,
     selectedStage,
+    selectedGrade,
+    selectedSubject,
+    onlyNafis,
     cartNoteIds,
     settings,
   ]);
@@ -506,6 +522,7 @@ function StorefrontApp() {
       if (!isGradeOpen(note.grade, settings)) return false;
       if (!isNoteSemesterOpen(note.semester, settings)) return false;
       if (!isSubjectOpen(note.subject, settings)) return false;
+      if (onlyNafis && !isNafisNote(note)) return false;
 
       const noteSem = note.semester || 'both';
       const matchesSemester =
@@ -538,6 +555,7 @@ function StorefrontApp() {
     selectedStage,
     selectedGrade,
     selectedSubject,
+    onlyNafis,
     searchTerm,
     settings,
     isCurrentSelectionClosed,
@@ -559,11 +577,25 @@ function StorefrontApp() {
     setSelectedSubject('الكل');
   };
 
+  const handleToggleNafis = () => {
+    setOnlyNafis((prev) => {
+      const next = !prev;
+      if (next) {
+        setSelectedSemester('all');
+        setSelectedStage('all');
+        setSelectedGrade('الكل');
+        setSelectedSubject('الكل');
+      }
+      return next;
+    });
+  };
+
   const resetAllFilters = () => {
     setSelectedSemester('all');
     setSelectedStage('all');
     setSelectedGrade('الكل');
     setSelectedSubject('الكل');
+    setOnlyNafis(false);
     setSearchTerm('');
   };
 
@@ -910,9 +942,27 @@ function StorefrontApp() {
                     </div>
                   </div>
 
-                  {/* Desktop inline search + code */}
+                  {/* Desktop inline Nafis shortcut + search + code */}
                   <div className="hidden lg:flex items-center gap-2 shrink-0">
-                    <div className="relative w-48">
+                    <button
+                      type="button"
+                      onClick={handleToggleNafis}
+                      aria-pressed={onlyNafis}
+                      title="عرض كل ملفات نافس"
+                      className={`inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
+                        onlyNafis
+                          ? 'bg-[#0F5C4D] border-[#0F5C4D] text-white'
+                          : 'bg-[#FAF9F6] border-[#E5E3DC] hover:border-[#0F5C4D] text-[#141413] hover:text-[#0F5C4D]'
+                      }`}
+                    >
+                      <Award
+                        className={`w-3.5 h-3.5 shrink-0 ${
+                          onlyNafis ? 'text-white' : 'text-[#0F5C4D]'
+                        }`}
+                      />
+                      <span>نافس</span>
+                    </button>
+                    <div className="relative w-44">
                       <Search className="w-3.5 h-3.5 text-[#5C5A54] absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                       <input
                         type="search"
@@ -937,7 +987,7 @@ function StorefrontApp() {
                   </div>
                 </div>
 
-                {/* Mobile & Tablet compact Search + Download Code strip */}
+                {/* Mobile & Tablet compact Search + Nafis Icon + Download Code strip */}
                 <div className="flex lg:hidden items-center gap-1.5">
                   <div className="relative flex-1 min-w-0">
                     <Search className="w-3.5 h-3.5 text-[#5C5A54] absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -951,12 +1001,30 @@ function StorefrontApp() {
                   </div>
                   <button
                     type="button"
+                    onClick={handleToggleNafis}
+                    aria-pressed={onlyNafis}
+                    title="عرض كل ملفات نافس"
+                    className={`inline-flex items-center justify-center gap-1 px-2.5 py-1.5 text-xs font-bold rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
+                      onlyNafis
+                        ? 'bg-[#0F5C4D] border-[#0F5C4D] text-white'
+                        : 'bg-white border-[#E5E3DC] hover:border-[#0F5C4D] text-[#141413] hover:text-[#0F5C4D]'
+                    }`}
+                  >
+                    <Award
+                      className={`w-3.5 h-3.5 shrink-0 ${
+                        onlyNafis ? 'text-white' : 'text-[#0F5C4D]'
+                      }`}
+                    />
+                    <span>نافس</span>
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => {
                       setShowCodeModal(true);
                       setStoreCodeError('');
                       setStoreUnlocked(null);
                     }}
-                    className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 bg-white border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
+                    className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 bg-white border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
                   >
                     <KeyRound className="w-3.5 h-3.5 text-[#0F5C4D]" />
                     <span>لدي كود تحميل</span>
@@ -1051,7 +1119,26 @@ function StorefrontApp() {
                   </button>
                 </div>
               ) : (
-              /* Compact Mini Note Cards Grid */
+              <>
+                {onlyNafis && (
+                  <div className="mb-3 flex items-center justify-between gap-2 px-1 text-xs">
+                    <div className="flex items-center gap-1.5 font-bold text-[#141413]">
+                      <Award className="w-4 h-4 text-[#0F5C4D] shrink-0" />
+                      <span>ملفات الاختبارات الوطنية (نافس)</span>
+                      <span className="text-[#5C5A54] font-normal font-mono-num">
+                        ({filteredNotes.length})
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setOnlyNafis(false)}
+                      className="text-[11px] font-semibold text-[#0F5C4D] hover:underline whitespace-nowrap shrink-0"
+                    >
+                      عرض كل المذكرات
+                    </button>
+                  </div>
+                )}
+              {/* Compact Mini Note Cards Grid */}
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4">
                 {filteredNotes.map((note) => {
                   const noteWaUrl = buildWhatsAppUrl(note, settings);
@@ -1092,6 +1179,7 @@ function StorefrontApp() {
                       <div className="p-2.5 sm:p-3 flex-1 flex flex-col">
                         <div className="text-[10px] sm:text-[11px] text-[#5C5A54] truncate mb-1">
                           {normalizeGradeLabel(note.grade)} · {note.subject}
+                          {isNafisNote(note) ? ' · نافس' : ''}
                         </div>
 
                         <h2 className="text-xs sm:text-[13px] font-bold text-[#141413] leading-snug line-clamp-2 mb-1">
@@ -1209,6 +1297,7 @@ function StorefrontApp() {
                   );
                 })}
               </div>
+              </>
             )}
 
               {/* Compact 3-Step Purchase & Instant Download Strip */}
@@ -1282,7 +1371,6 @@ function StorefrontApp() {
               {/* Ready-Made & Custom Bundles Showcase (At End of Catalog) */}
               {!isCurrentSelectionClosed &&
                 !loadingCatalog &&
-                selectedGrade === 'الكل' &&
                 !searchTerm.trim() &&
                 readyBundles.length > 0 && (
                   <div className="mt-8 pt-6 border-t border-[#E5E3DC] space-y-4">

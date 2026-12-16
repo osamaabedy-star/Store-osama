@@ -210,6 +210,10 @@
           "type": "boolean",
           "description": "Whether the note is visible to public visitors."
         },
+        "isNafis": {
+          "type": "boolean",
+          "description": "Whether the note is included in the Nafis national assessment collection in addition to its grade and subject."
+        },
         "hasDriveSource": {
           "type": "boolean",
           "description": "Indicates a Google Drive file is linked privately in noteSecrets."

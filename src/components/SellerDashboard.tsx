@@ -85,6 +85,8 @@ import {
   EDUCATION_STAGES,
   FIELD_LIMITS,
   isGradeOpen,
+  isNafisNote,
+  isNoteSemesterOpen,
   isSemesterOpen,
   isStageOpen,
   isSubjectOpen,
@@ -160,6 +162,18 @@ async function compressImageSourceToCover(src: string): Promise<string> {
   });
 }
 
+function getNoteStoreVisibilityIssue(
+  note: StudyNote,
+  storeSettings: StoreSettings
+): string | null {
+  if (!note.isPublished) return 'مخفية (غير منشورة)';
+  if (note.price <= 0) return 'مجانية (السعر 0)';
+  if (!isGradeOpen(note.grade, storeSettings)) return 'الصف أو المرحلة مغلقة';
+  if (!isNoteSemesterOpen(note.semester, storeSettings)) return 'الفصل الدراسي مغلق';
+  if (!isSubjectOpen(note.subject, storeSettings)) return 'المادة مغلقة';
+  return null;
+}
+
 export function SellerDashboard({
   user,
   authReady,
@@ -176,7 +190,7 @@ export function SellerDashboard({
   const [settingsSubTab, setSettingsSubTab] = useState<'general' | 'promo' | 'stages'>('general');
   const [showNoteForm, setShowNoteForm] = useState(false);
   const [noteFilterSearch, setNoteFilterSearch] = useState('');
-  const [noteFilterStatus, setNoteFilterStatus] = useState<'all' | 'published' | 'draft' | 'free' | 'paid'>('all');
+  const [noteFilterStatus, setNoteFilterStatus] = useState<'all' | 'published' | 'draft' | 'free' | 'paid' | 'nafis'>('all');
   const [adminNotes, setAdminNotes] = useState<StudyNote[]>([]);
   const [noteDownloadCounts, setNoteDownloadCounts] = useState<Record<string, number>>({});
   const [noteViewCounts, setNoteViewCounts] = useState<Record<string, number>>({});
@@ -275,6 +289,7 @@ export function SellerDashboard({
   const [pageCount, setPageCount] = useState('40');
   const [coverUrl, setCoverUrl] = useState<string>('');
   const [isPublished, setIsPublished] = useState(true);
+  const [isNafis, setIsNafis] = useState(false);
   const [driveUrl, setDriveUrl] = useState('');
   const [originalDriveUrl, setOriginalDriveUrl] = useState('');
   const [noteStoragePath, setNoteStoragePath] = useState('');
@@ -311,8 +326,14 @@ export function SellerDashboard({
     if (!isVerifiedAdmin) return;
     setLoadingNotes(true);
     try {
-      const q = query(collection(db, 'notes'), orderBy('updatedAt', 'desc'), limit(50));
-      const snap = await getDocs(q);
+      let snap;
+      try {
+        const q = query(collection(db, 'notes'), orderBy('updatedAt', 'desc'), limit(500));
+        snap = await getDocs(q);
+      } catch {
+        const fallbackQ = query(collection(db, 'notes'), limit(500));
+        snap = await getDocs(fallbackQ);
+      }
       const list = snap.docs.map((d) => ({
         id: d.id,
         ...(d.data() as Omit<StudyNote, 'id'>),
@@ -558,10 +579,10 @@ export function SellerDashboard({
     try {
       let snap;
       try {
-        const q = query(collection(db, 'bundles'), orderBy('updatedAt', 'desc'), limit(50));
+        const q = query(collection(db, 'bundles'), orderBy('updatedAt', 'desc'), limit(200));
         snap = await getDocs(q);
       } catch {
-        const fallbackQ = query(collection(db, 'bundles'), limit(50));
+        const fallbackQ = query(collection(db, 'bundles'), limit(200));
         snap = await getDocs(fallbackQ);
       }
       const list = snap.docs
@@ -623,6 +644,7 @@ export function SellerDashboard({
     setPageCount('40');
     setCoverUrl('');
     setIsPublished(true);
+    setIsNafis(false);
     setDriveUrl('');
     setOriginalDriveUrl('');
     setNoteStoragePath('');
@@ -947,6 +969,7 @@ export function SellerDashboard({
     setPageCount(String(note.pageCount));
     setCoverUrl(note.coverUrl || '');
     setIsPublished(note.isPublished);
+    setIsNafis(isNafisNote(note));
     setExtractedPages([]);
     setExtractError('');
     setFormError('');
@@ -1121,6 +1144,7 @@ export function SellerDashboard({
         previewCount,
         coverUrl: finalCoverUrl,
         isPublished,
+        isNafis,
         hasDriveSource: Boolean(cleanDriveUrl),
         freeDownloadUrl,
         updatedAt: serverTimestamp(),
@@ -1188,6 +1212,7 @@ export function SellerDashboard({
         previewCount,
         coverUrl: finalCoverUrl,
         isPublished,
+        isNafis,
         hasDriveSource: Boolean(cleanDriveUrl),
         freeDownloadUrl,
         ownerUid: user.uid,
@@ -1501,6 +1526,26 @@ export function SellerDashboard({
       onBundlesChanged();
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, `bundles/${bundle.id}`);
+    }
+  };
+
+  const handlePublishBundleNotes = async (noteIdsToPublish: string[]) => {
+    if (!isVerifiedAdmin || noteIdsToPublish.length === 0) return;
+    const uniqueIds = Array.from(new Set(noteIdsToPublish));
+    try {
+      const batch = writeBatch(db);
+      uniqueIds.forEach((nId) => {
+        batch.update(doc(db, 'notes', nId), {
+          isPublished: true,
+          updatedAt: serverTimestamp(),
+        });
+      });
+      await batch.commit();
+      setBundleStatusMsg(`تم نشر ${uniqueIds.length} مذكرة وإظهارها في المتجر والباقات بنجاح.`);
+      await loadAdminNotes();
+      onNotesChanged();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, 'notes');
     }
   };
 
@@ -2597,17 +2642,31 @@ export function SellerDashboard({
             )}
 
             <div className="pt-3 border-t border-[#E5E3DC] flex flex-wrap items-center justify-between gap-3">
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={isPublished}
-                  onChange={(e) => setIsPublished(e.target.checked)}
-                  className="w-4 h-4 accent-[#0F5C4D]"
-                />
-                <span className="text-xs font-semibold text-[#141413]">
-                  نشر في المتجر مباشرة
-                </span>
-              </label>
+              <div className="flex flex-wrap items-center gap-4">
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={isPublished}
+                    onChange={(e) => setIsPublished(e.target.checked)}
+                    className="w-4 h-4 accent-[#0F5C4D]"
+                  />
+                  <span className="text-xs font-semibold text-[#141413]">
+                    نشر في المتجر مباشرة
+                  </span>
+                </label>
+
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={isNafis}
+                    onChange={(e) => setIsNafis(e.target.checked)}
+                    className="w-4 h-4 accent-[#0F5C4D]"
+                  />
+                  <span className="text-xs font-semibold text-[#0F5C4D]">
+                    تضمين في أيقونة «نافس» (مع بقائها في الصف والمادة)
+                  </span>
+                </label>
+              </div>
 
               <button
                 type="submit"
@@ -2690,6 +2749,7 @@ export function SellerDashboard({
                       { id: 'draft', label: 'مخفية' },
                       { id: 'free', label: 'مجانية' },
                       { id: 'paid', label: 'مدفوعة' },
+                      { id: 'nafis', label: 'نافس' },
                     ] as const
                   ).map((f) => (
                     <button
@@ -2738,6 +2798,7 @@ export function SellerDashboard({
                 if (noteFilterStatus === 'draft' && note.isPublished) return false;
                 if (noteFilterStatus === 'free' && note.price > 0) return false;
                 if (noteFilterStatus === 'paid' && note.price === 0) return false;
+                if (noteFilterStatus === 'nafis' && !isNafisNote(note)) return false;
                 const q = noteFilterSearch.trim().toLowerCase();
                 if (!q) return true;
                 return (
@@ -2793,6 +2854,12 @@ export function SellerDashboard({
                               <span>{normalizeGradeLabel(note.grade)}</span>
                               <span aria-hidden="true">·</span>
                               <span>{note.subject}</span>
+                              {isNafisNote(note) && (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <span className="text-[#0F5C4D] font-semibold">نافس</span>
+                                </>
+                              )}
                               <span aria-hidden="true">·</span>
                               <span className="font-mono-num">
                                 {note.price === 0 ? (
@@ -2889,12 +2956,15 @@ export function SellerDashboard({
             settingsForm,
             paidAdminNotes
           );
-          const hiddenInBundleNotes = selectedBundleNotes.filter(
-            (n) =>
-              !n.isPublished ||
-              !isGradeOpen(n.grade, settingsForm) ||
-              !isSubjectOpen(n.subject, settingsForm)
-          );
+          const hiddenInBundleEntries = selectedBundleNotes
+            .map((n) => ({
+              note: n,
+              reason: getNoteStoreVisibilityIssue(n, settingsForm),
+            }))
+            .filter((entry): entry is { note: StudyNote; reason: string } => Boolean(entry.reason));
+          const unpublishedSelectedIds = hiddenInBundleEntries
+            .filter((entry) => !entry.note.isPublished)
+            .map((entry) => entry.note.id);
 
           const filteredBundleChoices = paidAdminNotes.filter((n) => {
             const q = bundleNoteSearch.trim().toLowerCase();
@@ -3033,6 +3103,7 @@ export function SellerDashboard({
                         <div className="max-h-56 overflow-y-auto divide-y divide-[#E5E3DC] bg-white border border-[#E5E3DC] rounded-lg">
                           {filteredBundleChoices.map((n) => {
                             const checked = bundleNoteIds.includes(n.id);
+                            const issue = getNoteStoreVisibilityIssue(n, settingsForm);
                             return (
                               <label
                                 key={n.id}
@@ -3051,9 +3122,15 @@ export function SellerDashboard({
                                     <span className="block text-xs font-bold text-[#141413] truncate">
                                       {n.title}
                                     </span>
-                                    <span className="block text-[11px] text-[#5C5A54] truncate">
-                                      {normalizeGradeLabel(n.grade)} · {n.subject}
-                                      {!n.isPublished ? ' · مخفية' : ''}
+                                    <span className="flex flex-wrap items-center gap-1.5 text-[11px] text-[#5C5A54]">
+                                      <span>
+                                        {normalizeGradeLabel(n.grade)} · {n.subject}
+                                      </span>
+                                      {issue && (
+                                        <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-semibold">
+                                          {issue}
+                                        </span>
+                                      )}
                                     </span>
                                   </span>
                                 </span>
@@ -3168,10 +3245,29 @@ export function SellerDashboard({
                       </div>
                     </div>
 
-                    {hiddenInBundleNotes.length > 0 && (
-                      <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-3">
-                        تنبيه: {hiddenInBundleNotes.length} من المذكرات المختارة مخفية أو قسمها مغلق حالياً، ولن تظهر للزوار داخل الباقة إلا بعد نشرها وفتح قسمها.
-                      </p>
+                    {hiddenInBundleEntries.length > 0 && (
+                      <div className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-lg p-3 space-y-2">
+                        <p className="font-semibold">
+                          تنبيه: {hiddenInBundleEntries.length} من المذكرات المختارة لن تظهر في العرض للزوار حالياً:
+                        </p>
+                        <ul className="space-y-0.5 text-[11px] text-amber-800 list-disc list-inside">
+                          {hiddenInBundleEntries.map((entry) => (
+                            <li key={entry.note.id}>
+                              {entry.note.title}: {entry.reason}
+                            </li>
+                          ))}
+                        </ul>
+                        {unpublishedSelectedIds.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => void handlePublishBundleNotes(unpublishedSelectedIds)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-700 hover:bg-amber-800 text-white text-[11px] font-semibold rounded-md transition-colors"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>نشر المذكرات المخفية الآن ({unpublishedSelectedIds.length})</span>
+                          </button>
+                        )}
+                      </div>
                     )}
 
                     {bundleFormError && (
@@ -3253,32 +3349,59 @@ export function SellerDashboard({
                     ) : (
                       <div className="space-y-2.5">
                         {adminBundles.map((bundle) => {
-                          const resolvedNotes = (bundle.noteIds || [])
+                          const rawBundleIds = Array.isArray(bundle.noteIds) ? bundle.noteIds : [];
+                          const resolvedNotes = rawBundleIds
                             .map((id) => notesById.get(id))
                             .filter((n): n is StudyNote => Boolean(n));
+                          const missingCount = Math.max(0, rawBundleIds.length - resolvedNotes.length);
+                          const blockedEntries = resolvedNotes
+                            .map((n) => ({
+                              note: n,
+                              reason: getNoteStoreVisibilityIssue(n, settingsForm),
+                            }))
+                            .filter((entry): entry is { note: StudyNote; reason: string } => Boolean(entry.reason));
+                          const visibleStoreNotes = resolvedNotes.filter(
+                            (n) => !getNoteStoreVisibilityIssue(n, settingsForm)
+                          );
+                          const unpublishedIdsInBundle = blockedEntries
+                            .filter((entry) => !entry.note.isPublished)
+                            .map((entry) => entry.note.id);
+                          const pricingNotes =
+                            visibleStoreNotes.length >= 2 ? visibleStoreNotes : resolvedNotes;
                           const bPricing = calculateBundlePricing(
                             bundle,
-                            resolvedNotes,
+                            pricingNotes,
                             settingsForm,
                             paidAdminNotes
                           );
+                          const canShowInStore = bundle.isActive && visibleStoreNotes.length >= 2;
                           return (
                             <div
                               key={bundle.id}
                               className="bg-[#FAF9F6] border border-[#E5E3DC] rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
                             >
-                              <div className="min-w-0 space-y-1">
+                              <div className="min-w-0 space-y-1.5">
                                 <div className="flex flex-wrap items-center gap-2">
                                   <h3 className="text-sm font-bold text-[#141413] truncate">
                                     {bundle.title}
                                   </h3>
-                                  <span
-                                    className={`text-[11px] font-semibold ${
-                                      bundle.isActive ? 'text-[#0F5C4D]' : 'text-amber-700'
-                                    }`}
-                                  >
-                                    {bundle.isActive ? 'مفعّلة' : 'مخفية'}
-                                  </span>
+                                  {!bundle.isActive ? (
+                                    <span className="text-[11px] font-semibold text-amber-700">
+                                      مخفية عن المتجر
+                                    </span>
+                                  ) : !canShowInStore ? (
+                                    <span className="text-[11px] font-semibold text-red-700">
+                                      لا تظهر في العرض ({visibleStoreNotes.length} من {rawBundleIds.length} متاحة — يلزم 2 منشورتان)
+                                    </span>
+                                  ) : blockedEntries.length > 0 || missingCount > 0 ? (
+                                    <span className="text-[11px] font-semibold text-amber-700">
+                                      يظهر {visibleStoreNotes.length} من {rawBundleIds.length} مذكرات في العرض
+                                    </span>
+                                  ) : (
+                                    <span className="text-[11px] font-semibold text-[#0F5C4D]">
+                                      ظاهرة في المتجر ({visibleStoreNotes.length} مذكرات)
+                                    </span>
+                                  )}
                                 </div>
                                 {bundle.subtitle && (
                                   <p className="text-xs text-[#5C5A54] truncate">
@@ -3286,7 +3409,7 @@ export function SellerDashboard({
                                   </p>
                                 )}
                                 <div className="text-xs text-[#5C5A54] flex flex-wrap items-center gap-1.5 font-mono-num">
-                                  <span>{resolvedNotes.length} مذكرات</span>
+                                  <span>{visibleStoreNotes.length} مذكرات ظاهرة</span>
                                   <span aria-hidden="true">·</span>
                                   <span className="font-bold text-[#0F5C4D]">
                                     {bPricing.finalTotal} {settingsForm.currency}
@@ -3310,6 +3433,30 @@ export function SellerDashboard({
                                     </>
                                   ) : null}
                                 </div>
+                                {(blockedEntries.length > 0 || missingCount > 0) && (
+                                  <div className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2">
+                                    <span>
+                                      {blockedEntries.length > 0
+                                        ? `مستبعدة من العرض: ${blockedEntries
+                                            .map((e) => `${e.note.title} (${e.reason})`)
+                                            .join(' · ')}`
+                                        : ''}
+                                      {blockedEntries.length > 0 && missingCount > 0 ? ' · ' : ''}
+                                      {missingCount > 0 ? `${missingCount} مذكرة محذوفة` : ''}
+                                    </span>
+                                    {unpublishedIdsInBundle.length > 0 && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          void handlePublishBundleNotes(unpublishedIdsInBundle)
+                                        }
+                                        className="px-2.5 py-1 bg-amber-700 hover:bg-amber-800 text-white text-[10px] font-semibold rounded transition-colors whitespace-nowrap shrink-0"
+                                      >
+                                        نشر المذكرات المخفية
+                                      </button>
+                                    )}
+                                  </div>
+                                )}
                               </div>
 
                               <div className="flex items-center gap-1 shrink-0">
