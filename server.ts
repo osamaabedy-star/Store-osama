@@ -15,6 +15,7 @@ import { renderProtectedPreviewPages } from './api/_previewRender.js';
 import redeemDownloadHandler from './api/redeem-download.js';
 import adminDownloadCodesHandler from './api/admin/download-codes.js';
 import adminMigrateStorageHandler from './api/admin/migrate-storage.js';
+import sitemapHandler from './api/sitemap.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -31,6 +32,14 @@ async function startServer() {
 
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({ ok: true });
+  });
+
+  app.get('/api/sitemap', async (req: Request, res: Response) => {
+    await sitemapHandler(req, res);
+  });
+
+  app.get('/sitemap.xml', async (req: Request, res: Response) => {
+    await sitemapHandler(req, res);
   });
 
   // Use the exact same hardened handlers as Vercel serverless functions

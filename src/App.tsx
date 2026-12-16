@@ -98,7 +98,39 @@ function getNoteDisplayCover(
   );
 }
 
+const CANONICAL_STORE_ORIGIN = 'https://store-osama-ibrahem.vercel.app';
+
+function getInitialStoreUrlFilters(): {
+  stage: 'all' | StageId;
+  grade: string;
+  subject: string;
+  onlyNafis: boolean;
+  noteId: string;
+} {
+  if (typeof window === 'undefined') {
+    return { stage: 'all', grade: 'الكل', subject: 'الكل', onlyNafis: false, noteId: '' };
+  }
+  const params = new URLSearchParams(window.location.search);
+  const rawStage = params.get('stage') || '';
+  const validStage = EDUCATION_STAGES.some((s) => s.id === rawStage)
+    ? (rawStage as StageId)
+    : 'all';
+  const rawGrade = params.get('grade')?.trim() || '';
+  const rawSubject = params.get('subject')?.trim() || '';
+  const nafisParam = params.get('nafis');
+  const onlyNafis = nafisParam === '1' || nafisParam === 'true';
+  const noteId = params.get('note')?.trim() || '';
+  return {
+    stage: onlyNafis ? 'all' : validStage,
+    grade: onlyNafis || !rawGrade ? 'الكل' : normalizeGradeLabel(rawGrade),
+    subject: onlyNafis || !rawSubject ? 'الكل' : rawSubject,
+    onlyNafis,
+    noteId,
+  };
+}
+
 function StorefrontApp() {
+  const initialUrlFilters = useMemo(() => getInitialStoreUrlFilters(), []);
   const [viewMode, setViewMode] = useState<'store' | 'admin'>(() =>
     isAdminRouteRequested() ? 'admin' : 'store'
   );
@@ -112,13 +144,14 @@ function StorefrontApp() {
   const [loadingCatalog, setLoadingCatalog] = useState(true);
 
   const [selectedSemester, setSelectedSemester] = useState<'all' | 'first' | 'second'>('all');
-  const [selectedStage, setSelectedStage] = useState<'all' | StageId>('all');
-  const [selectedGrade, setSelectedGrade] = useState<string>('الكل');
-  const [selectedSubject, setSelectedSubject] = useState<string>('الكل');
-  const [onlyNafis, setOnlyNafis] = useState(false);
+  const [selectedStage, setSelectedStage] = useState<'all' | StageId>(initialUrlFilters.stage);
+  const [selectedGrade, setSelectedGrade] = useState<string>(initialUrlFilters.grade);
+  const [selectedSubject, setSelectedSubject] = useState<string>(initialUrlFilters.subject);
+  const [onlyNafis, setOnlyNafis] = useState(initialUrlFilters.onlyNafis);
   const [searchTerm, setSearchTerm] = useState('');
 
   const [previewNote, setPreviewNote] = useState<StudyNote | null>(null);
+  const initialNoteHandledRef = useRef(false);
 
   const [showCodeModal, setShowCodeModal] = useState(false);
   const [storeCodeInput, setStoreCodeInput] = useState('');
@@ -168,8 +201,47 @@ function StorefrontApp() {
   }, []);
 
   useEffect(() => {
-    document.title = settings.storeName || DEFAULT_STORE_SETTINGS.storeName;
-  }, [settings.storeName]);
+    const storeName = settings.storeName || DEFAULT_STORE_SETTINGS.storeName;
+    const defaultDesc =
+      'مذكرات وملخصات تعليمية شاملة PDF لجميع المراحل الدراسية الابتدائية والمتوسطة والثانوية والكادر التعليمي وملفات نافس مع معاينة مجانية وتحميل مباشر.';
+
+    let nextTitle = `${storeName} – مذكرات وملخصات دراسية PDF`;
+    let nextDesc = defaultDesc;
+    let canonicalPath = '/';
+
+    if (previewNote) {
+      nextTitle = `${previewNote.title} – ${previewNote.grade} | ${storeName}`;
+      nextDesc =
+        previewNote.description?.trim() ||
+        `${previewNote.title} (${previewNote.subject} - ${previewNote.grade}) – ${previewNote.pageCount} صفحة بصيغة PDF مع معاينة مجانية في ${storeName}.`;
+      canonicalPath = `/?note=${encodeURIComponent(previewNote.id)}`;
+    } else if (onlyNafis) {
+      nextTitle = `ملفات نافس – نماذج وتدريبات الاختبارات الوطنية | ${storeName}`;
+      nextDesc = `جميع ملفات ومذكرات اختبارات نافس الوطنية لمواد لغتي والرياضيات والعلوم مع معاينة مجانية في ${storeName}.`;
+      canonicalPath = '/?nafis=1';
+    } else if (selectedGrade !== 'الكل') {
+      nextTitle = `مذكرات ${selectedGrade} | ${storeName}`;
+      canonicalPath = selectedStage !== 'all' ? `/?stage=${encodeURIComponent(selectedStage)}` : '/';
+    } else if (selectedStage !== 'all') {
+      const stageLabel = EDUCATION_STAGES.find((s) => s.id === selectedStage)?.label || '';
+      if (stageLabel) {
+        nextTitle = `مذكرات ${stageLabel} | ${storeName}`;
+      }
+      canonicalPath = `/?stage=${encodeURIComponent(selectedStage)}`;
+    }
+
+    document.title = nextTitle;
+
+    const descMeta = document.querySelector('meta[name="description"]');
+    if (descMeta) {
+      descMeta.setAttribute('content', nextDesc);
+    }
+
+    const canonicalLink = document.querySelector('link[rel="canonical"]');
+    if (canonicalLink) {
+      canonicalLink.setAttribute('href', `${CANONICAL_STORE_ORIGIN}${canonicalPath}`);
+    }
+  }, [settings.storeName, previewNote, onlyNafis, selectedStage, selectedGrade]);
 
   useEffect(() => {
     if (checkAndApplyNotrackParam()) {
@@ -327,6 +399,67 @@ function StorefrontApp() {
   const displayedNotes = useMemo(() => {
     return liveNotes.length > 0 ? liveNotes : SAMPLE_NOTES;
   }, [liveNotes]);
+
+  useEffect(() => {
+    if (loadingCatalog || initialNoteHandledRef.current || !initialUrlFilters.noteId) return;
+    const match = displayedNotes.find((n) => n.id === initialUrlFilters.noteId);
+    if (match) {
+      initialNoteHandledRef.current = true;
+      setPreviewNote(match);
+    } else if (liveNotes.length > 0) {
+      initialNoteHandledRef.current = true;
+    }
+  }, [loadingCatalog, displayedNotes, liveNotes.length, initialUrlFilters.noteId]);
+
+  useEffect(() => {
+    if (typeof document === 'undefined' || loadingCatalog) return;
+    const catalogNotes = displayedNotes
+      .filter(
+        (n) =>
+          !n.isSample &&
+          isGradeOpen(n.grade, settings) &&
+          isNoteSemesterOpen(n.semester, settings) &&
+          isSubjectOpen(n.subject, settings)
+      )
+      .slice(0, 40);
+
+    if (catalogNotes.length === 0) return;
+
+    const jsonLd = {
+      '@context': 'https://schema.org',
+      '@type': 'ItemList',
+      name: `${settings.storeName || DEFAULT_STORE_SETTINGS.storeName} – قائمة المذكرات`,
+      numberOfItems: catalogNotes.length,
+      itemListElement: catalogNotes.map((note, idx) => ({
+        '@type': 'ListItem',
+        position: idx + 1,
+        item: {
+          '@type': 'Product',
+          name: note.title,
+          description:
+            note.description?.trim() ||
+            `${note.title} – ${note.subject} – ${note.grade} (${note.pageCount} صفحة PDF)`,
+          category: `${note.grade} / ${note.subject}${isNafisNote(note) ? ' / نافس' : ''}`,
+          url: `${CANONICAL_STORE_ORIGIN}/?note=${encodeURIComponent(note.id)}`,
+          offers: {
+            '@type': 'Offer',
+            price: String(note.price || 0),
+            priceCurrency: 'SAR',
+            availability: 'https://schema.org/InStock',
+          },
+        },
+      })),
+    };
+
+    let scriptEl = document.getElementById('dynamic-catalog-jsonld') as HTMLScriptElement | null;
+    if (!scriptEl) {
+      scriptEl = document.createElement('script');
+      scriptEl.id = 'dynamic-catalog-jsonld';
+      scriptEl.type = 'application/ld+json';
+      document.head.appendChild(scriptEl);
+    }
+    scriptEl.textContent = JSON.stringify(jsonLd);
+  }, [displayedNotes, loadingCatalog, settings]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -616,12 +749,38 @@ function StorefrontApp() {
   const handleOpenPreviewNote = useCallback(
     (note: StudyNote) => {
       setPreviewNote(note);
+      if (typeof window !== 'undefined' && !note.isSample && viewMode === 'store') {
+        const params = new URLSearchParams(window.location.search);
+        params.set('note', note.id);
+        const searchStr = params.toString();
+        window.history.replaceState(
+          null,
+          '',
+          `${window.location.pathname}${searchStr ? `?${searchStr}` : ''}${window.location.hash}`
+        );
+      }
       if (!note.isSample && authReady) {
         void recordNoteView(note.id, user?.email);
       }
     },
-    [authReady, user?.email]
+    [authReady, user?.email, viewMode]
   );
+
+  const handleClosePreviewNote = useCallback(() => {
+    setPreviewNote(null);
+    if (typeof window !== 'undefined' && viewMode === 'store') {
+      const params = new URLSearchParams(window.location.search);
+      if (params.has('note')) {
+        params.delete('note');
+        const searchStr = params.toString();
+        window.history.replaceState(
+          null,
+          '',
+          `${window.location.pathname}${searchStr ? `?${searchStr}` : ''}${window.location.hash}`
+        );
+      }
+    }
+  }, [viewMode]);
 
   const handleFreeDownload = async (note: StudyNote) => {
     if (downloadingNoteId) return;
@@ -1613,7 +1772,7 @@ function StorefrontApp() {
           settings={settings}
           isInCart={cartNotes.some((c) => c.id === previewNote.id)}
           onToggleCart={toggleCartNote}
-          onClose={() => setPreviewNote(null)}
+          onClose={handleClosePreviewNote}
         />
       )}
 

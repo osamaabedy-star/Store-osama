@@ -11,11 +11,18 @@
     },
     "api/admin/*.ts": {
       "maxDuration": 30
+    },
+    "api/sitemap.ts": {
+      "maxDuration": 15
     }
   },
   "rewrites": [
     {
-      "source": "/((?!api/|robots\\.txt|sitemap\\.xml).*)",
+      "source": "/sitemap.xml",
+      "destination": "/api/sitemap"
+    },
+    {
+      "source": "/((?!api/|robots\\.txt|sitemap\\.xml|google[a-z0-9]+\\.html).*)",
       "destination": "/index.html"
     }
   ]
