@@ -59,6 +59,7 @@ import {
   isGradeOpen,
   isNafisNote,
   isNoteSemesterOpen,
+  isRecentlyUpdatedNote,
   isSemesterOpen,
   isStageOpen,
   isSubjectOpen,
@@ -69,8 +70,11 @@ import {
   type StoreSettings,
   type StudyNote,
 } from './types';
+
+type NoteSortOption = 'featured' | 'newest' | 'priceAsc' | 'priceDesc' | 'freeFirst';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FlipbookViewerModal } from './components/FlipbookViewerModal';
+import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { PromoMarqueeBanner } from './components/PromoMarqueeBanner';
 import { SellerDashboard } from './components/SellerDashboard';
 
@@ -232,6 +236,7 @@ function StorefrontApp() {
   const [onlyNafis, setOnlyNafis] = useState(initialUrlFilters.onlyNafis);
   const [onlyFree, setOnlyFree] = useState(initialUrlFilters.onlyFree);
   const [searchTerm, setSearchTerm] = useState('');
+  const [sortBy, setSortBy] = useState<NoteSortOption>('featured');
 
   const [previewNote, setPreviewNote] = useState<StudyNote | null>(null);
   const initialNoteHandledRef = useRef(false);
@@ -596,10 +601,22 @@ function StorefrontApp() {
         limit(500)
       );
       const snap = await getDocs(q);
-      const loaded = snap.docs.map((d) => ({
-        id: d.id,
-        ...(d.data() as Omit<StudyNote, 'id'>),
-      }));
+      const loaded: StudyNote[] = snap.docs.map((d) => {
+        const raw = d.data() as Omit<StudyNote, 'id'> & {
+          updatedAt?: { toMillis?: () => number };
+          createdAt?: { toMillis?: () => number };
+        };
+        const updatedAtMs =
+          typeof raw.updatedAt?.toMillis === 'function' ? raw.updatedAt.toMillis() : undefined;
+        const createdAtMs =
+          typeof raw.createdAt?.toMillis === 'function' ? raw.createdAt.toMillis() : undefined;
+        return {
+          id: d.id,
+          ...raw,
+          updatedAtMs,
+          createdAtMs,
+        };
+      });
       setLiveNotes(loaded);
     } catch (err) {
       handleFirestoreError(err, OperationType.LIST, 'notes');
@@ -1043,13 +1060,28 @@ function StorefrontApp() {
         );
       })
       .sort((a, b) => {
+        const aTime = a.updatedAtMs || a.createdAtMs || 0;
+        const bTime = b.updatedAtMs || b.createdAtMs || 0;
+
+        if (sortBy === 'newest') {
+          if (aTime !== bTime) return bTime - aTime;
+        } else if (sortBy === 'priceAsc') {
+          if (a.price !== b.price) return a.price - b.price;
+        } else if (sortBy === 'priceDesc') {
+          if (a.price !== b.price) return b.price - a.price;
+        } else if (sortBy === 'freeFirst') {
+          const aFree = a.price === 0 ? 1 : 0;
+          const bFree = b.price === 0 ? 1 : 0;
+          if (aFree !== bFree) return bFree - aFree;
+        }
+
         const aFeat = a.isFeatured ? 1 : 0;
         const bFeat = b.isFeatured ? 1 : 0;
         if (aFeat !== bFeat) return bFeat - aFeat;
         const aFree = a.price === 0 ? 1 : 0;
         const bFree = b.price === 0 ? 1 : 0;
         if (aFree !== bFree) return bFree - aFree;
-        return 0;
+        return bTime - aTime;
       });
   }, [
     displayedNotes,
@@ -1061,6 +1093,7 @@ function StorefrontApp() {
     onlyNafis,
     onlyFree,
     searchTerm,
+    sortBy,
     settings,
     isCurrentSelectionClosed,
   ]);
@@ -1382,9 +1415,9 @@ function StorefrontApp() {
                 )}
               </div>
 
-              {/* Row 2 on mobile / Left cluster on desktop: WhatsApp + TikTok side by side, Lock, and Desktop Cart at far left */}
+              {/* Row 2 on mobile / Left cluster on desktop: WhatsApp + TikTok + Install App, Lock, and Desktop Cart at far left */}
               <div className="flex items-center justify-between md:justify-end gap-1.5 sm:gap-2 shrink-0">
-                <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-wrap">
                   <a
                     href={directWaUrl}
                     target="_blank"
@@ -1402,7 +1435,7 @@ function StorefrontApp() {
                       target="_blank"
                       rel="noopener noreferrer"
                       dir="ltr"
-                      className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-[11px] sm:text-xs font-semibold rounded-lg transition-colors whitespace-nowrap min-w-0 max-w-[165px] sm:max-w-none"
+                      className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-[11px] sm:text-xs font-semibold rounded-lg transition-colors whitespace-nowrap min-w-0 max-w-[140px] sm:max-w-none"
                     >
                       <svg
                         viewBox="0 0 24 24"
@@ -1419,6 +1452,7 @@ function StorefrontApp() {
                       </span>
                     </a>
                   )}
+                  <PWAInstallButton />
                 </div>
 
                 <div className="flex items-center gap-1.5 shrink-0">
@@ -1971,6 +2005,33 @@ function StorefrontApp() {
                     </button>
                   </div>
                 )}
+              {/* Slim Results Counter & Sort Strip */}
+              <div className="mb-3 flex items-center justify-between gap-2 px-0.5 text-[11px] sm:text-xs text-[#5C5A54]">
+                <span className="font-mono-num">
+                  عرض <strong className="text-[#141413]">{filteredNotes.length}</strong>{' '}
+                  {filteredNotes.length === 1
+                    ? 'مذكرة'
+                    : filteredNotes.length <= 10
+                    ? 'مذكرات'
+                    : 'مذكرة'}
+                </span>
+                <div className="relative">
+                  <select
+                    aria-label="ترتيب المذكرات"
+                    value={sortBy}
+                    onChange={(e) => setSortBy(e.target.value as NoteSortOption)}
+                    className="appearance-none bg-white border border-[#E5E3DC] hover:border-[#D5D2C8] rounded-lg pr-2.5 pl-6 py-1 text-[11px] sm:text-xs font-semibold text-[#141413] focus:outline-none focus:border-[#0F5C4D]"
+                  >
+                    <option value="featured">ترتيب: الأكثر طلباً</option>
+                    <option value="newest">ترتيب: الأحدث وتحديثاً</option>
+                    <option value="freeFirst">ترتيب: المجاني أولاً</option>
+                    <option value="priceAsc">ترتيب: الأقل سعراً</option>
+                    <option value="priceDesc">ترتيب: الأعلى سعراً</option>
+                  </select>
+                  <ChevronDown className="w-3 h-3 text-[#5C5A54] absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+                </div>
+              </div>
+
               {/* Compact Mini Note Cards Grid */}
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4">
                 {filteredNotes.map((note) => {
@@ -1986,6 +2047,7 @@ function StorefrontApp() {
                   const previewLabel = getCardPreviewLabel(note);
                   const canDownloadFree =
                     note.price === 0 && Boolean(note.freeDownloadUrl || note.hasDriveSource);
+                  const isUpdated = isRecentlyUpdatedNote(note);
 
                   return (
                     <article
@@ -2073,9 +2135,23 @@ function StorefrontApp() {
                                 )}
                               </div>
                             )}
-                            <span className="text-[10px] text-[#5C5A54] font-mono-num shrink-0">
-                              {note.pageCount} ص
-                            </span>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              {isUpdated && (
+                                <span
+                                  title="محدثة للمنهج الحالي"
+                                  className="inline-flex items-center gap-1 text-[10px] font-bold text-[#0F5C4D]"
+                                >
+                                  <span
+                                    aria-hidden="true"
+                                    className="w-1.5 h-1.5 rounded-full bg-[#0F5C4D]"
+                                  />
+                                  <span>محدّثة</span>
+                                </span>
+                              )}
+                              <span className="text-[10px] text-[#5C5A54] font-mono-num">
+                                {note.pageCount} ص
+                              </span>
+                            </div>
                           </div>
 
                           <div className="space-y-1.5">
@@ -2930,6 +3006,8 @@ function StorefrontApp() {
           </div>
         </div>
       )}
+
+      <OfflineIndicator />
     </div>
   );
 }

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <rect width="512" height="512" rx="112" fill="#0F5C4D" />
+  <rect x="20" y="20" width="472" height="472" rx="96" stroke="#FAF9F6" stroke-opacity="0.14" stroke-width="4" />
+  <!-- Open Arabic Study Booklet -->
+  <path
+    d="M256 154C224 134 176 128 132 138C118 141 110 151 110 165V354C110 368 122 377 136 374C178 364 224 370 256 390C288 370 334 364 376 374C390 377 402 368 402 354V165C402 151 394 141 380 138C336 128 288 134 256 154Z"
+    fill="#FAF9F6"
+  />
+  <!-- Center Spine Crease -->
+  <path d="M256 154V390" stroke="#0F5C4D" stroke-opacity="0.22" stroke-width="7" stroke-linecap="round" />
+  <!-- Printed Lines on Right Page (Arabic RTL) -->
+  <path d="M356 202H286M356 242H286M356 282H298M356 322H312" stroke="#0F5C4D" stroke-opacity="0.35" stroke-width="11" stroke-linecap="round" />
+  <!-- Printed Lines on Left Page -->
+  <path d="M226 202H156M226 242H156M226 282H168" stroke="#0F5C4D" stroke-opacity="0.35" stroke-width="11" stroke-linecap="round" />
+  <!-- Gold Bookmark Ribbon -->
+  <path d="M214 132V238L192 218L170 238V132C184 130 200 130 214 132Z" fill="#F59E0B" />
+</svg>

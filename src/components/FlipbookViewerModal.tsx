@@ -9,13 +9,17 @@ import {
   Link2,
   Loader2,
   Lock,
+  Maximize2,
   MessageCircle,
+  Minimize2,
   ShieldCheck,
   ShoppingCart,
   Star,
   Volume2,
   VolumeX,
   X,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import { collection, getDocs, limit, orderBy, query } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
@@ -82,18 +86,24 @@ function easeInOutQuad(t: number): number {
   return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
 }
 
-function computeBookDimensions(): { width: number; height: number } {
+function computeBookDimensions(expanded = false): { width: number; height: number } {
   if (typeof window === 'undefined') {
     return { width: 380, height: 537 };
   }
   const viewportH = window.innerHeight;
   const viewportW = window.innerWidth;
-  const targetH = Math.max(330, Math.min(575, viewportH - 250));
-  const maxAllowedW = Math.max(240, viewportW - 56);
+  const targetH = expanded
+    ? Math.max(380, viewportH - 185)
+    : Math.max(330, Math.min(575, viewportH - 250));
+  const maxAllowedW = expanded
+    ? Math.max(260, viewportW - 36)
+    : Math.max(240, viewportW - 56);
   const targetW = Math.min(Math.round(targetH / 1.414), maxAllowedW);
   const finalH = Math.round(targetW * 1.414);
   return { width: targetW, height: finalH };
 }
+
+const ZOOM_STEPS = [1, 1.4, 1.85, 2.35] as const;
 
 function BookSlotFace({
   slot,
@@ -206,7 +216,12 @@ export function FlipbookViewerModal({
 
   const [showPaywallPanel, setShowPaywallPanel] = useState(false);
 
-  const [bookDimensions, setBookDimensions] = useState(computeBookDimensions);
+  const [isExpanded, setIsExpanded] = useState(false);
+  const [zoomLevel, setZoomLevel] = useState<number>(1);
+  const zoomLevelRef = useRef(1);
+  zoomLevelRef.current = zoomLevel;
+
+  const [bookDimensions, setBookDimensions] = useState(() => computeBookDimensions(false));
 
   const [soundEnabled, setSoundEnabled] = useState<boolean>(() => {
     try {
@@ -218,9 +233,18 @@ export function FlipbookViewerModal({
   const soundEnabledRef = useRef(soundEnabled);
   soundEnabledRef.current = soundEnabled;
 
+  const modalShellRef = useRef<HTMLDivElement | null>(null);
+  const zoomViewportRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const rafRef = useRef<number | null>(null);
   const dragRef = useRef<PointerDragState | null>(null);
+  const panDragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    scrollLeft: number;
+    scrollTop: number;
+  } | null>(null);
   const lastSoundAtRef = useRef<number>(0);
   const paywallTimerRef = useRef<number | null>(null);
 
@@ -241,13 +265,25 @@ export function FlipbookViewerModal({
 
   const waUrl = buildWhatsAppUrl(note, settings);
 
-  // Keep dimensions responsive on window resize
+  // Keep dimensions responsive on window resize or expanded toggle
   useEffect(() => {
-    const handleResize = () => {
-      setBookDimensions(computeBookDimensions());
+    const updateDims = () => {
+      setBookDimensions(computeBookDimensions(isExpanded));
     };
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
+    updateDims();
+    window.addEventListener('resize', updateDims);
+    return () => window.removeEventListener('resize', updateDims);
+  }, [isExpanded]);
+
+  // Keep expanded state in sync if native fullscreen is exited via browser UI / Esc
+  useEffect(() => {
+    const onFullscreenChange = () => {
+      if (!document.fullscreenElement) {
+        setIsExpanded(false);
+      }
+    };
+    document.addEventListener('fullscreenchange', onFullscreenChange);
+    return () => document.removeEventListener('fullscreenchange', onFullscreenChange);
   }, []);
 
   // Preload real book page-flip audio clips on viewer open
@@ -490,6 +526,11 @@ export function FlipbookViewerModal({
       const clamped = Math.max(0, Math.min(maxNavIndex, targetIdx));
       if (clamped === currentIndexRef.current && !activeCurlRef.current) return;
 
+      if (zoomLevelRef.current > 1) {
+        setZoomLevel(1);
+        zoomLevelRef.current = 1;
+      }
+
       // Commit any previous flying sheet cleanly before launching the next
       if (activeCurlRef.current && !activeCurlRef.current.isHoverPeek && !customStartPos) {
         stopRunningAnimation(true);
@@ -578,6 +619,61 @@ export function FlipbookViewerModal({
     });
   };
 
+  const applyZoom = useCallback((nextZoom: number) => {
+    const clamped = Math.max(1, Math.min(2.35, nextZoom));
+    if (clamped > 1 && activeCurlRef.current) {
+      stopRunningAnimation(false);
+    }
+    setZoomLevel(clamped);
+    zoomLevelRef.current = clamped;
+    requestAnimationFrame(() => {
+      const vp = zoomViewportRef.current;
+      if (!vp) return;
+      if (clamped <= 1) {
+        vp.scrollTo({ left: 0, top: 0 });
+      } else {
+        vp.scrollTo({
+          left: Math.max(0, (vp.scrollWidth - vp.clientWidth) / 2),
+          top: 0,
+        });
+      }
+    });
+  }, [stopRunningAnimation]);
+
+  const handleZoomIn = useCallback(() => {
+    const next = ZOOM_STEPS.find((step) => step > zoomLevelRef.current + 0.05);
+    applyZoom(next ?? ZOOM_STEPS[ZOOM_STEPS.length - 1]);
+  }, [applyZoom]);
+
+  const handleZoomOut = useCallback(() => {
+    const prev = [...ZOOM_STEPS].reverse().find((step) => step < zoomLevelRef.current - 0.05);
+    applyZoom(prev ?? 1);
+  }, [applyZoom]);
+
+  const handleToggleFullscreen = useCallback(async () => {
+    if (isExpanded) {
+      if (typeof document !== 'undefined' && document.fullscreenElement) {
+        try {
+          await document.exitFullscreen();
+        } catch {
+          // Ignore exit errors
+        }
+      }
+      setIsExpanded(false);
+      return;
+    }
+
+    setIsExpanded(true);
+    const el = modalShellRef.current;
+    if (el && typeof el.requestFullscreen === 'function') {
+      try {
+        await el.requestFullscreen();
+      } catch {
+        // Fallback to expanded viewport layout when fullscreen is blocked
+      }
+    }
+  }, [isExpanded]);
+
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
       const tag = (e.target as HTMLElement | null)?.tagName;
@@ -586,21 +682,50 @@ export function FlipbookViewerModal({
         return;
       }
       if (e.key === 'Escape') {
-        onClose();
+        if (zoomLevelRef.current > 1) {
+          applyZoom(1);
+        } else if (isExpanded) {
+          setIsExpanded(false);
+        } else {
+          onClose();
+        }
       } else if (e.key === 'ArrowLeft') {
         flipToNextPage('bottom');
       } else if (e.key === 'ArrowRight') {
         flipToPrevPage('bottom');
+      } else if (e.key === '+' || e.key === '=') {
+        handleZoomIn();
+      } else if (e.key === '-') {
+        handleZoomOut();
       }
     }
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [flipToNextPage, flipToPrevPage, onClose]);
+  }, [applyZoom, flipToNextPage, flipToPrevPage, handleZoomIn, handleZoomOut, isExpanded, onClose]);
 
-  // Pointer interaction on the Arabic book stage (corner hover peek + live corner drag + click-to-flip)
+  // Pointer interaction on the Arabic book stage (supports pan when zoomed OR corner curl when 1x)
   const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (loading || bookSlots.length === 0) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
+
+    if (zoomLevelRef.current > 1) {
+      const vp = zoomViewportRef.current;
+      if (vp && e.pointerType === 'mouse') {
+        panDragRef.current = {
+          pointerId: e.pointerId,
+          startX: e.clientX,
+          startY: e.clientY,
+          scrollLeft: vp.scrollLeft,
+          scrollTop: vp.scrollTop,
+        };
+        try {
+          e.currentTarget.setPointerCapture(e.pointerId);
+        } catch {
+          // Ignore capture failures
+        }
+      }
+      return;
+    }
 
     const stage = stageRef.current;
     if (!stage) return;
@@ -635,6 +760,23 @@ export function FlipbookViewerModal({
   };
 
   const handleStagePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const panDrag = panDragRef.current;
+    if (panDrag && panDrag.pointerId === e.pointerId) {
+      const vp = zoomViewportRef.current;
+      if (vp) {
+        vp.scrollLeft = panDrag.scrollLeft - (e.clientX - panDrag.startX);
+        vp.scrollTop = panDrag.scrollTop - (e.clientY - panDrag.startY);
+      }
+      return;
+    }
+
+    if (zoomLevelRef.current > 1) {
+      if (activeCurlRef.current?.isHoverPeek) {
+        setActiveCurl(null);
+      }
+      return;
+    }
+
     const stage = stageRef.current;
     if (!stage || loading || bookSlots.length === 0) return;
 
@@ -747,6 +889,19 @@ export function FlipbookViewerModal({
   };
 
   const handleStagePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const panDrag = panDragRef.current;
+    if (panDrag && panDrag.pointerId === e.pointerId) {
+      panDragRef.current = null;
+      try {
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+          e.currentTarget.releasePointerCapture(e.pointerId);
+        }
+      } catch {
+        // Ignore release errors
+      }
+      return;
+    }
+
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== e.pointerId) return;
     dragRef.current = null;
@@ -870,14 +1025,23 @@ export function FlipbookViewerModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#141413]/85 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 protected-reader-surface"
+      className={`fixed inset-0 z-50 bg-[#141413]/85 backdrop-blur-sm flex items-center justify-center protected-reader-surface ${
+        isExpanded ? 'p-0' : 'p-2 sm:p-4'
+      }`}
       onContextMenu={(e) => e.preventDefault()}
       onDragStart={(e) => e.preventDefault()}
       role="dialog"
       aria-modal="true"
       aria-label={`معاينة ${note.title}`}
     >
-      <div className="bg-[#FAF9F6] border border-[#E5E3DC] rounded-xl w-full max-w-4xl max-h-[96vh] flex flex-col overflow-hidden shadow-2xl">
+      <div
+        ref={modalShellRef}
+        className={`bg-[#FAF9F6] flex flex-col overflow-hidden shadow-2xl transition-all ${
+          isExpanded
+            ? 'w-screen h-screen max-w-none max-h-none rounded-none border-0'
+            : 'border border-[#E5E3DC] rounded-xl w-full max-w-4xl max-h-[96vh]'
+        }`}
+      >
         {/* Top Modal Header */}
         <div className="flex items-center justify-between gap-4 px-4 sm:px-6 py-3 bg-white border-b border-[#E5E3DC]">
           <div className="min-w-0">
@@ -998,6 +1162,15 @@ export function FlipbookViewerModal({
             )}
             <button
               type="button"
+              onClick={handleToggleFullscreen}
+              title={isExpanded ? 'إنهاء ملء الشاشة' : 'عرض بملء الشاشة'}
+              aria-label={isExpanded ? 'إنهاء ملء الشاشة' : 'عرض بملء الشاشة'}
+              className="p-2 text-[#5C5A54] hover:text-[#141413] hover:bg-[#F2EFE9] rounded-lg transition-colors"
+            >
+              {isExpanded ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+            </button>
+            <button
+              type="button"
               onClick={onClose}
               aria-label="إغلاق المعاينة"
               className="p-2 text-[#5C5A54] hover:text-[#141413] hover:bg-[#F2EFE9] rounded-lg transition-colors"
@@ -1014,51 +1187,67 @@ export function FlipbookViewerModal({
         )}
 
         {/* Interactive Symmetric Arabic RTL Flipbook Viewport */}
-        <div className="relative flex-1 overflow-y-auto overflow-x-hidden p-4 sm:p-6 flex flex-col items-center justify-center bg-[#E8E2D6]">
+        <div
+          ref={zoomViewportRef}
+          className={`relative flex-1 overflow-auto p-4 sm:p-6 flex flex-col bg-[#E8E2D6] ${
+            zoomLevel > 1 ? 'items-start justify-start' : 'items-center justify-center'
+          }`}
+        >
           {loading ? (
-            <div className="my-auto py-20 text-center">
+            <div className="my-auto mx-auto py-20 text-center">
               <div className="w-8 h-8 border-2 border-[#0F5C4D] border-t-transparent rounded-full animate-spin mx-auto mb-3" />
               <p className="text-sm text-[#5C5A54]">جارٍ تحميل صفحات المعاينة...</p>
             </div>
           ) : loadError ? (
-            <div className="my-auto py-16 text-center max-w-sm">
+            <div className="my-auto mx-auto py-16 text-center max-w-sm">
               <p className="text-sm text-[#141413] font-medium">{loadError}</p>
             </div>
           ) : pages.length === 0 ? (
-            <div className="my-auto py-16 text-center max-w-sm">
+            <div className="my-auto mx-auto py-16 text-center max-w-sm">
               <p className="text-sm text-[#5C5A54]">لا توجد صفحات معاينة مضافة لهذه المذكرة بعد.</p>
             </div>
           ) : (
             <>
               <div className="w-full flex flex-col items-center justify-center my-auto">
-                {/* Symmetric Arabic RTL Book Stage:
-                    - Forward ('next': 1 -> 2): mirrored -> peels LEFT corner across toward RIGHT
-                    - Backward ('prev': 2 -> 1): unmirrored -> peels RIGHT corner across toward LEFT */}
+                {/* Zoomable Book Stage Wrapper */}
                 <div
-                  ref={stageRef}
-                  dir="ltr"
-                  onPointerDown={handleStagePointerDown}
-                  onPointerMove={handleStagePointerMove}
-                  onPointerUp={handleStagePointerUp}
-                  onPointerCancel={handleStagePointerUp}
-                  onPointerLeave={handleStagePointerLeave}
                   style={{
-                    width: `${bookDimensions.width}px`,
-                    height: `${bookDimensions.height}px`,
-                    touchAction: 'pan-y',
+                    width: `${Math.round(bookDimensions.width * zoomLevel)}px`,
+                    height: `${Math.round(bookDimensions.height * zoomLevel)}px`,
                   }}
-                  className="book-rtl-stage relative mx-auto select-none cursor-pointer"
+                  className="relative mx-auto shrink-0"
                 >
-                  {/* Base Static Page */}
-                  {baseSlot && (
-                    <div className="absolute inset-0 rounded-[6px_3px_3px_6px] overflow-hidden z-[1]">
-                      <BookSlotFace
-                        slot={baseSlot}
-                        noteTitle={note.title}
-                        notePageCount={note.pageCount}
-                      />
-                    </div>
-                  )}
+                  {/* Symmetric Arabic RTL Book Stage */}
+                  <div
+                    ref={stageRef}
+                    dir="ltr"
+                    onPointerDown={handleStagePointerDown}
+                    onPointerMove={handleStagePointerMove}
+                    onPointerUp={handleStagePointerUp}
+                    onPointerCancel={handleStagePointerUp}
+                    onPointerLeave={handleStagePointerLeave}
+                    onDoubleClick={() => applyZoom(zoomLevel > 1 ? 1 : 1.85)}
+                    style={{
+                      width: `${bookDimensions.width}px`,
+                      height: `${bookDimensions.height}px`,
+                      transform: zoomLevel !== 1 ? `scale(${zoomLevel})` : undefined,
+                      transformOrigin: 'top left',
+                      touchAction: zoomLevel > 1 ? 'pan-x pan-y' : 'pan-y',
+                    }}
+                    className={`book-rtl-stage relative select-none ${
+                      zoomLevel > 1 ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
+                    }`}
+                  >
+                    {/* Base Static Page */}
+                    {baseSlot && (
+                      <div className="absolute inset-0 rounded-[6px_3px_3px_6px] overflow-hidden z-[1]">
+                        <BookSlotFace
+                          slot={baseSlot}
+                          noteTitle={note.title}
+                          notePageCount={note.pageCount}
+                        />
+                      </div>
+                    )}
 
                   {/* Active Symmetric Curved Page-Curl Layer */}
                   {activeCurl && curlGeometry && baseSlot && targetSlot && (
@@ -1141,25 +1330,62 @@ export function FlipbookViewerModal({
 
                   {/* Subtle RTL Right-Edge Book Spine Crease Overlay */}
                   <div className="book-rtl-spine-overlay absolute inset-0 rounded-[6px_3px_3px_6px] z-[20]" />
+                  </div>
                 </div>
 
-                {/* Navigation Arrows */}
-                <div className="w-full max-w-xl flex items-center justify-between mt-3.5 gap-3">
+                {/* Navigation Arrows + Inline Zoom Pill */}
+                <div className="w-full max-w-xl flex items-center justify-between mt-3.5 gap-2 sm:gap-3">
                   <button
                     type="button"
                     onClick={() => flipToPrevPage('bottom')}
                     disabled={isAtStart}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 bg-white border border-[#E5E3DC] rounded-lg text-xs font-semibold text-[#141413] hover:bg-[#FAF9F6] disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0"
+                    className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 bg-white border border-[#E5E3DC] rounded-lg text-xs font-semibold text-[#141413] hover:bg-[#FAF9F6] disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0"
                   >
                     <ChevronRight className="w-4 h-4" />
                     <span>السابقة</span>
                   </button>
 
-                  <span className="text-xs font-semibold text-[#5C5A54] font-mono-num">
-                    {isLockedSlide
-                      ? 'نهاية صفحات المعاينة'
-                      : `صفحة ${Math.min(pages.length, displayedIndex + 1)} من ${pages.length}`}
-                  </span>
+                  <div className="flex items-center gap-2 sm:gap-3">
+                    <span className="text-xs font-semibold text-[#5C5A54] font-mono-num whitespace-nowrap">
+                      {isLockedSlide
+                        ? 'نهاية المعاينة'
+                        : `${Math.min(pages.length, displayedIndex + 1)} / ${pages.length}`}
+                    </span>
+
+                    <div
+                      dir="ltr"
+                      className="inline-flex items-center bg-white border border-[#E5E3DC] rounded-lg overflow-hidden shrink-0"
+                    >
+                      <button
+                        type="button"
+                        onClick={handleZoomOut}
+                        disabled={zoomLevel <= 1}
+                        title="تصغير الصفحة (-)"
+                        aria-label="تصغير الصفحة"
+                        className="p-1.5 text-[#5C5A54] hover:text-[#141413] hover:bg-[#FAF9F6] disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
+                      >
+                        <ZoomOut className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => applyZoom(1)}
+                        title="إعادة حجم الصفحة الأصلي"
+                        className="px-1.5 py-1 text-[11px] font-bold font-mono-num text-[#141413] hover:bg-[#FAF9F6] transition-colors min-w-[42px] text-center border-x border-[#E5E3DC]/70"
+                      >
+                        {Math.round(zoomLevel * 100)}%
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleZoomIn}
+                        disabled={zoomLevel >= ZOOM_STEPS[ZOOM_STEPS.length - 1]}
+                        title="تكبير الصفحة (+)"
+                        aria-label="تكبير الصفحة"
+                        className="p-1.5 text-[#5C5A54] hover:text-[#141413] hover:bg-[#FAF9F6] disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
+                      >
+                        <ZoomIn className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
 
                   <button
                     type="button"

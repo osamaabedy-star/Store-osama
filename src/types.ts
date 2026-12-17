@@ -200,6 +200,8 @@ export interface StudyNote {
   ownerUid: string;
   isSample?: boolean;
   samplePages?: string[];
+  updatedAtMs?: number;
+  createdAtMs?: number;
 }
 
 export function isNafisNote(
@@ -207,6 +209,19 @@ export function isNafisNote(
 ): boolean {
   if (note.isNafis) return true;
   return /نافس|nafis/i.test(`${note.title} ${note.subject} ${note.description || ''}`);
+}
+
+const RECENT_UPDATE_WINDOW_MS = 21 * 24 * 60 * 60 * 1000;
+
+export function isRecentlyUpdatedNote(
+  note: Pick<StudyNote, 'title' | 'description' | 'updatedAtMs' | 'createdAtMs'>,
+  nowMs: number = Date.now()
+): boolean {
+  const ts = note.updatedAtMs || note.createdAtMs || 0;
+  if (ts > 0 && nowMs - ts <= RECENT_UPDATE_WINDOW_MS) {
+    return true;
+  }
+  return /محدث|محدّث|المنهج الجديد|144[789]/.test(`${note.title} ${note.description || ''}`);
 }
 
 export interface PreviewPageItem {
