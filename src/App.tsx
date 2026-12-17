@@ -13,6 +13,7 @@ import {
   MessageCircle,
   Search,
   ShoppingCart,
+  Star,
   Trash2,
   X,
 } from 'lucide-react';
@@ -100,6 +101,25 @@ function getNoteDisplayCover(
 
 const CANONICAL_STORE_ORIGIN = 'https://store-osama-ibrahem.vercel.app';
 
+type StoreModalKind = 'none' | 'preview' | 'cart' | 'code' | 'freeDownload';
+
+interface StoreHistorySnapshot {
+  viewMode: 'store' | 'admin';
+  semester: 'all' | 'first' | 'second';
+  stage: 'all' | StageId;
+  grade: string;
+  subject: string;
+  onlyNafis: boolean;
+  onlyFree: boolean;
+  modal: StoreModalKind;
+  noteId: string;
+}
+
+interface StoreHistoryState extends StoreHistorySnapshot {
+  __storeSession: string;
+  __storeIdx: number;
+}
+
 function getInitialStoreUrlFilters(): {
   stage: 'all' | StageId;
   grade: string;
@@ -138,6 +158,31 @@ function getInitialStoreUrlFilters(): {
     onlyFree,
     noteId,
   };
+}
+
+function buildStoreHistoryUrl(snapshot: StoreHistorySnapshot): string {
+  if (typeof window === 'undefined') return '/';
+  if (snapshot.viewMode === 'admin') {
+    return `${window.location.pathname}${window.location.search}#admin`;
+  }
+  const params = new URLSearchParams(window.location.search);
+  ['stage', 'grade', 'subject', 'nafis', 'free', 'note'].forEach((k) => params.delete(k));
+  if (snapshot.onlyNafis) {
+    params.set('nafis', '1');
+  } else if (snapshot.onlyFree) {
+    params.set('free', '1');
+  } else {
+    if (snapshot.stage !== 'all') params.set('stage', snapshot.stage);
+    if (snapshot.grade !== 'الكل') params.set('grade', snapshot.grade);
+    if (snapshot.subject !== 'الكل') params.set('subject', snapshot.subject);
+  }
+  if (snapshot.modal === 'preview' && snapshot.noteId) {
+    params.set('note', snapshot.noteId);
+  }
+  const nextSearch = params.toString();
+  const cleanHash =
+    window.location.hash.toLowerCase() === '#admin' ? '' : window.location.hash;
+  return `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${cleanHash}`;
 }
 
 function StorefrontApp() {
@@ -193,6 +238,22 @@ function StorefrontApp() {
   } | null>(null);
 
   const secretTapRef = useRef<{ count: number; lastAt: number }>({ count: 0, lastAt: 0 });
+  const historySessionIdRef = useRef<string>(
+    `s_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`
+  );
+  const historyIdxRef = useRef<number>(0);
+  const displayedNotesRef = useRef<StudyNote[]>([]);
+  const latestSnapshotRef = useRef<StoreHistorySnapshot>({
+    viewMode: isAdminRouteRequested() ? 'admin' : 'store',
+    semester: 'all',
+    stage: initialUrlFilters.stage,
+    grade: initialUrlFilters.grade,
+    subject: initialUrlFilters.subject,
+    onlyNafis: initialUrlFilters.onlyNafis,
+    onlyFree: initialUrlFilters.onlyFree,
+    modal: initialUrlFilters.noteId ? 'preview' : 'none',
+    noteId: initialUrlFilters.noteId,
+  });
 
   const [notrackToast, setNotrackToast] = useState(false);
   const [dismissedPromoText, setDismissedPromoText] = useState<string>(() => {
@@ -204,13 +265,77 @@ function StorefrontApp() {
     }
   });
 
+  const commitStoreNav = useCallback(
+    (patch: Partial<StoreHistorySnapshot>, mode: 'push' | 'replace' = 'push') => {
+      const prev = latestSnapshotRef.current;
+      const next: StoreHistorySnapshot = {
+        ...prev,
+        ...patch,
+      };
+      if (next.modal !== 'preview') {
+        next.noteId = '';
+      }
+      latestSnapshotRef.current = next;
+      if (typeof window === 'undefined') return;
+
+      const nextUrl = buildStoreHistoryUrl(next);
+      const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+      const unchangedSnapshot =
+        prev.viewMode === next.viewMode &&
+        prev.semester === next.semester &&
+        prev.stage === next.stage &&
+        prev.grade === next.grade &&
+        prev.subject === next.subject &&
+        prev.onlyNafis === next.onlyNafis &&
+        prev.onlyFree === next.onlyFree &&
+        prev.modal === next.modal &&
+        prev.noteId === next.noteId;
+
+      if (mode === 'push' && unchangedSnapshot && nextUrl === currentUrl) {
+        return;
+      }
+
+      const nextIdx =
+        mode === 'push' ? historyIdxRef.current + 1 : historyIdxRef.current;
+      historyIdxRef.current = nextIdx;
+
+      const statePayload: StoreHistoryState = {
+        ...next,
+        __storeSession: historySessionIdRef.current,
+        __storeIdx: nextIdx,
+      };
+
+      if (mode === 'push') {
+        window.history.pushState(statePayload, '', nextUrl);
+      } else {
+        window.history.replaceState(statePayload, '', nextUrl);
+      }
+    },
+    []
+  );
+
+  const canPopCurrentHistory = useCallback(
+    (expectedModal?: StoreModalKind, expectedViewMode?: 'store' | 'admin') => {
+      if (typeof window === 'undefined') return false;
+      const st = window.history.state as Partial<StoreHistoryState> | null;
+      if (!st || st.__storeSession !== historySessionIdRef.current) return false;
+      if (typeof st.__storeIdx !== 'number' || st.__storeIdx <= 0) return false;
+      if (expectedModal && st.modal !== expectedModal) return false;
+      if (expectedViewMode && st.viewMode !== expectedViewMode) return false;
+      return true;
+    },
+    []
+  );
+
   const openHiddenAdmin = useCallback(() => {
     setDeviceExcludedFromAnalytics(true);
     setViewMode('admin');
-    if (typeof window !== 'undefined' && window.location.hash !== '#admin') {
-      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#admin`);
-    }
-  }, []);
+    setPreviewNote(null);
+    setShowCartModal(false);
+    setShowCodeModal(false);
+    setFreeDownloadModal(null);
+    commitStoreNav({ viewMode: 'admin', modal: 'none', noteId: '' }, 'push');
+  }, [commitStoreNav]);
 
   useEffect(() => {
     const storeName = settings.storeName || DEFAULT_STORE_SETTINGS.storeName;
@@ -260,33 +385,14 @@ function StorefrontApp() {
   }, [settings.storeName, previewNote, onlyNafis, onlyFree, selectedStage, selectedGrade]);
 
   useEffect(() => {
-    if (typeof window === 'undefined' || viewMode !== 'store') return;
-    const params = new URLSearchParams(window.location.search);
-    ['stage', 'grade', 'subject', 'nafis', 'free'].forEach((k) => params.delete(k));
-    if (onlyNafis) {
-      params.set('nafis', '1');
-    } else if (onlyFree) {
-      params.set('free', '1');
-    } else {
-      if (selectedStage !== 'all') params.set('stage', selectedStage);
-      if (selectedGrade !== 'الكل') params.set('grade', selectedGrade);
-      if (selectedSubject !== 'الكل') params.set('subject', selectedSubject);
-    }
-    const nextSearch = params.toString();
-    const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
-    const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
-    if (nextUrl !== currentUrl) {
-      window.history.replaceState(null, '', nextUrl);
-    }
-  }, [viewMode, selectedStage, selectedGrade, selectedSubject, onlyNafis, onlyFree]);
-
-  useEffect(() => {
-    if (checkAndApplyNotrackParam()) {
+    const appliedNotrack = checkAndApplyNotrackParam();
+    commitStoreNav(latestSnapshotRef.current, 'replace');
+    if (appliedNotrack) {
       setNotrackToast(true);
       const timer = setTimeout(() => setNotrackToast(false), 5000);
       return () => clearTimeout(timer);
     }
-  }, []);
+  }, [commitStoreNav]);
 
   useEffect(() => {
     testConnection();
@@ -306,34 +412,132 @@ function StorefrontApp() {
   }, [authReady, viewMode, user?.email]);
 
   useEffect(() => {
+    const applyPoppedState = (rawState: unknown) => {
+      const st = rawState as Partial<StoreHistoryState> | null;
+      if (st && st.__storeSession === historySessionIdRef.current) {
+        const nextSnapshot: StoreHistorySnapshot = {
+          viewMode: st.viewMode === 'admin' ? 'admin' : 'store',
+          semester: st.semester || 'all',
+          stage: st.stage || 'all',
+          grade: st.grade || 'الكل',
+          subject: st.subject || 'الكل',
+          onlyNafis: Boolean(st.onlyNafis),
+          onlyFree: Boolean(st.onlyFree),
+          modal: st.modal || 'none',
+          noteId: st.noteId || '',
+        };
+        historyIdxRef.current = typeof st.__storeIdx === 'number' ? st.__storeIdx : 0;
+        latestSnapshotRef.current = nextSnapshot;
+
+        setViewMode(nextSnapshot.viewMode);
+        if (nextSnapshot.viewMode === 'admin') {
+          setDeviceExcludedFromAnalytics(true);
+        }
+        setSelectedSemester(nextSnapshot.semester);
+        setSelectedStage(nextSnapshot.stage);
+        setSelectedGrade(nextSnapshot.grade);
+        setSelectedSubject(nextSnapshot.subject);
+        setOnlyNafis(nextSnapshot.onlyNafis);
+        setOnlyFree(nextSnapshot.onlyFree);
+        setShowCartModal(nextSnapshot.modal === 'cart');
+        setShowCodeModal(nextSnapshot.modal === 'code');
+        if (nextSnapshot.modal !== 'freeDownload') {
+          setFreeDownloadModal(null);
+        }
+        if (nextSnapshot.modal === 'preview' && nextSnapshot.noteId) {
+          const matched = displayedNotesRef.current.find((n) => n.id === nextSnapshot.noteId);
+          setPreviewNote(matched || null);
+        } else {
+          setPreviewNote(null);
+        }
+        return;
+      }
+
+      const urlFilters = getInitialStoreUrlFilters();
+      const adminRequested = isAdminRouteRequested();
+      historyIdxRef.current = 0;
+      const fallbackSnapshot: StoreHistorySnapshot = {
+        viewMode: adminRequested ? 'admin' : 'store',
+        semester: 'all',
+        stage: urlFilters.stage,
+        grade: urlFilters.grade,
+        subject: urlFilters.subject,
+        onlyNafis: urlFilters.onlyNafis,
+        onlyFree: urlFilters.onlyFree,
+        modal: urlFilters.noteId && !adminRequested ? 'preview' : 'none',
+        noteId: adminRequested ? '' : urlFilters.noteId,
+      };
+      latestSnapshotRef.current = fallbackSnapshot;
+
+      setViewMode(fallbackSnapshot.viewMode);
+      if (adminRequested) {
+        setDeviceExcludedFromAnalytics(true);
+      }
+      setSelectedSemester('all');
+      setSelectedStage(urlFilters.stage);
+      setSelectedGrade(urlFilters.grade);
+      setSelectedSubject(urlFilters.subject);
+      setOnlyNafis(urlFilters.onlyNafis);
+      setOnlyFree(urlFilters.onlyFree);
+      setShowCartModal(false);
+      setShowCodeModal(false);
+      setFreeDownloadModal(null);
+      if (!adminRequested && urlFilters.noteId) {
+        const matched = displayedNotesRef.current.find((n) => n.id === urlFilters.noteId);
+        setPreviewNote(matched || null);
+      } else {
+        setPreviewNote(null);
+      }
+    };
+
+    const onPopState = (e: PopStateEvent) => {
+      applyPoppedState(e.state);
+    };
+
     const onHashChange = () => {
       if (isAdminRouteRequested()) {
         setDeviceExcludedFromAnalytics(true);
         setViewMode('admin');
-      }
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey || e.altKey) && e.shiftKey && e.key.toLowerCase() === 'a') {
-        e.preventDefault();
-        setViewMode((prev) => {
-          if (prev === 'admin') {
-            window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
-            return 'store';
-          }
-          setDeviceExcludedFromAnalytics(true);
-          window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#admin`);
-          return 'admin';
-        });
+        latestSnapshotRef.current = {
+          ...latestSnapshotRef.current,
+          viewMode: 'admin',
+          modal: 'none',
+          noteId: '',
+        };
+      } else if (latestSnapshotRef.current.viewMode === 'admin') {
+        setViewMode('store');
+        latestSnapshotRef.current = {
+          ...latestSnapshotRef.current,
+          viewMode: 'store',
+        };
       }
     };
 
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey || e.altKey) && e.shiftKey && e.key.toLowerCase() === 'a') {
+        e.preventDefault();
+        if (latestSnapshotRef.current.viewMode === 'admin') {
+          if (canPopCurrentHistory(undefined, 'admin')) {
+            window.history.back();
+          } else {
+            setViewMode('store');
+            commitStoreNav({ viewMode: 'store', modal: 'none', noteId: '' }, 'replace');
+          }
+        } else {
+          openHiddenAdmin();
+        }
+      }
+    };
+
+    window.addEventListener('popstate', onPopState);
     window.addEventListener('hashchange', onHashChange);
     window.addEventListener('keydown', onKeyDown);
     return () => {
+      window.removeEventListener('popstate', onPopState);
       window.removeEventListener('hashchange', onHashChange);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, []);
+  }, [canPopCurrentHistory, commitStoreNav, openHiddenAdmin]);
 
   const fetchStoreData = useCallback(async () => {
     setLoadingCatalog(true);
@@ -386,12 +590,14 @@ function StorefrontApp() {
   }, []);
 
   const returnToStorefront = useCallback(() => {
-    setViewMode('store');
-    if (typeof window !== 'undefined' && window.location.hash === '#admin') {
-      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+    if (canPopCurrentHistory(undefined, 'admin')) {
+      window.history.back();
+    } else {
+      setViewMode('store');
+      commitStoreNav({ viewMode: 'store', modal: 'none', noteId: '' }, 'replace');
     }
     void fetchStoreData();
-  }, [fetchStoreData]);
+  }, [canPopCurrentHistory, commitStoreNav, fetchStoreData]);
 
   useEffect(() => {
     fetchStoreData();
@@ -436,6 +642,10 @@ function StorefrontApp() {
   const displayedNotes = useMemo(() => {
     return liveNotes.length > 0 ? liveNotes : SAMPLE_NOTES;
   }, [liveNotes]);
+
+  useEffect(() => {
+    displayedNotesRef.current = displayedNotes;
+  }, [displayedNotes]);
 
   useEffect(() => {
     if (loadingCatalog || initialNoteHandledRef.current || !initialUrlFilters.noteId) return;
@@ -627,12 +837,61 @@ function StorefrontApp() {
     );
   }, []);
 
-  const addGradeNotesToCart = useCallback((notesToAdd: StudyNote[]) => {
-    const ids = notesToAdd.filter((n) => n.price > 0).map((n) => n.id);
-    if (ids.length === 0) return;
-    setCartNoteIds((prev) => Array.from(new Set([...prev, ...ids])));
+  const openCartModal = useCallback(() => {
     setShowCartModal(true);
-  }, []);
+    commitStoreNav({ modal: 'cart' }, 'push');
+  }, [commitStoreNav]);
+
+  const closeCartModal = useCallback(() => {
+    if (canPopCurrentHistory('cart')) {
+      window.history.back();
+    } else {
+      setShowCartModal(false);
+      commitStoreNav({ modal: 'none' }, 'replace');
+    }
+  }, [canPopCurrentHistory, commitStoreNav]);
+
+  const openCodeModal = useCallback(
+    (options?: { replaceCurrentModal?: boolean }) => {
+      setShowCartModal(false);
+      setShowCodeModal(true);
+      setStoreCodeError('');
+      setStoreUnlocked(null);
+      commitStoreNav(
+        { modal: 'code' },
+        options?.replaceCurrentModal ? 'replace' : 'push'
+      );
+    },
+    [commitStoreNav]
+  );
+
+  const closeCodeModal = useCallback(() => {
+    if (canPopCurrentHistory('code')) {
+      window.history.back();
+    } else {
+      setShowCodeModal(false);
+      commitStoreNav({ modal: 'none' }, 'replace');
+    }
+  }, [canPopCurrentHistory, commitStoreNav]);
+
+  const closeFreeDownloadModal = useCallback(() => {
+    if (canPopCurrentHistory('freeDownload')) {
+      window.history.back();
+    } else {
+      setFreeDownloadModal(null);
+      commitStoreNav({ modal: 'none' }, 'replace');
+    }
+  }, [canPopCurrentHistory, commitStoreNav]);
+
+  const addGradeNotesToCart = useCallback(
+    (notesToAdd: StudyNote[]) => {
+      const ids = notesToAdd.filter((n) => n.price > 0).map((n) => n.id);
+      if (ids.length === 0) return;
+      setCartNoteIds((prev) => Array.from(new Set([...prev, ...ids])));
+      openCartModal();
+    },
+    [openCartModal]
+  );
 
   const removeFromCart = useCallback((noteId: string) => {
     setCartNoteIds((prev) => prev.filter((id) => id !== noteId));
@@ -761,6 +1020,7 @@ function StorefrontApp() {
     setOnlyFree(false);
     setSelectedSemester(semId);
     setSelectedSubject('الكل');
+    commitStoreNav({ onlyFree: false, semester: semId, subject: 'الكل' }, 'push');
   };
 
   const handleStageSelect = (stageId: 'all' | StageId) => {
@@ -768,26 +1028,47 @@ function StorefrontApp() {
     setSelectedStage(stageId);
     setSelectedGrade('الكل');
     setSelectedSubject('الكل');
+    commitStoreNav(
+      { onlyFree: false, stage: stageId, grade: 'الكل', subject: 'الكل' },
+      'push'
+    );
   };
 
   const handleGradeSelect = (gradeValue: string) => {
     setOnlyFree(false);
     setSelectedGrade(gradeValue);
     setSelectedSubject('الكل');
+    commitStoreNav({ onlyFree: false, grade: gradeValue, subject: 'الكل' }, 'push');
+  };
+
+  const handleSubjectSelect = (subjectValue: string) => {
+    setSelectedSubject(subjectValue);
+    commitStoreNav({ subject: subjectValue }, 'push');
   };
 
   const handleToggleNafis = () => {
+    const nextNafis = !onlyNafis;
     setOnlyFree(false);
-    setOnlyNafis((prev) => {
-      const next = !prev;
-      if (next) {
-        setSelectedSemester('all');
-        setSelectedStage('all');
-        setSelectedGrade('الكل');
-        setSelectedSubject('الكل');
-      }
-      return next;
-    });
+    setOnlyNafis(nextNafis);
+    if (nextNafis) {
+      setSelectedSemester('all');
+      setSelectedStage('all');
+      setSelectedGrade('الكل');
+      setSelectedSubject('الكل');
+      commitStoreNav(
+        {
+          onlyFree: false,
+          onlyNafis: true,
+          semester: 'all',
+          stage: 'all',
+          grade: 'الكل',
+          subject: 'الكل',
+        },
+        'push'
+      );
+    } else {
+      commitStoreNav({ onlyFree: false, onlyNafis: false }, 'push');
+    }
   };
 
   const handleShowFreeOnly = () => {
@@ -797,6 +1078,17 @@ function StorefrontApp() {
     setSelectedGrade('الكل');
     setSelectedSubject('الكل');
     setOnlyFree(true);
+    commitStoreNav(
+      {
+        onlyNafis: false,
+        onlyFree: true,
+        semester: 'all',
+        stage: 'all',
+        grade: 'الكل',
+        subject: 'الكل',
+      },
+      'push'
+    );
   };
 
   const resetAllFilters = () => {
@@ -807,6 +1099,17 @@ function StorefrontApp() {
     setOnlyNafis(false);
     setOnlyFree(false);
     setSearchTerm('');
+    commitStoreNav(
+      {
+        semester: 'all',
+        stage: 'all',
+        grade: 'الكل',
+        subject: 'الكل',
+        onlyNafis: false,
+        onlyFree: false,
+      },
+      'push'
+    );
   };
 
   const handleSecretFooterTap = () => {
@@ -826,38 +1129,28 @@ function StorefrontApp() {
   const handleOpenPreviewNote = useCallback(
     (note: StudyNote) => {
       setPreviewNote(note);
-      if (typeof window !== 'undefined' && !note.isSample && viewMode === 'store') {
-        const params = new URLSearchParams(window.location.search);
-        params.set('note', note.id);
-        const searchStr = params.toString();
-        window.history.replaceState(
-          null,
-          '',
-          `${window.location.pathname}${searchStr ? `?${searchStr}` : ''}${window.location.hash}`
-        );
-      }
+      commitStoreNav(
+        {
+          modal: 'preview',
+          noteId: !note.isSample ? note.id : '',
+        },
+        'push'
+      );
       if (!note.isSample && authReady) {
         void recordNoteView(note.id, user?.email);
       }
     },
-    [authReady, user?.email, viewMode]
+    [authReady, commitStoreNav, user?.email]
   );
 
   const handleClosePreviewNote = useCallback(() => {
-    setPreviewNote(null);
-    if (typeof window !== 'undefined' && viewMode === 'store') {
-      const params = new URLSearchParams(window.location.search);
-      if (params.has('note')) {
-        params.delete('note');
-        const searchStr = params.toString();
-        window.history.replaceState(
-          null,
-          '',
-          `${window.location.pathname}${searchStr ? `?${searchStr}` : ''}${window.location.hash}`
-        );
-      }
+    if (canPopCurrentHistory('preview')) {
+      window.history.back();
+    } else {
+      setPreviewNote(null);
+      commitStoreNav({ modal: 'none', noteId: '' }, 'replace');
     }
-  }, [viewMode]);
+  }, [canPopCurrentHistory, commitStoreNav]);
 
   const handleFreeDownload = async (note: StudyNote) => {
     if (downloadingNoteId) return;
@@ -870,12 +1163,14 @@ function StorefrontApp() {
           noteTitle: result.noteTitle,
           downloadUrl: result.downloadUrl,
         });
+        commitStoreNav({ modal: 'freeDownload' }, 'push');
       }
     } catch (err) {
       setFreeDownloadModal({
         noteTitle: note.title,
         error: err instanceof Error ? err.message : 'تعذر تحميل المذكرة حالياً.',
       });
+      commitStoreNav({ modal: 'freeDownload' }, 'push');
     } finally {
       setDownloadingNoteId(null);
     }
@@ -899,7 +1194,7 @@ function StorefrontApp() {
             onSettingsUpdated={(next) => setSettings(next)}
             onNotesChanged={fetchStoreData}
             onBundlesChanged={fetchStoreData}
-            onPreviewNote={(note) => setPreviewNote(note)}
+            onPreviewNote={handleOpenPreviewNote}
             onOpenStorefront={returnToStorefront}
           />
         </main>
@@ -966,7 +1261,7 @@ function StorefrontApp() {
                 {!settings.isStoreClosed && (
                   <button
                     type="button"
-                    onClick={() => setShowCartModal(true)}
+                    onClick={openCartModal}
                     className="md:hidden relative inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
                   >
                     <ShoppingCart className="w-4 h-4 text-[#C81E1E]" />
@@ -1032,7 +1327,7 @@ function StorefrontApp() {
                   {!settings.isStoreClosed && (
                     <button
                       type="button"
-                      onClick={() => setShowCartModal(true)}
+                      onClick={openCartModal}
                       className="hidden md:inline-flex relative items-center gap-1.5 px-3.5 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
                     >
                       <ShoppingCart className="w-4 h-4 text-[#C81E1E]" />
@@ -1160,7 +1455,7 @@ function StorefrontApp() {
                       <select
                         aria-label="اختيار المادة"
                         value={selectedSubject}
-                        onChange={(e) => setSelectedSubject(e.target.value)}
+                        onChange={(e) => handleSubjectSelect(e.target.value)}
                         className="w-full appearance-none pr-2 pl-5 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] rounded-lg text-[11px] sm:text-xs font-semibold text-[#141413] truncate focus:outline-none focus:border-[#0F5C4D]"
                       >
                         <option value="الكل">كل المواد</option>
@@ -1210,11 +1505,7 @@ function StorefrontApp() {
                     </div>
                     <button
                       type="button"
-                      onClick={() => {
-                        setShowCodeModal(true);
-                        setStoreCodeError('');
-                        setStoreUnlocked(null);
-                      }}
+                      onClick={() => openCodeModal()}
                       className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
                     >
                       <KeyRound className="w-3.5 h-3.5 text-[#0F5C4D]" />
@@ -1255,11 +1546,7 @@ function StorefrontApp() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      setShowCodeModal(true);
-                      setStoreCodeError('');
-                      setStoreUnlocked(null);
-                    }}
+                    onClick={() => openCodeModal()}
                     className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 bg-white border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
                   >
                     <KeyRound className="w-3.5 h-3.5 text-[#0F5C4D]" />
@@ -1296,7 +1583,7 @@ function StorefrontApp() {
                       {cartNotes.length > 0 && (
                         <button
                           type="button"
-                          onClick={() => setShowCartModal(true)}
+                          onClick={openCartModal}
                           className="inline-flex items-center gap-1.5 text-[#0F5C4D] hover:text-[#0A4237] underline shrink-0"
                         >
                           <span className="font-mono-num">
@@ -1327,11 +1614,7 @@ function StorefrontApp() {
                   </div>
                   <button
                     type="button"
-                    onClick={() => {
-                      setShowCodeModal(true);
-                      setStoreCodeError('');
-                      setStoreUnlocked(null);
-                    }}
+                    onClick={() => openCodeModal()}
                     className="hidden sm:inline-flex items-center gap-1 font-bold text-[#0F5C4D] hover:underline whitespace-nowrap shrink-0"
                   >
                     <KeyRound className="w-3 h-3" />
@@ -1437,7 +1720,10 @@ function StorefrontApp() {
                     </div>
                     <button
                       type="button"
-                      onClick={() => setOnlyNafis(false)}
+                      onClick={() => {
+                        setOnlyNafis(false);
+                        commitStoreNav({ onlyNafis: false }, 'push');
+                      }}
                       className="text-[11px] font-semibold text-[#0F5C4D] hover:underline whitespace-nowrap shrink-0"
                     >
                       عرض كل المذكرات
@@ -1455,7 +1741,10 @@ function StorefrontApp() {
                     </div>
                     <button
                       type="button"
-                      onClick={() => setOnlyFree(false)}
+                      onClick={() => {
+                        setOnlyFree(false);
+                        commitStoreNav({ onlyFree: false }, 'push');
+                      }}
                       className="text-[11px] font-semibold text-[#0F5C4D] hover:underline whitespace-nowrap shrink-0"
                     >
                       عرض كل المذكرات
@@ -1498,15 +1787,18 @@ function StorefrontApp() {
                             -{discountPct}%
                           </span>
                         )}
+                        {note.isFeatured && (
+                          <span className="absolute top-1.5 left-1.5 inline-flex items-center gap-1 px-1.5 py-0.5 bg-white/95 border border-amber-300 text-[#141413] text-[10px] font-bold rounded shadow-xs">
+                            <Star className="w-3 h-3 fill-amber-500 text-amber-500 shrink-0" />
+                            <span>الأكثر طلباً</span>
+                          </span>
+                        )}
                       </button>
 
                       <div className="p-2.5 sm:p-3 flex-1 flex flex-col">
                         <div className="text-[10px] sm:text-[11px] text-[#5C5A54] truncate mb-1">
                           {normalizeGradeLabel(note.grade)} · {note.subject}
                           {isNafisNote(note) ? ' · نافس' : ''}
-                          {note.isFeatured && (
-                            <span className="text-[#0F5C4D] font-bold"> · الأكثر طلباً</span>
-                          )}
                         </div>
 
                         <h2 className="text-xs sm:text-[13px] font-bold text-[#141413] leading-snug line-clamp-2 mb-1">
@@ -1670,13 +1962,20 @@ function StorefrontApp() {
                                   {bundle.stageLabel ? `${bundle.stageLabel} · ` : ''}
                                   {bundle.notes.length} مذكرات
                                   {bundle.totalPages > 0 ? ` · ${bundle.totalPages} ص` : ''}
-                                  {bundle.customBundle?.isFeatured ? ' · الأكثر طلباً' : ''}
                                 </span>
-                                {bundle.pricing.bundleDiscountPercent > 0 && (
-                                  <span className="px-2 py-0.5 bg-[#0F5C4D] text-white text-[10px] font-bold rounded font-mono-num shrink-0">
-                                    خصم {bundle.pricing.bundleDiscountPercent}%
-                                  </span>
-                                )}
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  {bundle.customBundle?.isFeatured && (
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-white/95 border border-amber-300 text-[#141413] text-[10px] font-bold rounded">
+                                      <Star className="w-3 h-3 fill-amber-500 text-amber-500 shrink-0" />
+                                      <span>الأكثر طلباً</span>
+                                    </span>
+                                  )}
+                                  {bundle.pricing.bundleDiscountPercent > 0 && (
+                                    <span className="px-2 py-0.5 bg-[#0F5C4D] text-white text-[10px] font-bold rounded font-mono-num">
+                                      خصم {bundle.pricing.bundleDiscountPercent}%
+                                    </span>
+                                  )}
+                                </div>
                               </div>
 
                               <div className="relative h-28 sm:h-32 flex items-center justify-center">
@@ -1803,7 +2102,7 @@ function StorefrontApp() {
                                   type="button"
                                   onClick={() => {
                                     if (bundle.allInCart) {
-                                      setShowCartModal(true);
+                                      openCartModal();
                                     } else {
                                       addGradeNotesToCart(bundle.notes);
                                     }
@@ -1888,7 +2187,7 @@ function StorefrontApp() {
           <div className="bg-white border border-[#E5E3DC] rounded-xl w-full max-w-md p-6 shadow-xl relative max-h-[90vh] overflow-y-auto">
             <button
               type="button"
-              onClick={() => setShowCodeModal(false)}
+              onClick={closeCodeModal}
               aria-label="إغلاق"
               className="absolute left-4 top-4 p-1.5 text-[#5C5A54] hover:text-[#141413] hover:bg-[#F2EFE9] rounded-lg"
             >
@@ -2086,7 +2385,7 @@ function StorefrontApp() {
           <div className="bg-white border border-[#E5E3DC] rounded-xl w-full max-w-sm p-6 shadow-xl relative text-center">
             <button
               type="button"
-              onClick={() => setFreeDownloadModal(null)}
+              onClick={closeFreeDownloadModal}
               aria-label="إغلاق"
               className="absolute left-4 top-4 p-1.5 text-[#5C5A54] hover:text-[#141413] hover:bg-[#F2EFE9] rounded-lg"
             >
@@ -2114,7 +2413,7 @@ function StorefrontApp() {
                   href={freeDownloadModal.downloadUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  onClick={() => setFreeDownloadModal(null)}
+                  onClick={closeFreeDownloadModal}
                   className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-semibold rounded-lg transition-colors"
                 >
                   <Download className="w-4 h-4" />
@@ -2150,7 +2449,7 @@ function StorefrontApp() {
               </div>
               <button
                 type="button"
-                onClick={() => setShowCartModal(false)}
+                onClick={closeCartModal}
                 aria-label="إغلاق السلة"
                 className="p-1.5 text-[#5C5A54] hover:text-[#141413] hover:bg-[#F2EFE9] rounded-lg"
               >
@@ -2170,19 +2469,14 @@ function StorefrontApp() {
                 <div className="pt-2 flex flex-wrap items-center justify-center gap-2">
                   <button
                     type="button"
-                    onClick={() => setShowCartModal(false)}
+                    onClick={closeCartModal}
                     className="px-4 py-2 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-semibold rounded-lg transition-colors"
                   >
                     تصفح المذكرات
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      setShowCartModal(false);
-                      setShowCodeModal(true);
-                      setStoreCodeError('');
-                      setStoreUnlocked(null);
-                    }}
+                    onClick={() => openCodeModal({ replaceCurrentModal: true })}
                     className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-xs font-semibold rounded-lg transition-colors"
                   >
                     <KeyRound className="w-3.5 h-3.5 text-[#0F5C4D]" />
@@ -2332,12 +2626,7 @@ function StorefrontApp() {
                   <div className="flex items-center justify-between gap-2">
                     <button
                       type="button"
-                      onClick={() => {
-                        setShowCartModal(false);
-                        setShowCodeModal(true);
-                        setStoreCodeError('');
-                        setStoreUnlocked(null);
-                      }}
+                      onClick={() => openCodeModal({ replaceCurrentModal: true })}
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-xs font-semibold rounded-lg transition-colors"
                     >
                       <KeyRound className="w-3.5 h-3.5 text-[#0F5C4D]" />

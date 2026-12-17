@@ -12,6 +12,7 @@ import {
   MessageCircle,
   ShieldCheck,
   ShoppingCart,
+  Star,
   X,
 } from 'lucide-react';
 import { collection, getDocs, limit, orderBy, query } from 'firebase/firestore';
@@ -219,6 +220,15 @@ export function FlipbookViewerModal({
                   </span>
                 )}
               </span>
+              {note.isFeatured && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="inline-flex items-center gap-1 font-bold text-[#141413]">
+                    <Star className="w-3.5 h-3.5 fill-amber-500 text-amber-500 shrink-0" />
+                    <span>الأكثر طلباً</span>
+                  </span>
+                </>
+              )}
             </div>
             <h2 className="text-sm sm:text-base font-bold text-[#141413] truncate mt-0.5">
               {note.title}

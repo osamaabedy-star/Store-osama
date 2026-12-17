@@ -604,6 +604,7 @@ export function SellerDashboard({
               discountPercent: typeof data.discountPercent === 'number' ? data.discountPercent : 0,
               customPrice: typeof data.customPrice === 'number' ? data.customPrice : 0,
               isActive: data.isActive !== false,
+              isFeatured: Boolean(data.isFeatured),
               ownerUid: data.ownerUid || '',
             } as StoreBundle,
             updatedMs,
