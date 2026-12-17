@@ -2148,20 +2148,15 @@ function StorefrontApp() {
         </main>
       )}
 
-      {/* Minimal Footer (Hidden Admin tap trigger on store title) */}
-      <footer className="border-t border-[#E5E3DC] bg-white">
-        <div className="max-w-6xl mx-auto px-3 sm:px-6 py-4 flex items-center justify-between gap-4 text-xs text-[#5C5A54]">
-          <span
+      {/* Store Mission Note */}
+      <footer className="border-t border-[#E5E3DC]/80">
+        <div className="max-w-6xl mx-auto px-3 sm:px-6 py-4 text-center">
+          <p
             onClick={handleSecretFooterTap}
-            className="select-none cursor-default"
+            className="max-w-2xl mx-auto text-xs text-[#5C5A54] leading-relaxed select-none cursor-default"
           >
-            {settings.storeName}
-          </span>
-          {settings.tiktokHandle && (
-            <span dir="ltr" className="text-[#5C5A54]">
-              {settings.tiktokHandle}
-            </span>
-          )}
+            هدفنا تقديم مذكرات وملخصات تعليمية واضحة ومرتبة تساعد الطلاب على الفهم السريع والتفوق الدراسي، وتعين أولياء الأمور والمعلمين في المتابعة والمراجعة.
+          </p>
         </div>
       </footer>
 
