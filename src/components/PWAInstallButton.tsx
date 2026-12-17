@@ -6,6 +6,7 @@ export function PWAInstallButton() {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showGuideModal, setShowGuideModal] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState(false);
+  const [iconImgError, setIconImgError] = useState(false);
 
   // Suppress install CTA cleanly once running inside the installed standalone app
   if (isInstalled) {
@@ -40,9 +41,19 @@ export function PWAInstallButton() {
         type="button"
         onClick={handleInstallClick}
         title="تثبيت متجر أستاذ أسامة كتطبيق على جهازك"
-        className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 bg-[#0F5C4D]/10 border border-[#0F5C4D]/25 hover:bg-[#0F5C4D]/15 text-[#0F5C4D] text-[11px] sm:text-xs font-bold rounded-lg transition-colors whitespace-nowrap shrink-0"
+        className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 bg-[#FAF9F6] border border-[#0F5C4D]/35 hover:bg-[#0F5C4D]/10 text-[#0F5C4D] text-[11px] sm:text-xs font-bold rounded-lg transition-colors whitespace-nowrap shrink-0 shadow-[0_1px_2px_rgba(15,92,77,0.06)]"
       >
-        <Smartphone className="w-3.5 h-3.5 shrink-0" />
+        {!iconImgError ? (
+          <img
+            src="/pwa-192x192.png"
+            alt=""
+            aria-hidden="true"
+            onError={() => setIconImgError(true)}
+            className="w-4 h-4 rounded-[4px] object-cover shrink-0"
+          />
+        ) : (
+          <Smartphone className="w-3.5 h-3.5 shrink-0" />
+        )}
         <span>تثبيت التطبيق</span>
       </button>
 
@@ -63,8 +74,17 @@ export function PWAInstallButton() {
               <X className="w-4 h-4" />
             </button>
 
-            <div className="w-12 h-12 rounded-xl bg-[#0F5C4D] text-white flex items-center justify-center mx-auto mb-3 shadow-sm">
-              <Smartphone className="w-6 h-6" />
+            <div className="w-14 h-14 rounded-2xl bg-[#0F5C4D] text-white flex items-center justify-center mx-auto mb-3 shadow-sm overflow-hidden border border-[#E5E3DC]">
+              {!iconImgError ? (
+                <img
+                  src="/pwa-192x192.png"
+                  alt="أيقونة تطبيق متجر أستاذ أسامة"
+                  onError={() => setIconImgError(true)}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <Smartphone className="w-6 h-6" />
+              )}
             </div>
 
             <h2 className="text-base font-extrabold text-[#141413] text-center mb-1">
