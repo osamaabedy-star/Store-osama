@@ -43,7 +43,6 @@ import {
 import {
   buildDirectWhatsAppUrl,
   buildWhatsAppCartUrl,
-  buildWhatsAppUrl,
   calculateBundlePricing,
   formatWhatsAppDisplay,
   getStorePromoHeadline,
@@ -109,6 +108,7 @@ interface StoreHistorySnapshot {
   stage: 'all' | StageId;
   grade: string;
   subject: string;
+  onlyFeatured: boolean;
   onlyNafis: boolean;
   onlyFree: boolean;
   modal: StoreModalKind;
@@ -120,10 +120,26 @@ interface StoreHistoryState extends StoreHistorySnapshot {
   __storeIdx: number;
 }
 
+function getCardPreviewLabel(note: StudyNote): string {
+  const cap =
+    note.price === 0
+      ? Math.min(
+          7,
+          Math.max(1, note.previewCount || 7)
+        )
+      : note.pageCount < 14
+      ? Math.max(1, Math.min(note.previewCount || 7, Math.floor(note.pageCount / 2)))
+      : Math.min(7, Math.max(1, note.previewCount || 7));
+  if (cap === 1) return 'تصفّح صفحة واحدة';
+  if (cap === 2) return 'تصفّح صفحتين';
+  return `تصفّح ${cap} صفحات`;
+}
+
 function getInitialStoreUrlFilters(): {
   stage: 'all' | StageId;
   grade: string;
   subject: string;
+  onlyFeatured: boolean;
   onlyNafis: boolean;
   onlyFree: boolean;
   noteId: string;
@@ -133,6 +149,7 @@ function getInitialStoreUrlFilters(): {
       stage: 'all',
       grade: 'الكل',
       subject: 'الكل',
+      onlyFeatured: false,
       onlyNafis: false,
       onlyFree: false,
       noteId: '',
@@ -149,11 +166,15 @@ function getInitialStoreUrlFilters(): {
   const onlyNafis = nafisParam === '1' || nafisParam === 'true';
   const freeParam = params.get('free');
   const onlyFree = !onlyNafis && (freeParam === '1' || freeParam === 'true');
+  const featuredParam = params.get('featured');
+  const onlyFeatured = !onlyNafis && !onlyFree && (featuredParam === '1' || featuredParam === 'true');
   const noteId = params.get('note')?.trim() || '';
+  const lockCascading = onlyNafis || onlyFree || onlyFeatured;
   return {
-    stage: onlyNafis || onlyFree ? 'all' : validStage,
-    grade: onlyNafis || onlyFree || !rawGrade ? 'الكل' : normalizeGradeLabel(rawGrade),
-    subject: onlyNafis || onlyFree || !rawSubject ? 'الكل' : rawSubject,
+    stage: lockCascading ? 'all' : validStage,
+    grade: lockCascading || !rawGrade ? 'الكل' : normalizeGradeLabel(rawGrade),
+    subject: lockCascading || !rawSubject ? 'الكل' : rawSubject,
+    onlyFeatured,
     onlyNafis,
     onlyFree,
     noteId,
@@ -166,11 +187,15 @@ function buildStoreHistoryUrl(snapshot: StoreHistorySnapshot): string {
     return `${window.location.pathname}${window.location.search}#admin`;
   }
   const params = new URLSearchParams(window.location.search);
-  ['stage', 'grade', 'subject', 'nafis', 'free', 'note'].forEach((k) => params.delete(k));
+  ['stage', 'grade', 'subject', 'featured', 'nafis', 'free', 'note'].forEach((k) =>
+    params.delete(k)
+  );
   if (snapshot.onlyNafis) {
     params.set('nafis', '1');
   } else if (snapshot.onlyFree) {
     params.set('free', '1');
+  } else if (snapshot.onlyFeatured) {
+    params.set('featured', '1');
   } else {
     if (snapshot.stage !== 'all') params.set('stage', snapshot.stage);
     if (snapshot.grade !== 'الكل') params.set('grade', snapshot.grade);
@@ -203,6 +228,7 @@ function StorefrontApp() {
   const [selectedStage, setSelectedStage] = useState<'all' | StageId>(initialUrlFilters.stage);
   const [selectedGrade, setSelectedGrade] = useState<string>(initialUrlFilters.grade);
   const [selectedSubject, setSelectedSubject] = useState<string>(initialUrlFilters.subject);
+  const [onlyFeatured, setOnlyFeatured] = useState(initialUrlFilters.onlyFeatured);
   const [onlyNafis, setOnlyNafis] = useState(initialUrlFilters.onlyNafis);
   const [onlyFree, setOnlyFree] = useState(initialUrlFilters.onlyFree);
   const [searchTerm, setSearchTerm] = useState('');
@@ -249,6 +275,7 @@ function StorefrontApp() {
     stage: initialUrlFilters.stage,
     grade: initialUrlFilters.grade,
     subject: initialUrlFilters.subject,
+    onlyFeatured: initialUrlFilters.onlyFeatured,
     onlyNafis: initialUrlFilters.onlyNafis,
     onlyFree: initialUrlFilters.onlyFree,
     modal: initialUrlFilters.noteId ? 'preview' : 'none',
@@ -286,6 +313,7 @@ function StorefrontApp() {
         prev.stage === next.stage &&
         prev.grade === next.grade &&
         prev.subject === next.subject &&
+        prev.onlyFeatured === next.onlyFeatured &&
         prev.onlyNafis === next.onlyNafis &&
         prev.onlyFree === next.onlyFree &&
         prev.modal === next.modal &&
@@ -360,6 +388,10 @@ function StorefrontApp() {
       nextTitle = `مذكرات وملخصات مجانية PDF | ${storeName}`;
       nextDesc = `تحميل مجاني مباشر لنماذج ومذكرات دراسية مختارة بصيغة PDF من ${storeName}.`;
       canonicalPath = '/?free=1';
+    } else if (onlyFeatured) {
+      nextTitle = `المذكرات الأكثر طلباً | ${storeName}`;
+      nextDesc = `أكثر المذكرات والملخصات التعليمية طلباً في ${storeName}.`;
+      canonicalPath = '/?featured=1';
     } else if (selectedGrade !== 'الكل') {
       nextTitle = `مذكرات ${selectedGrade} | ${storeName}`;
       canonicalPath = selectedStage !== 'all' ? `/?stage=${encodeURIComponent(selectedStage)}` : '/';
@@ -382,7 +414,7 @@ function StorefrontApp() {
     if (canonicalLink) {
       canonicalLink.setAttribute('href', `${CANONICAL_STORE_ORIGIN}${canonicalPath}`);
     }
-  }, [settings.storeName, previewNote, onlyNafis, onlyFree, selectedStage, selectedGrade]);
+  }, [settings.storeName, previewNote, onlyFeatured, onlyNafis, onlyFree, selectedStage, selectedGrade]);
 
   useEffect(() => {
     const appliedNotrack = checkAndApplyNotrackParam();
@@ -421,6 +453,7 @@ function StorefrontApp() {
           stage: st.stage || 'all',
           grade: st.grade || 'الكل',
           subject: st.subject || 'الكل',
+          onlyFeatured: Boolean(st.onlyFeatured),
           onlyNafis: Boolean(st.onlyNafis),
           onlyFree: Boolean(st.onlyFree),
           modal: st.modal || 'none',
@@ -437,6 +470,7 @@ function StorefrontApp() {
         setSelectedStage(nextSnapshot.stage);
         setSelectedGrade(nextSnapshot.grade);
         setSelectedSubject(nextSnapshot.subject);
+        setOnlyFeatured(nextSnapshot.onlyFeatured);
         setOnlyNafis(nextSnapshot.onlyNafis);
         setOnlyFree(nextSnapshot.onlyFree);
         setShowCartModal(nextSnapshot.modal === 'cart');
@@ -462,6 +496,7 @@ function StorefrontApp() {
         stage: urlFilters.stage,
         grade: urlFilters.grade,
         subject: urlFilters.subject,
+        onlyFeatured: urlFilters.onlyFeatured,
         onlyNafis: urlFilters.onlyNafis,
         onlyFree: urlFilters.onlyFree,
         modal: urlFilters.noteId && !adminRequested ? 'preview' : 'none',
@@ -477,6 +512,7 @@ function StorefrontApp() {
       setSelectedStage(urlFilters.stage);
       setSelectedGrade(urlFilters.grade);
       setSelectedSubject(urlFilters.subject);
+      setOnlyFeatured(urlFilters.onlyFeatured);
       setOnlyNafis(urlFilters.onlyNafis);
       setOnlyFree(urlFilters.onlyFree);
       setShowCartModal(false);
@@ -774,7 +810,7 @@ function StorefrontApp() {
 
     // Only show admin-created active bundles (no automatic grade bundles)
     return liveBundles
-      .filter((b) => b.isActive !== false)
+      .filter((b) => b.isActive !== false && (!onlyFeatured || Boolean(b.isFeatured)))
       .map((bundle) => {
         const resolved = (bundle.noteIds || [])
           .map((id) => notesById.get(id))
@@ -824,6 +860,7 @@ function StorefrontApp() {
     selectedStage,
     selectedGrade,
     selectedSubject,
+    onlyFeatured,
     onlyNafis,
     onlyFree,
     cartNoteIds,
@@ -957,6 +994,16 @@ function StorefrontApp() {
     );
   }, [displayedNotes, settings]);
 
+  const openFeaturedNotes = useMemo(() => {
+    return displayedNotes.filter(
+      (note) =>
+        Boolean(note.isFeatured) &&
+        isGradeOpen(note.grade, settings) &&
+        isNoteSemesterOpen(note.semester, settings) &&
+        isSubjectOpen(note.subject, settings)
+    );
+  }, [displayedNotes, settings]);
+
   const filteredNotes = useMemo(() => {
     if (isCurrentSelectionClosed) return [];
 
@@ -966,6 +1013,7 @@ function StorefrontApp() {
         if (!isGradeOpen(note.grade, settings)) return false;
         if (!isNoteSemesterOpen(note.semester, settings)) return false;
         if (!isSubjectOpen(note.subject, settings)) return false;
+        if (onlyFeatured && !note.isFeatured) return false;
         if (onlyNafis && !isNafisNote(note)) return false;
         if (onlyFree && note.price !== 0) return false;
 
@@ -1009,6 +1057,7 @@ function StorefrontApp() {
     selectedStage,
     selectedGrade,
     selectedSubject,
+    onlyFeatured,
     onlyNafis,
     onlyFree,
     searchTerm,
@@ -1017,37 +1066,85 @@ function StorefrontApp() {
   ]);
 
   const handleSemesterSelect = (semId: 'all' | 'first' | 'second') => {
+    setOnlyFeatured(false);
     setOnlyFree(false);
+    setOnlyNafis(false);
     setSelectedSemester(semId);
     setSelectedSubject('الكل');
-    commitStoreNav({ onlyFree: false, semester: semId, subject: 'الكل' }, 'push');
+    commitStoreNav(
+      { onlyFeatured: false, onlyFree: false, onlyNafis: false, semester: semId, subject: 'الكل' },
+      'push'
+    );
   };
 
   const handleStageSelect = (stageId: 'all' | StageId) => {
+    setOnlyFeatured(false);
+    setOnlyNafis(false);
     setOnlyFree(false);
     setSelectedStage(stageId);
     setSelectedGrade('الكل');
     setSelectedSubject('الكل');
     commitStoreNav(
-      { onlyFree: false, stage: stageId, grade: 'الكل', subject: 'الكل' },
+      {
+        onlyFeatured: false,
+        onlyNafis: false,
+        onlyFree: false,
+        stage: stageId,
+        grade: 'الكل',
+        subject: 'الكل',
+      },
       'push'
     );
   };
 
   const handleGradeSelect = (gradeValue: string) => {
+    setOnlyFeatured(false);
+    setOnlyNafis(false);
     setOnlyFree(false);
     setSelectedGrade(gradeValue);
     setSelectedSubject('الكل');
-    commitStoreNav({ onlyFree: false, grade: gradeValue, subject: 'الكل' }, 'push');
+    commitStoreNav(
+      { onlyFeatured: false, onlyNafis: false, onlyFree: false, grade: gradeValue, subject: 'الكل' },
+      'push'
+    );
   };
 
   const handleSubjectSelect = (subjectValue: string) => {
+    setOnlyFeatured(false);
     setSelectedSubject(subjectValue);
-    commitStoreNav({ subject: subjectValue }, 'push');
+    commitStoreNav({ onlyFeatured: false, subject: subjectValue }, 'push');
+  };
+
+  const handleToggleFeatured = () => {
+    const nextFeatured = !onlyFeatured;
+    setOnlyNafis(false);
+    setOnlyFree(false);
+    setOnlyFeatured(nextFeatured);
+    if (nextFeatured) {
+      setSelectedSemester('all');
+      setSelectedStage('all');
+      setSelectedGrade('الكل');
+      setSelectedSubject('الكل');
+      commitStoreNav(
+        {
+          onlyFeatured: true,
+          onlyNafis: false,
+          onlyFree: false,
+          semester: 'all',
+          stage: 'all',
+          grade: 'الكل',
+          subject: 'الكل',
+        },
+        'push'
+      );
+    } else {
+      commitStoreNav({ onlyFeatured: false }, 'push');
+    }
   };
 
   const handleToggleNafis = () => {
     const nextNafis = !onlyNafis;
+    setOnlyFeatured(false);
     setOnlyFree(false);
     setOnlyNafis(nextNafis);
     if (nextNafis) {
@@ -1057,6 +1154,7 @@ function StorefrontApp() {
       setSelectedSubject('الكل');
       commitStoreNav(
         {
+          onlyFeatured: false,
           onlyFree: false,
           onlyNafis: true,
           semester: 'all',
@@ -1067,28 +1165,35 @@ function StorefrontApp() {
         'push'
       );
     } else {
-      commitStoreNav({ onlyFree: false, onlyNafis: false }, 'push');
+      commitStoreNav({ onlyFeatured: false, onlyFree: false, onlyNafis: false }, 'push');
     }
   };
 
   const handleShowFreeOnly = () => {
+    const nextFree = !onlyFree;
+    setOnlyFeatured(false);
     setOnlyNafis(false);
-    setSelectedSemester('all');
-    setSelectedStage('all');
-    setSelectedGrade('الكل');
-    setSelectedSubject('الكل');
-    setOnlyFree(true);
-    commitStoreNav(
-      {
-        onlyNafis: false,
-        onlyFree: true,
-        semester: 'all',
-        stage: 'all',
-        grade: 'الكل',
-        subject: 'الكل',
-      },
-      'push'
-    );
+    setOnlyFree(nextFree);
+    if (nextFree) {
+      setSelectedSemester('all');
+      setSelectedStage('all');
+      setSelectedGrade('الكل');
+      setSelectedSubject('الكل');
+      commitStoreNav(
+        {
+          onlyFeatured: false,
+          onlyNafis: false,
+          onlyFree: true,
+          semester: 'all',
+          stage: 'all',
+          grade: 'الكل',
+          subject: 'الكل',
+        },
+        'push'
+      );
+    } else {
+      commitStoreNav({ onlyFeatured: false, onlyNafis: false, onlyFree: false }, 'push');
+    }
   };
 
   const resetAllFilters = () => {
@@ -1096,6 +1201,7 @@ function StorefrontApp() {
     setSelectedStage('all');
     setSelectedGrade('الكل');
     setSelectedSubject('الكل');
+    setOnlyFeatured(false);
     setOnlyNafis(false);
     setOnlyFree(false);
     setSearchTerm('');
@@ -1105,6 +1211,7 @@ function StorefrontApp() {
         stage: 'all',
         grade: 'الكل',
         subject: 'الكل',
+        onlyFeatured: false,
         onlyNafis: false,
         onlyFree: false,
       },
@@ -1236,13 +1343,13 @@ function StorefrontApp() {
           )}
           {/* Simplified Identity Header Card */}
           <section className="max-w-6xl mx-auto px-3 sm:px-6 pt-3 pb-3">
-            <div className="bg-white border border-[#E5E3DC] rounded-xl px-3.5 sm:px-5 py-3 flex flex-col md:flex-row md:items-center justify-between gap-2.5">
-              {/* Row 1 on mobile: Brand (with red emblem) on right + Cart at far left */}
+            <div className="bg-white/95 border border-[#E5E3DC]/90 shadow-[0_1px_3px_rgba(20,20,19,0.03)] rounded-xl px-3.5 sm:px-5 py-3 flex flex-col md:flex-row md:items-center justify-between gap-2.5">
+              {/* Row 1 on mobile: Brand (with emerald emblem) on right + Cart at far left */}
               <div className="flex items-center justify-between gap-2.5 min-w-0">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <div
                     aria-hidden="true"
-                    className="w-9 h-9 rounded-lg bg-[#C81E1E] text-white flex items-center justify-center shrink-0"
+                    className="w-9 h-9 rounded-lg bg-[#0F5C4D] text-white flex items-center justify-center shrink-0"
                   >
                     <BookOpen className="w-4 h-4" />
                   </div>
@@ -1262,9 +1369,9 @@ function StorefrontApp() {
                   <button
                     type="button"
                     onClick={openCartModal}
-                    className="md:hidden relative inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
+                    className="md:hidden relative inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC]/80 hover:bg-[#F2EFE9] text-[#141413] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
                   >
-                    <ShoppingCart className="w-4 h-4 text-[#C81E1E]" />
+                    <ShoppingCart className="w-4 h-4 text-[#0F5C4D]" />
                     <span>السلة</span>
                     {cartNotes.length > 0 && (
                       <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 bg-[#C81E1E] text-white text-[10px] font-bold rounded-full font-mono-num">
@@ -1328,9 +1435,9 @@ function StorefrontApp() {
                     <button
                       type="button"
                       onClick={openCartModal}
-                      className="hidden md:inline-flex relative items-center gap-1.5 px-3.5 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
+                      className="hidden md:inline-flex relative items-center gap-1.5 px-3.5 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC]/80 hover:bg-[#F2EFE9] text-[#141413] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
                     >
-                      <ShoppingCart className="w-4 h-4 text-[#C81E1E]" />
+                      <ShoppingCart className="w-4 h-4 text-[#0F5C4D]" />
                       <span>السلة</span>
                       {cartNotes.length > 0 && (
                         <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 bg-[#C81E1E] text-white text-[10px] font-bold rounded-full font-mono-num">
@@ -1370,9 +1477,120 @@ function StorefrontApp() {
             </section>
           ) : (
             <section id="catalog" className="max-w-6xl mx-auto px-3 sm:px-6 pb-10">
-              {/* Single-Row Compact Filter Bar + Utility Controls */}
+              {/* One-Tap Quick Stage & Spotlight Tabs + Cascading Filters */}
               <div className="mb-4 space-y-2">
-                <div className="bg-white border border-[#E5E3DC] rounded-xl p-1.5 sm:p-2 flex flex-col lg:flex-row lg:items-center gap-1.5 sm:gap-2">
+                {/* 1-Row One-Tap Quick Stage Tabs */}
+                <div
+                  role="tablist"
+                  aria-label="تصفية سريعة للمراحل والأقسام"
+                  className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={
+                      selectedStage === 'all' && !onlyFeatured && !onlyNafis && !onlyFree
+                    }
+                    onClick={resetAllFilters}
+                    className={`px-3 py-1.5 text-xs font-bold rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
+                      selectedStage === 'all' && !onlyFeatured && !onlyNafis && !onlyFree
+                        ? 'bg-[#141413] border-[#141413] text-white'
+                        : 'bg-white border-[#E5E3DC] hover:border-[#141413] text-[#141413]'
+                    }`}
+                  >
+                    الكل
+                  </button>
+
+                  {openFeaturedNotes.length > 0 && (
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={onlyFeatured}
+                      onClick={handleToggleFeatured}
+                      className={`inline-flex items-center gap-1 px-3 py-1.5 text-xs font-bold rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
+                        onlyFeatured
+                          ? 'bg-[#0F5C4D] border-[#0F5C4D] text-white'
+                          : 'bg-white border-[#E5E3DC] hover:border-amber-400 text-[#141413]'
+                      }`}
+                    >
+                      <Star
+                        className={`w-3.5 h-3.5 shrink-0 ${
+                          onlyFeatured
+                            ? 'fill-amber-300 text-amber-300'
+                            : 'fill-amber-500 text-amber-500'
+                        }`}
+                      />
+                      <span>الأكثر طلباً</span>
+                    </button>
+                  )}
+
+                  {EDUCATION_STAGES.filter((st) => isStageOpen(st.id, settings)).map((stage) => {
+                    const isActive =
+                      selectedStage === stage.id && !onlyFeatured && !onlyNafis && !onlyFree;
+                    const shortLabel =
+                      stage.id === 'primary'
+                        ? 'ابتدائي'
+                        : stage.id === 'prep'
+                        ? 'متوسط'
+                        : stage.id === 'secondary'
+                        ? 'ثانوي'
+                        : 'الكادر';
+                    return (
+                      <button
+                        key={stage.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={isActive}
+                        onClick={() => handleStageSelect(stage.id)}
+                        className={`px-3 py-1.5 text-xs font-bold rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
+                          isActive
+                            ? 'bg-[#0F5C4D] border-[#0F5C4D] text-white'
+                            : 'bg-white border-[#E5E3DC] hover:border-[#0F5C4D] text-[#141413]'
+                        }`}
+                      >
+                        {shortLabel}
+                      </button>
+                    );
+                  })}
+
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={onlyNafis}
+                    onClick={handleToggleNafis}
+                    className={`inline-flex items-center gap-1 px-3 py-1.5 text-xs font-bold rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
+                      onlyNafis
+                        ? 'bg-[#0F5C4D] border-[#0F5C4D] text-white'
+                        : 'bg-white border-[#E5E3DC] hover:border-[#0F5C4D] text-[#141413]'
+                    }`}
+                  >
+                    <Award
+                      className={`w-3.5 h-3.5 shrink-0 ${
+                        onlyNafis ? 'text-white' : 'text-[#0F5C4D]'
+                      }`}
+                    />
+                    <span>نافس</span>
+                  </button>
+
+                  {openFreeNotes.length > 0 && (
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={onlyFree}
+                      onClick={handleShowFreeOnly}
+                      className={`inline-flex items-center gap-1 px-3 py-1.5 text-xs font-bold rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
+                        onlyFree
+                          ? 'bg-[#0F5C4D] border-[#0F5C4D] text-white'
+                          : 'bg-white border-[#E5E3DC] hover:border-[#0F5C4D] text-[#0F5C4D]'
+                      }`}
+                    >
+                      <Download className="w-3.5 h-3.5 shrink-0" />
+                      <span>مجاني ({openFreeNotes.length})</span>
+                    </button>
+                  )}
+                </div>
+
+                <div className="bg-white/90 border border-[#E5E3DC]/80 rounded-xl p-1.5 sm:p-2 flex flex-col lg:flex-row lg:items-center gap-1.5 sm:gap-2">
                   {/* Single Row Cascading Dropdowns: Semester -> Stage -> Grade -> Subject */}
                   <div className="grid grid-cols-4 lg:flex lg:items-center gap-1.5 sm:gap-2 flex-1 min-w-0">
                     <div className="relative min-w-0 lg:w-36">
@@ -1382,7 +1600,7 @@ function StorefrontApp() {
                         onChange={(e) =>
                           handleSemesterSelect(e.target.value as 'all' | 'first' | 'second')
                         }
-                        className="w-full appearance-none pr-2 pl-5 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] rounded-lg text-[11px] sm:text-xs font-semibold text-[#141413] truncate focus:outline-none focus:border-[#0F5C4D]"
+                        className="w-full appearance-none pr-2 pl-5 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC]/70 hover:border-[#D5D2C8] rounded-lg text-[11px] sm:text-xs font-semibold text-[#141413] truncate focus:outline-none focus:border-[#0F5C4D]"
                       >
                         <option value="all">كل الفصول</option>
                         {SEMESTERS.map((sem) => {
@@ -1404,7 +1622,7 @@ function StorefrontApp() {
                         aria-label="اختيار المرحلة"
                         value={selectedStage}
                         onChange={(e) => handleStageSelect(e.target.value as 'all' | StageId)}
-                        className="w-full appearance-none pr-2 pl-5 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] rounded-lg text-[11px] sm:text-xs font-semibold text-[#141413] truncate focus:outline-none focus:border-[#0F5C4D]"
+                        className="w-full appearance-none pr-2 pl-5 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC]/70 hover:border-[#D5D2C8] rounded-lg text-[11px] sm:text-xs font-semibold text-[#141413] truncate focus:outline-none focus:border-[#0F5C4D]"
                       >
                         <option value="all">كل المراحل</option>
                         {EDUCATION_STAGES.map((stage) => {
@@ -1433,7 +1651,7 @@ function StorefrontApp() {
                         aria-label="اختيار الصف"
                         value={selectedGrade}
                         onChange={(e) => handleGradeSelect(e.target.value)}
-                        className="w-full appearance-none pr-2 pl-5 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] rounded-lg text-[11px] sm:text-xs font-semibold text-[#141413] truncate focus:outline-none focus:border-[#0F5C4D]"
+                        className="w-full appearance-none pr-2 pl-5 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC]/70 hover:border-[#D5D2C8] rounded-lg text-[11px] sm:text-xs font-semibold text-[#141413] truncate focus:outline-none focus:border-[#0F5C4D]"
                       >
                         <option value="الكل">
                           {selectedStage === 'staff' ? 'ملفات الكادر' : 'كل الصفوف'}
@@ -1456,7 +1674,7 @@ function StorefrontApp() {
                         aria-label="اختيار المادة"
                         value={selectedSubject}
                         onChange={(e) => handleSubjectSelect(e.target.value)}
-                        className="w-full appearance-none pr-2 pl-5 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] rounded-lg text-[11px] sm:text-xs font-semibold text-[#141413] truncate focus:outline-none focus:border-[#0F5C4D]"
+                        className="w-full appearance-none pr-2 pl-5 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC]/70 hover:border-[#D5D2C8] rounded-lg text-[11px] sm:text-xs font-semibold text-[#141413] truncate focus:outline-none focus:border-[#0F5C4D]"
                       >
                         <option value="الكل">كل المواد</option>
                         {availableSubjects.map((subj) => {
@@ -1473,40 +1691,22 @@ function StorefrontApp() {
                     </div>
                   </div>
 
-                  {/* Desktop inline Nafis shortcut + search + code */}
+                  {/* Desktop search + code */}
                   <div className="hidden lg:flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={handleToggleNafis}
-                      aria-pressed={onlyNafis}
-                      title="عرض كل ملفات نافس"
-                      className={`inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
-                        onlyNafis
-                          ? 'bg-[#0F5C4D] border-[#0F5C4D] text-white'
-                          : 'bg-[#FAF9F6] border-[#E5E3DC] hover:border-[#0F5C4D] text-[#141413] hover:text-[#0F5C4D]'
-                      }`}
-                    >
-                      <Award
-                        className={`w-3.5 h-3.5 shrink-0 ${
-                          onlyNafis ? 'text-white' : 'text-[#0F5C4D]'
-                        }`}
-                      />
-                      <span>نافس</span>
-                    </button>
-                    <div className="relative w-44">
+                    <div className="relative w-52">
                       <Search className="w-3.5 h-3.5 text-[#5C5A54] absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                       <input
                         type="search"
                         value={searchTerm}
                         onChange={(e) => setSearchTerm(e.target.value)}
                         placeholder="بحث عن مذكرة..."
-                        className="w-full pr-8 pl-2.5 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] rounded-lg text-xs text-[#141413] placeholder:text-[#8E8B82] focus:outline-none focus:border-[#0F5C4D]"
+                        className="w-full pr-8 pl-2.5 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC]/70 rounded-lg text-xs text-[#141413] placeholder:text-[#8E8B82] focus:outline-none focus:border-[#0F5C4D]"
                       />
                     </div>
                     <button
                       type="button"
                       onClick={() => openCodeModal()}
-                      className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
+                      className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC]/70 hover:bg-[#F2EFE9] text-[#141413] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
                     >
                       <KeyRound className="w-3.5 h-3.5 text-[#0F5C4D]" />
                       <span>لدي كود تحميل</span>
@@ -1514,7 +1714,7 @@ function StorefrontApp() {
                   </div>
                 </div>
 
-                {/* Mobile & Tablet compact Search + Nafis Icon + Download Code strip */}
+                {/* Mobile & Tablet compact Search + Download Code strip */}
                 <div className="flex lg:hidden items-center gap-1.5">
                   <div className="relative flex-1 min-w-0">
                     <Search className="w-3.5 h-3.5 text-[#5C5A54] absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -1523,31 +1723,13 @@ function StorefrontApp() {
                       value={searchTerm}
                       onChange={(e) => setSearchTerm(e.target.value)}
                       placeholder="بحث عن مذكرة..."
-                      className="w-full pr-8 pl-2.5 py-1.5 bg-white border border-[#E5E3DC] rounded-lg text-xs text-[#141413] placeholder:text-[#8E8B82] focus:outline-none focus:border-[#0F5C4D]"
+                      className="w-full pr-8 pl-2.5 py-1.5 bg-white/95 border border-[#E5E3DC]/80 rounded-lg text-xs text-[#141413] placeholder:text-[#8E8B82] focus:outline-none focus:border-[#0F5C4D]"
                     />
                   </div>
                   <button
                     type="button"
-                    onClick={handleToggleNafis}
-                    aria-pressed={onlyNafis}
-                    title="عرض كل ملفات نافس"
-                    className={`inline-flex items-center justify-center gap-1 px-2.5 py-1.5 text-xs font-bold rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
-                      onlyNafis
-                        ? 'bg-[#0F5C4D] border-[#0F5C4D] text-white'
-                        : 'bg-white border-[#E5E3DC] hover:border-[#0F5C4D] text-[#141413] hover:text-[#0F5C4D]'
-                    }`}
-                  >
-                    <Award
-                      className={`w-3.5 h-3.5 shrink-0 ${
-                        onlyNafis ? 'text-white' : 'text-[#0F5C4D]'
-                      }`}
-                    />
-                    <span>نافس</span>
-                  </button>
-                  <button
-                    type="button"
                     onClick={() => openCodeModal()}
-                    className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 bg-white border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 bg-white/95 border border-[#E5E3DC]/80 hover:bg-[#F2EFE9] text-[#141413] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
                   >
                     <KeyRound className="w-3.5 h-3.5 text-[#0F5C4D]" />
                     <span>لدي كود تحميل</span>
@@ -1599,12 +1781,12 @@ function StorefrontApp() {
                 })()}
               </div>
 
-              {/* Slim 3-Step Instant PDF Purchase Reassurance Above Grid */}
+              {/* Slim 3-Step Reassurance + Top Bundle Discount Jump Shortcut */}
               {!isCurrentSelectionClosed && (
                 <div className="mb-3 bg-[#FAF9F6] border border-[#E5E3DC] rounded-lg px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#5C5A54]">
                   <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
                     <span className="font-bold text-[#141413]">طريقة الشراء:</span>
-                    <span>1. عاين مجاناً أو أضف للسلة</span>
+                    <span>1. تصفّح مجاناً أو أضف للسلة</span>
                     <span aria-hidden="true">·</span>
                     <span>2. أكّد عبر واتساب</span>
                     <span aria-hidden="true">·</span>
@@ -1612,20 +1794,37 @@ function StorefrontApp() {
                       3. أدخل الكود وحمّل PDF فوراً
                     </span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => openCodeModal()}
-                    className="hidden sm:inline-flex items-center gap-1 font-bold text-[#0F5C4D] hover:underline whitespace-nowrap shrink-0"
-                  >
-                    <KeyRound className="w-3 h-3" />
-                    <span>حمّل مذكرتك بالكود</span>
-                  </button>
+                  <div className="flex items-center gap-3 shrink-0">
+                    {readyBundles.length > 0 && !searchTerm.trim() && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          document
+                            .getElementById('ready-bundles')
+                            ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                        }}
+                        className="inline-flex items-center gap-1 font-bold text-[#0F5C4D] hover:underline whitespace-nowrap shrink-0"
+                      >
+                        <span>الباقات المخفضة ({readyBundles.length})</span>
+                        <ChevronDown className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => openCodeModal()}
+                      className="hidden sm:inline-flex items-center gap-1 font-bold text-[#141413] hover:text-[#0F5C4D] hover:underline whitespace-nowrap shrink-0"
+                    >
+                      <KeyRound className="w-3 h-3 text-[#0F5C4D]" />
+                      <span>حمّل مذكرتك بالكود</span>
+                    </button>
+                  </div>
                 </div>
               )}
 
               {/* Slim Free Trial Spotlight (shown on main unfiltered view when free notes exist) */}
               {!isCurrentSelectionClosed &&
                 !loadingCatalog &&
+                !onlyFeatured &&
                 !onlyNafis &&
                 !onlyFree &&
                 !searchTerm.trim() &&
@@ -1659,7 +1858,7 @@ function StorefrontApp() {
                         onClick={() => handleOpenPreviewNote(openFreeNotes[0])}
                         className="text-[11px] font-bold text-[#0F5C4D] hover:underline whitespace-nowrap shrink-0"
                       >
-                        معاينة وتحميل
+                        تصفّح وتحميل
                       </button>
                     )}
                   </div>
@@ -1709,6 +1908,27 @@ function StorefrontApp() {
                 </div>
               ) : (
               <>
+                {onlyFeatured && (
+                  <div className="mb-3 flex items-center justify-between gap-2 px-1 text-xs">
+                    <div className="flex items-center gap-1.5 font-bold text-[#141413]">
+                      <Star className="w-4 h-4 fill-amber-500 text-amber-500 shrink-0" />
+                      <span>المذكرات الأكثر طلباً</span>
+                      <span className="text-[#5C5A54] font-normal font-mono-num">
+                        ({filteredNotes.length})
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOnlyFeatured(false);
+                        commitStoreNav({ onlyFeatured: false }, 'push');
+                      }}
+                      className="text-[11px] font-semibold text-[#0F5C4D] hover:underline whitespace-nowrap shrink-0"
+                    >
+                      عرض كل المذكرات
+                    </button>
+                  </div>
+                )}
                 {onlyNafis && (
                   <div className="mb-3 flex items-center justify-between gap-2 px-1 text-xs">
                     <div className="flex items-center gap-1.5 font-bold text-[#141413]">
@@ -1754,7 +1974,6 @@ function StorefrontApp() {
               {/* Compact Mini Note Cards Grid */}
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4">
                 {filteredNotes.map((note) => {
-                  const noteWaUrl = buildWhatsAppUrl(note, settings);
                   const isInCart = cartNotes.some((c) => c.id === note.id);
                   const hasDiscount =
                     typeof note.originalPrice === 'number' && note.originalPrice > note.price;
@@ -1764,29 +1983,47 @@ function StorefrontApp() {
                       )
                     : 0;
                   const displayCover = getNoteDisplayCover(note, resolvedCovers);
+                  const previewLabel = getCardPreviewLabel(note);
+                  const canDownloadFree =
+                    note.price === 0 && Boolean(note.freeDownloadUrl || note.hasDriveSource);
 
                   return (
                     <article
                       key={note.id}
-                      className="group bg-white border border-[#E5E3DC] rounded-lg overflow-hidden flex flex-col transition-transform duration-200 hover:-translate-y-0.5 hover:shadow-sm"
+                      className={`group bg-white rounded-lg overflow-hidden flex flex-col transition-all duration-200 hover:-translate-y-0.5 hover:shadow-sm border ${
+                        note.isFeatured
+                          ? 'border-amber-300/80 hover:border-amber-400'
+                          : 'border-[#E5E3DC]/90 hover:border-[#D5D2C8]'
+                      }`}
                     >
                       <button
                         type="button"
                         onClick={() => handleOpenPreviewNote(note)}
-                        className="relative h-36 sm:h-40 w-full bg-[#F2EFE9] p-1.5 overflow-hidden flex items-center justify-center focus:outline-none"
+                        className={`relative h-36 sm:h-40 w-full p-2.5 sm:p-3 overflow-hidden flex items-center justify-center focus:outline-none ${
+                          note.isFeatured ? 'bg-[#FDFBF4]' : 'bg-[#F2EFE9]'
+                        }`}
                       >
                         <img
                           src={displayCover}
                           alt={note.title}
                           referrerPolicy="no-referrer"
                           draggable={false}
-                          className="w-full h-full object-contain rounded-sm transition-transform duration-300 group-hover:scale-[1.03]"
+                          className="w-auto max-w-full h-full object-contain rounded-[3px] border border-[#E5E3DC]/90 bg-white booklet-cover-shadow transition-transform duration-300 group-hover:scale-[1.03]"
                         />
-                        {hasDiscount && discountPct > 0 && (
+                        {note.price === 0 ? (
+                          <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 bg-[#0F5C4D] text-white text-[10px] font-bold rounded">
+                            مجاني
+                          </span>
+                        ) : hasDiscount && discountPct > 0 ? (
                           <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 bg-[#0F5C4D] text-white text-[10px] font-bold rounded font-mono-num">
                             -{discountPct}%
                           </span>
-                        )}
+                        ) : isNafisNote(note) ? (
+                          <span className="absolute top-1.5 right-1.5 inline-flex items-center gap-1 px-1.5 py-0.5 bg-[#141413]/90 text-white text-[10px] font-bold rounded">
+                            <Award className="w-2.5 h-2.5 text-amber-400 shrink-0" />
+                            <span>نافس</span>
+                          </span>
+                        ) : null}
                         {note.isFeatured && (
                           <span className="absolute top-1.5 left-1.5 inline-flex items-center gap-1 px-1.5 py-0.5 bg-white/95 border border-amber-300 text-[#141413] text-[10px] font-bold rounded shadow-xs">
                             <Star className="w-3 h-3 fill-amber-500 text-amber-500 shrink-0" />
@@ -1841,75 +2078,62 @@ function StorefrontApp() {
                             </span>
                           </div>
 
-                          <div className="grid grid-cols-2 gap-1.5">
+                          <div className="space-y-1.5">
                             <button
                               type="button"
                               onClick={() => handleOpenPreviewNote(note)}
-                              className="inline-flex items-center justify-center gap-1 px-1.5 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap"
+                              className={`w-full inline-flex items-center justify-center gap-1.5 px-2 py-1.5 text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap ${
+                                note.price === 0 && !canDownloadFree
+                                  ? 'bg-[#0F5C4D] hover:bg-[#0A4237] text-white'
+                                  : 'bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413]'
+                              }`}
                             >
-                              <Eye className="w-3 h-3 shrink-0" />
-                              <span>معاينة</span>
+                              <Eye className="w-3.5 h-3.5 shrink-0" />
+                              <span>{previewLabel}</span>
                             </button>
 
-                            {note.price === 0 && (note.freeDownloadUrl || note.hasDriveSource) ? (
+                            {canDownloadFree ? (
                               <button
                                 type="button"
                                 onClick={() => handleFreeDownload(note)}
                                 disabled={downloadingNoteId === note.id}
-                                className="inline-flex items-center justify-center gap-1 px-1.5 py-1.5 bg-[#0F5C4D] hover:bg-[#0A4237] disabled:opacity-60 text-white text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap"
+                                className="w-full inline-flex items-center justify-center gap-1.5 px-2 py-1.5 bg-[#0F5C4D] hover:bg-[#0A4237] disabled:opacity-60 text-white text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap"
                               >
                                 {downloadingNoteId === note.id ? (
-                                  <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
                                 ) : (
-                                  <Download className="w-3 h-3 shrink-0" />
+                                  <Download className="w-3.5 h-3.5 shrink-0" />
                                 )}
-                                <span>{downloadingNoteId === note.id ? 'جارٍ التحميل' : 'تحميل'}</span>
+                                <span>
+                                  {downloadingNoteId === note.id
+                                    ? 'جارٍ التحميل...'
+                                    : 'تحميل مجاني'}
+                                </span>
                               </button>
-                            ) : note.price === 0 ? (
+                            ) : note.price > 0 ? (
                               <button
                                 type="button"
-                                onClick={() => handleOpenPreviewNote(note)}
-                                className="inline-flex items-center justify-center gap-1 px-1.5 py-1.5 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap"
+                                onClick={() => toggleCartNote(note)}
+                                className={`w-full inline-flex items-center justify-center gap-1.5 px-2 py-1.5 text-[11px] font-semibold rounded-md border transition-colors whitespace-nowrap ${
+                                  isInCart
+                                    ? 'bg-[#0F5C4D]/10 border-[#0F5C4D] text-[#0F5C4D]'
+                                    : 'bg-[#0F5C4D] border-[#0F5C4D] hover:bg-[#0A4237] text-white'
+                                }`}
                               >
-                                <Eye className="w-3 h-3 shrink-0" />
-                                <span>فتح</span>
+                                {isInCart ? (
+                                  <>
+                                    <Check className="w-3.5 h-3.5 shrink-0" />
+                                    <span>في السلة</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <ShoppingCart className="w-3.5 h-3.5 shrink-0" />
+                                    <span>أضف للسلة</span>
+                                  </>
+                                )}
                               </button>
-                            ) : (
-                              <a
-                                href={noteWaUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center justify-center gap-1 px-1.5 py-1.5 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap"
-                              >
-                                <MessageCircle className="w-3 h-3 shrink-0" />
-                                <span>شراء مباشر</span>
-                              </a>
-                            )}
+                            ) : null}
                           </div>
-
-                          {note.price > 0 && (
-                            <button
-                              type="button"
-                              onClick={() => toggleCartNote(note)}
-                              className={`w-full inline-flex items-center justify-center gap-1.5 px-2 py-1.5 text-[11px] font-semibold rounded-md border transition-colors ${
-                                isInCart
-                                  ? 'bg-[#0F5C4D]/10 border-[#0F5C4D] text-[#0F5C4D]'
-                                  : 'bg-[#FAF9F6] border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413]'
-                              }`}
-                            >
-                              {isInCart ? (
-                                <>
-                                  <Check className="w-3 h-3 shrink-0" />
-                                  <span>في السلة</span>
-                                </>
-                              ) : (
-                                <>
-                                  <ShoppingCart className="w-3 h-3 shrink-0" />
-                                  <span>أضف للسلة</span>
-                                </>
-                              )}
-                            </button>
-                          )}
                         </div>
                       </div>
                     </article>
@@ -1924,7 +2148,10 @@ function StorefrontApp() {
                 !loadingCatalog &&
                 !searchTerm.trim() &&
                 readyBundles.length > 0 && (
-                  <div className="mt-8 pt-6 border-t border-[#E5E3DC] space-y-4">
+                  <div
+                    id="ready-bundles"
+                    className="mt-8 pt-6 border-t border-[#E5E3DC] space-y-4 scroll-mt-4"
+                  >
                     <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 px-0.5">
                       <div>
                         <span className="block text-[11px] font-bold text-[#0F5C4D] mb-0.5">
@@ -1953,10 +2180,18 @@ function StorefrontApp() {
                         return (
                           <article
                             key={bundle.key}
-                            className="group bg-white border border-[#E5E3DC] rounded-xl overflow-hidden flex flex-col justify-between transition-all duration-200 hover:-translate-y-0.5 hover:border-[#0F5C4D]/40 hover:shadow-sm"
+                            className={`group bg-white rounded-xl overflow-hidden flex flex-col justify-between transition-all duration-200 hover:-translate-y-0.5 hover:shadow-sm border ${
+                              bundle.customBundle?.isFeatured
+                                ? 'border-amber-300/80 hover:border-amber-400'
+                                : 'border-[#E5E3DC]/90 hover:border-[#0F5C4D]/40'
+                            }`}
                           >
                             {/* Top Visual Cover Stack Showcase */}
-                            <div className="bg-[#F2EFE9]/80 border-b border-[#E5E3DC] px-4 pt-3.5 pb-4">
+                            <div
+                              className={`border-b border-[#E5E3DC]/80 px-4 pt-3.5 pb-4 ${
+                                bundle.customBundle?.isFeatured ? 'bg-[#FDFBF4]' : 'bg-[#F2EFE9]/80'
+                              }`}
+                            >
                               <div className="flex items-center justify-between gap-2 mb-3">
                                 <span className="text-[11px] font-semibold text-[#5C5A54] truncate font-mono-num">
                                   {bundle.stageLabel ? `${bundle.stageLabel} · ` : ''}
@@ -2149,16 +2384,70 @@ function StorefrontApp() {
       )}
 
       {/* Store Mission Note */}
-      <footer className="border-t border-[#E5E3DC]/80">
-        <div className="max-w-6xl mx-auto px-3 sm:px-6 py-4 text-center">
+      <footer
+        className={`border-t border-[#E5E3DC]/80 ${
+          viewMode === 'store' &&
+          !settings.isStoreClosed &&
+          cartNotes.length > 0 &&
+          !showCartModal &&
+          !previewNote &&
+          !showCodeModal &&
+          !freeDownloadModal
+            ? 'pb-14 md:pb-0'
+            : ''
+        }`}
+      >
+        <div className="max-w-6xl mx-auto px-3 sm:px-6 py-3.5 text-center">
           <p
             onClick={handleSecretFooterTap}
-            className="max-w-2xl mx-auto text-xs text-[#5C5A54] leading-relaxed select-none cursor-default"
+            className="text-[11px] sm:text-xs text-[#5C5A54] select-none cursor-default truncate"
           >
-            هدفنا تقديم مذكرات وملخصات تعليمية واضحة ومرتبة تساعد الطلاب على الفهم السريع والتفوق الدراسي، وتعين أولياء الأمور والمعلمين في المتابعة والمراجعة.
+            هدفنا تبسيط المذاكرة ومساعدة الطالب على التفوق.
           </p>
         </div>
       </footer>
+
+      {/* Slim Floating Mobile Bottom Cart Bar */}
+      {viewMode === 'store' &&
+        !settings.isStoreClosed &&
+        cartNotes.length > 0 &&
+        !showCartModal &&
+        !previewNote &&
+        !showCodeModal &&
+        !freeDownloadModal && (
+          <div className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-sm border-t border-[#E5E3DC] shadow-[0_-4px_16px_rgba(20,20,19,0.08)] px-3 py-2">
+            <div className="max-w-6xl mx-auto flex items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-8 h-8 rounded-lg bg-[#0F5C4D]/10 text-[#0F5C4D] flex items-center justify-center shrink-0">
+                  <ShoppingCart className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#141413] leading-tight">
+                    <span className="font-mono-num">{cartNotes.length}</span>
+                    <span>{cartNotes.length === 1 ? 'مذكرة' : 'مذكرات'}</span>
+                    <span className="text-[#8E8B82]">·</span>
+                    <span className="text-[#0F5C4D] font-mono-num">
+                      {cartPricing.finalTotal} {settings.currency}
+                    </span>
+                  </div>
+                  {cartPricing.totalSavings > 0 && (
+                    <div className="text-[10px] font-semibold text-[#0F5C4D] truncate font-mono-num">
+                      وفّرت {cartPricing.totalSavings} {settings.currency}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={openCartModal}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-bold rounded-lg transition-colors whitespace-nowrap shrink-0"
+              >
+                <span>عرض السلة</span>
+              </button>
+            </div>
+          </div>
+        )}
 
       {/* Protected Full-Image 7-Page Flipbook Modal */}
       {previewNote && (

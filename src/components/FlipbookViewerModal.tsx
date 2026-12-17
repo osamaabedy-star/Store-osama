@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   CheckCircle2,
@@ -13,16 +13,24 @@ import {
   ShieldCheck,
   ShoppingCart,
   Star,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import { collection, getDocs, limit, orderBy, query } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import {
+  computeForwardCurlFrame,
+  type CurlCorner,
+  type CurlPoint,
+} from '../lib/arabicPageCurl';
 import {
   downloadFreeNote,
   redeemBundleSingleItem,
   redeemDownloadCode,
   type RedeemResult,
 } from '../lib/downloadCode';
+import { playPageFlipSound, prewarmPageFlipSounds } from '../lib/pageFlipSound';
 import { buildWhatsAppUrl } from '../lib/whatsapp';
 import {
   FIELD_LIMITS,
@@ -38,6 +46,134 @@ interface FlipbookViewerModalProps {
   onClose: () => void;
   isInCart?: boolean;
   onToggleCart?: (note: StudyNote) => void;
+}
+
+type BookSlot =
+  | { kind: 'page'; src: string; pageNumber: number }
+  | { kind: 'locked-cover' }
+  | { kind: 'free-back' };
+
+interface ActiveCurlState {
+  fromIndex: number;
+  toIndex: number;
+  direction: 'next' | 'prev';
+  corner: CurlCorner;
+  pos: CurlPoint;
+  isHoverPeek?: boolean;
+}
+
+interface PointerDragState {
+  pointerId: number;
+  startX: number;
+  startY: number;
+  direction: 'next' | 'prev';
+  corner: CurlCorner;
+  toIndex: number;
+  moved: boolean;
+  startTime: number;
+  grabbedCorner: boolean;
+}
+
+function easeOutCubic(t: number): number {
+  return 1 - Math.pow(1 - t, 3);
+}
+
+function easeInOutQuad(t: number): number {
+  return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+}
+
+function computeBookDimensions(): { width: number; height: number } {
+  if (typeof window === 'undefined') {
+    return { width: 380, height: 537 };
+  }
+  const viewportH = window.innerHeight;
+  const viewportW = window.innerWidth;
+  const targetH = Math.max(330, Math.min(575, viewportH - 250));
+  const maxAllowedW = Math.max(240, viewportW - 56);
+  const targetW = Math.min(Math.round(targetH / 1.414), maxAllowedW);
+  const finalH = Math.round(targetW * 1.414);
+  return { width: targetW, height: finalH };
+}
+
+function BookSlotFace({
+  slot,
+  noteTitle,
+  notePageCount,
+}: {
+  slot: BookSlot;
+  noteTitle: string;
+  notePageCount: number;
+}) {
+  if (slot.kind === 'page') {
+    return (
+      <div className="book-rtl-page-surface overflow-hidden">
+        <img
+          src={slot.src}
+          alt={`صفحة ${slot.pageNumber} من ${noteTitle}`}
+          referrerPolicy="no-referrer"
+          draggable={false}
+          className="w-full h-full object-contain bg-[#FCFBF7] pointer-events-none select-none"
+        />
+        <span className="pointer-events-none select-none absolute bottom-1.5 inset-x-0 text-center text-[10px] font-mono-num text-[#8E8B82]/85">
+          {slot.pageNumber}
+        </span>
+      </div>
+    );
+  }
+
+  if (slot.kind === 'locked-cover') {
+    return (
+      <div
+        dir="rtl"
+        className="w-full h-full bg-[#141413] text-white flex flex-col items-center justify-center p-6 text-center select-none"
+      >
+        <div className="w-12 h-12 rounded-full bg-white/10 text-amber-300 flex items-center justify-center mb-3">
+          <Lock className="w-5 h-5" />
+        </div>
+        <p className="text-base font-extrabold mb-1">انتهت صفحات المعاينة المجانية</p>
+        <p className="text-xs text-white/75">المذكرة الكاملة: {notePageCount} صفحة</p>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      dir="rtl"
+      className="w-full h-full bg-[#0F5C4D] text-white flex flex-col items-center justify-center p-6 text-center select-none"
+    >
+      <p className="text-base font-extrabold mb-1.5">نهاية المعاينة</p>
+      <p className="text-xs text-white/80">
+        هذه المذكرة مجانية بالكامل — يمكنك تحميل ملف PDF من الزر بالأسفل
+      </p>
+    </div>
+  );
+}
+
+function CurledLeafBackFace({
+  slot,
+}: {
+  slot: BookSlot;
+}) {
+  return (
+    <div className="relative w-full h-full book-leaf-paper-back overflow-hidden select-none">
+      {slot.kind === 'page' && (
+        <img
+          src={slot.src}
+          alt=""
+          aria-hidden="true"
+          referrerPolicy="no-referrer"
+          draggable={false}
+          className="w-full h-full object-contain opacity-[0.09] blur-[1px] pointer-events-none select-none"
+        />
+      )}
+      {slot.kind === 'locked-cover' && (
+        <div className="w-full h-full bg-gradient-to-br from-[#2A2927] via-[#1F1E1C] to-[#141413]" />
+      )}
+      {slot.kind === 'free-back' && (
+        <div className="w-full h-full bg-gradient-to-br from-[#136D5B] to-[#0B4A3E]" />
+      )}
+    </div>
+  );
 }
 
 export function FlipbookViewerModal({
@@ -58,8 +194,35 @@ export function FlipbookViewerModal({
   const [pages, setPages] = useState<string[]>((note.samplePages || []).slice(0, maxVisiblePages));
   const [loading, setLoading] = useState(!note.samplePages?.length);
   const [loadError, setLoadError] = useState('');
+
+  // Natural Arabic book reading index (0 = Page 1, 1 = Page 2, ...)
   const [currentIndex, setCurrentIndex] = useState(0);
-  const touchStartX = useRef<number | null>(null);
+  const currentIndexRef = useRef(0);
+  currentIndexRef.current = currentIndex;
+
+  const [activeCurl, setActiveCurl] = useState<ActiveCurlState | null>(null);
+  const activeCurlRef = useRef<ActiveCurlState | null>(null);
+  activeCurlRef.current = activeCurl;
+
+  const [showPaywallPanel, setShowPaywallPanel] = useState(false);
+
+  const [bookDimensions, setBookDimensions] = useState(computeBookDimensions);
+
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(() => {
+    try {
+      return typeof window === 'undefined' || window.localStorage.getItem('store_flip_sound') !== 'false';
+    } catch {
+      return true;
+    }
+  });
+  const soundEnabledRef = useRef(soundEnabled);
+  soundEnabledRef.current = soundEnabled;
+
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const dragRef = useRef<PointerDragState | null>(null);
+  const lastSoundAtRef = useRef<number>(0);
+  const paywallTimerRef = useRef<number | null>(null);
 
   const [showCodeBox, setShowCodeBox] = useState(false);
   const [codeInput, setCodeInput] = useState('');
@@ -77,6 +240,28 @@ export function FlipbookViewerModal({
   const [copiedNoteLink, setCopiedNoteLink] = useState(false);
 
   const waUrl = buildWhatsAppUrl(note, settings);
+
+  // Keep dimensions responsive on window resize
+  useEffect(() => {
+    const handleResize = () => {
+      setBookDimensions(computeBookDimensions());
+    };
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
+  // Preload real book page-flip audio clips on viewer open
+  useEffect(() => {
+    prewarmPageFlipSounds();
+    return () => {
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+      }
+      if (paywallTimerRef.current !== null) {
+        window.clearTimeout(paywallTimerRef.current);
+      }
+    };
+  }, []);
 
   const handleCopyNoteLink = async () => {
     if (typeof window === 'undefined' || note.isSample) return;
@@ -131,23 +316,508 @@ export function FlipbookViewerModal({
     };
   }, [note, maxVisiblePages]);
 
-  const remainingPages = Math.max(0, note.pageCount - pages.length);
-  const totalSlides = isFree ? Math.max(1, pages.length) : pages.length + 1;
-  const isLockedSlide = !isFree && currentIndex >= pages.length;
+  const bookSlots = useMemo<BookSlot[]>(() => {
+    if (pages.length === 0) return [];
+    const list: BookSlot[] = pages.map((src, idx) => ({
+      kind: 'page',
+      src,
+      pageNumber: idx + 1,
+    }));
+
+    if (!isFree) {
+      list.push({ kind: 'locked-cover' });
+    } else if (list.length === 1) {
+      list.push({ kind: 'free-back' });
+    }
+
+    return list;
+  }, [isFree, pages]);
+
+  // Reset stage cleanly when note slots reload
+  useEffect(() => {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    setActiveCurl(null);
+    setCurrentIndex(0);
+    setShowPaywallPanel(false);
+  }, [bookSlots.length, note.id]);
+
+  const triggerFlipSound = useCallback((dir: 'next' | 'prev' = 'next') => {
+    if (!soundEnabledRef.current) return;
+    const now = Date.now();
+    if (now - lastSoundAtRef.current < 160) return;
+    lastSoundAtRef.current = now;
+    playPageFlipSound(dir);
+  }, []);
+
+  const schedulePaywallIfLocked = useCallback(
+    (landedIndex: number) => {
+      if (paywallTimerRef.current !== null) {
+        window.clearTimeout(paywallTimerRef.current);
+        paywallTimerRef.current = null;
+      }
+
+      const landedSlot = bookSlots[landedIndex];
+      if (!isFree && landedSlot?.kind === 'locked-cover') {
+        paywallTimerRef.current = window.setTimeout(() => {
+          setShowPaywallPanel(true);
+          paywallTimerRef.current = null;
+        }, 320);
+      } else {
+        setShowPaywallPanel(false);
+      }
+    },
+    [bookSlots, isFree]
+  );
+
+  const stopRunningAnimation = useCallback(
+    (commitIfHalfway = true) => {
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+      const inFlight = activeCurlRef.current;
+      if (inFlight && !inFlight.isHoverPeek && commitIfHalfway) {
+        setCurrentIndex(inFlight.toIndex);
+        currentIndexRef.current = inFlight.toIndex;
+        schedulePaywallIfLocked(inFlight.toIndex);
+      }
+      setActiveCurl(null);
+      activeCurlRef.current = null;
+    },
+    [schedulePaywallIfLocked]
+  );
+
+  /**
+   * Animates a symmetric curved paper fold from `startPos` -> `endPos`.
+   * Both 'next' (Left -> Right curl) and 'prev' (Right -> Left curl) share the exact same
+   * continuous 60fps curved page-curl geometry and parabolic corner arc.
+   */
+  const runCurlAnimation = useCallback(
+    ({
+      fromIndex,
+      toIndex,
+      direction,
+      corner,
+      startPos,
+      endPos,
+      commitOnEnd,
+      durationMs = 540,
+      arcLift = true,
+    }: {
+      fromIndex: number;
+      toIndex: number;
+      direction: 'next' | 'prev';
+      corner: CurlCorner;
+      startPos: CurlPoint;
+      endPos: CurlPoint;
+      commitOnEnd: boolean;
+      durationMs?: number;
+      arcLift?: boolean;
+    }) => {
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+
+      const prefersReducedMotion =
+        typeof window !== 'undefined' &&
+        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+      if (prefersReducedMotion) {
+        if (commitOnEnd) {
+          setCurrentIndex(toIndex);
+          currentIndexRef.current = toIndex;
+          schedulePaywallIfLocked(toIndex);
+        }
+        setActiveCurl(null);
+        activeCurlRef.current = null;
+        return;
+      }
+
+      const { height } = bookDimensions;
+      const startTime = performance.now();
+      const easing = arcLift ? easeInOutQuad : easeOutCubic;
+
+      const tick = (now: number) => {
+        const rawT = Math.min(1, (now - startTime) / durationMs);
+        const t = easing(rawT);
+
+        const x = startPos.x + (endPos.x - startPos.x) * t;
+        const arcOffset = arcLift
+          ? (corner === 'bottom' ? -1 : 1) * Math.sin(rawT * Math.PI) * (height * 0.085)
+          : 0;
+        const y = startPos.y + (endPos.y - startPos.y) * t + arcOffset;
+
+        const nextCurl: ActiveCurlState = {
+          fromIndex,
+          toIndex,
+          direction,
+          corner,
+          pos: { x, y },
+          isHoverPeek: false,
+        };
+        setActiveCurl(nextCurl);
+        activeCurlRef.current = nextCurl;
+
+        if (rawT < 1) {
+          rafRef.current = requestAnimationFrame(tick);
+        } else {
+          rafRef.current = null;
+          if (commitOnEnd) {
+            setCurrentIndex(toIndex);
+            currentIndexRef.current = toIndex;
+            schedulePaywallIfLocked(toIndex);
+          }
+          setActiveCurl(null);
+          activeCurlRef.current = null;
+        }
+      };
+
+      rafRef.current = requestAnimationFrame(tick);
+    },
+    [bookDimensions, schedulePaywallIfLocked]
+  );
+
+  const maxNavIndex = isFree ? Math.max(0, pages.length - 1) : bookSlots.length - 1;
+  const isAtStart = currentIndex <= 0;
+  const isAtEnd = currentIndex >= maxNavIndex;
+
+  const animateFlipToIndex = useCallback(
+    (targetIdx: number, corner: CurlCorner = 'bottom', customStartPos?: CurlPoint) => {
+      const clamped = Math.max(0, Math.min(maxNavIndex, targetIdx));
+      if (clamped === currentIndexRef.current && !activeCurlRef.current) return;
+
+      // Commit any previous flying sheet cleanly before launching the next
+      if (activeCurlRef.current && !activeCurlRef.current.isHoverPeek && !customStartPos) {
+        stopRunningAnimation(true);
+      }
+
+      const fromIdx = currentIndexRef.current;
+      if (clamped === fromIdx) return;
+
+      const direction: 'next' | 'prev' = clamped > fromIdx ? 'next' : 'prev';
+      setShowPaywallPanel(false);
+      triggerFlipSound(direction);
+
+      const { width, height } = bookDimensions;
+      const topMargin = Math.max(20, height * 0.1);
+      const startPos = customStartPos || {
+        x: width - Math.max(14, topMargin * 0.4),
+        y: corner === 'bottom' ? height - topMargin : topMargin,
+      };
+      const endPos = {
+        x: -width + 3,
+        y: corner === 'bottom' ? height - 1 : 1,
+      };
+
+      const remainingDistanceRatio = Math.max(
+        0.28,
+        Math.min(1, Math.abs(startPos.x - endPos.x) / (width * 2))
+      );
+
+      runCurlAnimation({
+        fromIndex: fromIdx,
+        toIndex: clamped,
+        direction,
+        corner,
+        startPos,
+        endPos,
+        commitOnEnd: true,
+        durationMs: Math.round(540 * (customStartPos ? remainingDistanceRatio : 1)),
+        arcLift: !customStartPos,
+      });
+    },
+    [bookDimensions, maxNavIndex, runCurlAnimation, stopRunningAnimation, triggerFlipSound]
+  );
+
+  const flipToNextPage = useCallback(
+    (corner: CurlCorner = 'bottom') => {
+      if (currentIndexRef.current >= maxNavIndex) return;
+      animateFlipToIndex(currentIndexRef.current + 1, corner);
+    },
+    [animateFlipToIndex, maxNavIndex]
+  );
+
+  const flipToPrevPage = useCallback(
+    (corner: CurlCorner = 'bottom') => {
+      if (showPaywallPanel) {
+        setShowPaywallPanel(false);
+      }
+      if (currentIndexRef.current <= 0) return;
+      animateFlipToIndex(currentIndexRef.current - 1, corner);
+    },
+    [animateFlipToIndex, showPaywallPanel]
+  );
+
+  const openLockedPaywall = useCallback(() => {
+    if (isFree) return;
+    const lockedIdx = pages.length;
+    if (currentIndexRef.current < lockedIdx) {
+      animateFlipToIndex(lockedIdx, 'bottom');
+    } else {
+      setShowPaywallPanel(true);
+    }
+  }, [animateFlipToIndex, isFree, pages.length]);
+
+  const toggleFlipSound = () => {
+    setSoundEnabled((prev) => {
+      const next = !prev;
+      soundEnabledRef.current = next;
+      try {
+        window.localStorage.setItem('store_flip_sound', next ? 'true' : 'false');
+      } catch {
+        // Ignore storage errors
+      }
+      if (next) {
+        playPageFlipSound('next');
+      }
+      return next;
+    });
+  };
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') {
+        if (e.key === 'Escape') onClose();
+        return;
+      }
       if (e.key === 'Escape') {
         onClose();
       } else if (e.key === 'ArrowLeft') {
-        setCurrentIndex((prev) => Math.min(totalSlides - 1, prev + 1));
+        flipToNextPage('bottom');
       } else if (e.key === 'ArrowRight') {
-        setCurrentIndex((prev) => Math.max(0, prev - 1));
+        flipToPrevPage('bottom');
       }
     }
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose, totalSlides]);
+  }, [flipToNextPage, flipToPrevPage, onClose]);
+
+  // Pointer interaction on the Arabic book stage (corner hover peek + live corner drag + click-to-flip)
+  const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (loading || bookSlots.length === 0) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+
+    const stage = stageRef.current;
+    if (!stage) return;
+
+    const rect = stage.getBoundingClientRect();
+    const screenX = e.clientX - rect.left;
+    const screenY = e.clientY - rect.top;
+    const { width, height } = bookDimensions;
+
+    const direction: 'next' | 'prev' = screenX < width / 2 ? 'next' : 'prev';
+    if (direction === 'next' && currentIndexRef.current >= maxNavIndex) return;
+    if (direction === 'prev' && currentIndexRef.current <= 0) return;
+
+    const toIndex =
+      direction === 'next' ? currentIndexRef.current + 1 : currentIndexRef.current - 1;
+    const corner: CurlCorner = screenY >= height / 2 ? 'bottom' : 'top';
+    const grabbedCorner =
+      (direction === 'next' && screenX < width * 0.28) ||
+      (direction === 'prev' && screenX > width * 0.72);
+
+    dragRef.current = {
+      pointerId: e.pointerId,
+      startX: screenX,
+      startY: screenY,
+      direction,
+      corner,
+      toIndex,
+      moved: false,
+      startTime: performance.now(),
+      grabbedCorner,
+    };
+  };
+
+  const handleStagePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const stage = stageRef.current;
+    if (!stage || loading || bookSlots.length === 0) return;
+
+    const rect = stage.getBoundingClientRect();
+    const screenX = e.clientX - rect.left;
+    const screenY = e.clientY - rect.top;
+    const { width, height } = bookDimensions;
+
+    const drag = dragRef.current;
+    if (drag && drag.pointerId === e.pointerId) {
+      const dx = screenX - drag.startX;
+      const dy = screenY - drag.startY;
+
+      if (!drag.moved) {
+        if (Math.hypot(dx, dy) < 8) return;
+        // Let vertical scrolling pass naturally on touch if user wasn't swiping horizontally
+        if (!drag.grabbedCorner && e.pointerType === 'touch' && Math.abs(dy) > Math.abs(dx) * 1.25) {
+          dragRef.current = null;
+          return;
+        }
+        drag.moved = true;
+        stopRunningAnimation(false);
+        try {
+          stage.setPointerCapture(e.pointerId);
+        } catch {
+          // Ignore pointer capture errors
+        }
+      }
+
+      // Compute canonical fold coordinates so left-pull (next) & right-pull (prev) feel 1:1
+      let posX: number;
+      if (drag.direction === 'next') {
+        // Dragging Left -> Right: finger at screenX maps to canonical pos.x = width - effectiveX
+        const effectiveX = drag.grabbedCorner
+          ? Math.max(8, screenX)
+          : Math.max(12, 24 + Math.max(0, dx) * 1.65);
+        posX = width - effectiveX;
+      } else {
+        // Dragging Right -> Left: finger at screenX maps directly to canonical pos.x
+        const effectiveX = drag.grabbedCorner
+          ? Math.min(width - 8, screenX)
+          : Math.min(width - 12, width - 24 - Math.max(0, -dx) * 1.65);
+        posX = effectiveX;
+      }
+
+      const clampedPos: CurlPoint = {
+        x: Math.max(-width + 4, Math.min(width - 6, posX)),
+        y: Math.max(10, Math.min(height - 10, screenY)),
+      };
+
+      const nextDragCurl: ActiveCurlState = {
+        fromIndex: currentIndexRef.current,
+        toIndex: drag.toIndex,
+        direction: drag.direction,
+        corner: drag.corner,
+        pos: clampedPos,
+        isHoverPeek: false,
+      };
+      setActiveCurl(nextDragCurl);
+      activeCurlRef.current = nextDragCurl;
+      return;
+    }
+
+    // Mouse hover corner-peek affordance when idle
+    if (e.pointerType !== 'mouse' || (activeCurlRef.current && !activeCurlRef.current.isHoverPeek)) {
+      return;
+    }
+
+    const cornerThresholdX = width * 0.22;
+    const cornerThresholdY = height * 0.24;
+    const inTopBand = screenY >= 0 && screenY <= cornerThresholdY;
+    const inBottomBand = screenY >= height - cornerThresholdY && screenY <= height;
+    const inLeftCorner = screenX >= 0 && screenX <= cornerThresholdX && (inTopBand || inBottomBand);
+    const inRightCorner =
+      screenX >= width - cornerThresholdX && screenX <= width && (inTopBand || inBottomBand);
+
+    if (inLeftCorner && currentIndexRef.current < maxNavIndex) {
+      const hoverCorner: CurlCorner = inBottomBand ? 'bottom' : 'top';
+      const peekX = Math.max(width - 48, Math.min(width - 22, width - screenX * 0.55));
+      const peekY =
+        hoverCorner === 'bottom'
+          ? Math.min(height - 14, Math.max(height - 46, screenY))
+          : Math.max(14, Math.min(46, screenY));
+      setActiveCurl({
+        fromIndex: currentIndexRef.current,
+        toIndex: currentIndexRef.current + 1,
+        direction: 'next',
+        corner: hoverCorner,
+        pos: { x: peekX, y: peekY },
+        isHoverPeek: true,
+      });
+    } else if (inRightCorner && currentIndexRef.current > 0) {
+      const hoverCorner: CurlCorner = inBottomBand ? 'bottom' : 'top';
+      const peekX = Math.max(width - 48, Math.min(width - 22, width - (width - screenX) * 0.55));
+      const peekY =
+        hoverCorner === 'bottom'
+          ? Math.min(height - 14, Math.max(height - 46, screenY))
+          : Math.max(14, Math.min(46, screenY));
+      setActiveCurl({
+        fromIndex: currentIndexRef.current,
+        toIndex: currentIndexRef.current - 1,
+        direction: 'prev',
+        corner: hoverCorner,
+        pos: { x: peekX, y: peekY },
+        isHoverPeek: true,
+      });
+    } else if (activeCurlRef.current?.isHoverPeek) {
+      setActiveCurl(null);
+    }
+  };
+
+  const handleStagePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    dragRef.current = null;
+
+    const stage = stageRef.current;
+    if (stage && drag.moved) {
+      try {
+        if (stage.hasPointerCapture(e.pointerId)) {
+          stage.releasePointerCapture(e.pointerId);
+        }
+      } catch {
+        // Ignore release failures
+      }
+    }
+
+    const { width, height } = bookDimensions;
+
+    if (!drag.moved) {
+      if (drag.direction === 'next') {
+        flipToNextPage(drag.corner);
+      } else {
+        flipToPrevPage(drag.corner);
+      }
+      return;
+    }
+
+    const currentDragCurl = activeCurlRef.current;
+    if (!currentDragCurl) return;
+
+    const elapsed = performance.now() - drag.startTime;
+    const isQuickFlick = elapsed < 260 && currentDragCurl.pos.x < width * 0.72;
+    const crossedThreshold = currentDragCurl.pos.x <= width * 0.42 || isQuickFlick;
+
+    if (crossedThreshold) {
+      animateFlipToIndex(drag.toIndex, drag.corner, currentDragCurl.pos);
+    } else {
+      // Snap corner smoothly back to flat
+      runCurlAnimation({
+        fromIndex: currentIndexRef.current,
+        toIndex: currentIndexRef.current,
+        direction: drag.direction,
+        corner: drag.corner,
+        startPos: currentDragCurl.pos,
+        endPos: {
+          x: width - 2,
+          y: drag.corner === 'bottom' ? height - 2 : 2,
+        },
+        commitOnEnd: false,
+        durationMs: 220,
+        arcLift: false,
+      });
+    }
+  };
+
+  const handleStagePointerLeave = () => {
+    if (activeCurlRef.current?.isHoverPeek && !dragRef.current) {
+      setActiveCurl(null);
+    }
+  };
+
+  const curlGeometry = useMemo(() => {
+    if (!activeCurl) return null;
+    return computeForwardCurlFrame(
+      bookDimensions.width,
+      bookDimensions.height,
+      activeCurl.corner,
+      activeCurl.pos
+    );
+  }, [activeCurl, bookDimensions.height, bookDimensions.width]);
+
+  const remainingPages = Math.max(0, note.pageCount - pages.length);
 
   const handleRedeemCode = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -188,9 +858,19 @@ export function FlipbookViewerModal({
     }
   };
 
+  const displayedIndex =
+    activeCurl && !activeCurl.isHoverPeek && curlGeometry && curlGeometry.progress >= 55
+      ? activeCurl.toIndex
+      : currentIndex;
+  const isLockedSlide = !isFree && displayedIndex >= pages.length;
+
+  const baseSlot = bookSlots[activeCurl ? activeCurl.fromIndex : currentIndex];
+  const targetSlot = activeCurl ? bookSlots[activeCurl.toIndex] : null;
+  const isMirroredCurl = activeCurl?.direction === 'next';
+
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#141413]/85 backdrop-blur-sm flex items-center justify-center p-2 sm:p-5 protected-reader-surface"
+      className="fixed inset-0 z-50 bg-[#141413]/85 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 protected-reader-surface"
       onContextMenu={(e) => e.preventDefault()}
       onDragStart={(e) => e.preventDefault()}
       role="dialog"
@@ -275,7 +955,7 @@ export function FlipbookViewerModal({
                     type="button"
                     onClick={() => {
                       setShowCodeBox(true);
-                      setCurrentIndex(pages.length);
+                      openLockedPaywall();
                     }}
                     className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
                   >
@@ -328,31 +1008,13 @@ export function FlipbookViewerModal({
         </div>
 
         {note.description?.trim() && (
-          <div className="px-4 sm:px-6 py-2 bg-[#FAF9F6] border-b border-[#E5E3DC] text-xs text-[#5C5A54] leading-relaxed max-h-24 overflow-y-auto shrink-0">
+          <div className="px-4 sm:px-6 py-2 bg-[#FAF9F6] border-b border-[#E5E3DC] text-xs text-[#5C5A54] leading-relaxed max-h-20 overflow-y-auto shrink-0">
             {note.description.trim()}
           </div>
         )}
 
-        {/* Full-Image Flipbook Viewport */}
-        <div
-          className="flex-1 overflow-y-auto p-3 sm:p-5 flex flex-col items-center bg-[#F2EFE9]/80"
-          onTouchStart={(e) => {
-            touchStartX.current = e.touches[0]?.clientX ?? null;
-          }}
-          onTouchEnd={(e) => {
-            if (touchStartX.current === null) return;
-            const endX = e.changedTouches[0]?.clientX ?? touchStartX.current;
-            const diff = endX - touchStartX.current;
-            touchStartX.current = null;
-            if (Math.abs(diff) > 45) {
-              if (diff > 0) {
-                setCurrentIndex((prev) => Math.min(totalSlides - 1, prev + 1));
-              } else {
-                setCurrentIndex((prev) => Math.max(0, prev - 1));
-              }
-            }
-          }}
-        >
+        {/* Interactive Symmetric Arabic RTL Flipbook Viewport */}
+        <div className="relative flex-1 overflow-y-auto overflow-x-hidden p-4 sm:p-6 flex flex-col items-center justify-center bg-[#E8E2D6]">
           {loading ? (
             <div className="my-auto py-20 text-center">
               <div className="w-8 h-8 border-2 border-[#0F5C4D] border-t-transparent rounded-full animate-spin mx-auto mb-3" />
@@ -366,268 +1028,386 @@ export function FlipbookViewerModal({
             <div className="my-auto py-16 text-center max-w-sm">
               <p className="text-sm text-[#5C5A54]">لا توجد صفحات معاينة مضافة لهذه المذكرة بعد.</p>
             </div>
-          ) : !isLockedSlide ? (
-            <div className="my-auto w-full flex flex-col items-center">
-              {/* Uncropped Full Page Container */}
-              <div className="relative inline-flex items-center justify-center bg-white border border-[#E5E3DC] rounded-lg shadow-md overflow-hidden max-w-full">
-                <img
-                  src={pages[currentIndex]}
-                  alt={`صفحة ${currentIndex + 1} من ${note.title}`}
-                  referrerPolicy="no-referrer"
-                  draggable={false}
-                  className="block w-auto h-auto max-w-full max-h-[72vh] object-contain"
-                />
-                {/* Transparent shield over the entire image */}
-                <div
-                  className="absolute inset-0 z-10 bg-transparent"
-                  onContextMenu={(e) => e.preventDefault()}
-                  onDragStart={(e) => e.preventDefault()}
-                  aria-hidden="true"
-                />
-              </div>
-
-              {/* Navigation Arrows */}
-              <div className="w-full max-w-xl flex items-center justify-between mt-3.5 gap-3">
-                <button
-                  type="button"
-                  onClick={() => setCurrentIndex((prev) => Math.max(0, prev - 1))}
-                  disabled={currentIndex === 0}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-white border border-[#E5E3DC] rounded-lg text-xs font-semibold text-[#141413] hover:bg-[#FAF9F6] disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0"
-                >
-                  <ChevronRight className="w-4 h-4" />
-                  <span>السابقة</span>
-                </button>
-
-                <span className="text-xs font-semibold text-[#5C5A54] font-mono-num">
-                  صفحة {currentIndex + 1} من {pages.length}
-                </span>
-
-                <button
-                  type="button"
-                  onClick={() => setCurrentIndex((prev) => Math.min(totalSlides - 1, prev + 1))}
-                  disabled={isFree && currentIndex === pages.length - 1}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#141413] text-white rounded-lg text-xs font-semibold hover:bg-[#2A2926] disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0"
-                >
-                  <span>
-                    {currentIndex === pages.length - 1 && !isFree ? 'متابعة' : 'التالية'}
-                  </span>
-                  <ChevronLeft className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
           ) : (
-            /* Locked Paywall Slide -> WhatsApp OR Simple Download Code */
-            <div className="my-auto w-full max-w-md mx-auto bg-white border border-[#E5E3DC] rounded-xl p-6 sm:p-8 text-center shadow-sm">
-              <div className="w-12 h-12 rounded-full bg-[#0F5C4D]/10 text-[#0F5C4D] flex items-center justify-center mx-auto mb-4">
-                {unlockedResult ? (
-                  <CheckCircle2 className="w-6 h-6" />
-                ) : (
-                  <Lock className="w-6 h-6" />
-                )}
-              </div>
-              <h3 className="text-lg font-bold text-[#141413] mb-2">
-                {unlockedResult ? 'تم فتح تحميل المذكرة بنجاح' : 'انتهت صفحات المعاينة المجانية'}
-              </h3>
-              <p className="text-sm text-[#5C5A54] mb-5 font-mono-num flex flex-wrap items-center justify-center gap-2">
-                <span>المذكرة الكاملة: {note.pageCount} صفحة</span>
-                <span aria-hidden="true">·</span>
-                {note.originalPrice && note.originalPrice > note.price && (
-                  <span className="line-through text-[#8E8B82]">
-                    {note.originalPrice} {settings.currency}
-                  </span>
-                )}
-                <span className="font-bold text-[#141413]">
-                  {note.price} {settings.currency}
-                </span>
-              </p>
+            <>
+              <div className="w-full flex flex-col items-center justify-center my-auto">
+                {/* Symmetric Arabic RTL Book Stage:
+                    - Forward ('next': 1 -> 2): mirrored -> peels LEFT corner across toward RIGHT
+                    - Backward ('prev': 2 -> 1): unmirrored -> peels RIGHT corner across toward LEFT */}
+                <div
+                  ref={stageRef}
+                  dir="ltr"
+                  onPointerDown={handleStagePointerDown}
+                  onPointerMove={handleStagePointerMove}
+                  onPointerUp={handleStagePointerUp}
+                  onPointerCancel={handleStagePointerUp}
+                  onPointerLeave={handleStagePointerLeave}
+                  style={{
+                    width: `${bookDimensions.width}px`,
+                    height: `${bookDimensions.height}px`,
+                    touchAction: 'pan-y',
+                  }}
+                  className="book-rtl-stage relative mx-auto select-none cursor-pointer"
+                >
+                  {/* Base Static Page */}
+                  {baseSlot && (
+                    <div className="absolute inset-0 rounded-[6px_3px_3px_6px] overflow-hidden z-[1]">
+                      <BookSlotFace
+                        slot={baseSlot}
+                        noteTitle={note.title}
+                        notePageCount={note.pageCount}
+                      />
+                    </div>
+                  )}
 
-              {unlockedResult ? (
-                <div className="space-y-3 mb-4 text-right">
-                  <div className="bg-[#0F5C4D]/10 border border-[#0F5C4D]/20 rounded-lg p-3 text-xs font-semibold text-[#0F5C4D] text-center">
-                    {unlockedResult.isBundle
-                      ? unlockedResult.downloadedDirectly
-                        ? 'تم تنزيل جميع ملفات الباقة على جهازك بنجاح، وتوقف الكود تلقائياً.'
-                        : 'تم التحقق وتوقف الكود تلقائياً. يمكنك تنزيل الملفات أدناه:'
-                      : unlockedResult.downloadedDirectly
-                      ? 'تم تنزيل ملف PDF على جهازك بنجاح، وتوقف الكود تلقائياً.'
-                      : 'تم التحقق وتوقف الكود تلقائياً. اضغط الزر أدناه لبدء تحميل الملف.'}
-                  </div>
-                  {unlockedResult.isBundle && unlockedResult.bundleItems && (
-                    <div className="space-y-1.5 max-h-48 overflow-y-auto">
-                      {unlockedResult.bundleItems.map((item) => (
+                  {/* Active Symmetric Curved Page-Curl Layer */}
+                  {activeCurl && curlGeometry && baseSlot && targetSlot && (
+                    <div
+                      className="absolute inset-0 pointer-events-none z-[10]"
+                      style={{
+                        transform: isMirroredCurl ? 'scaleX(-1)' : undefined,
+                      }}
+                    >
+                      {/* Revealed Destination Page underneath the curved fold */}
+                      <div
+                        className="absolute inset-0 overflow-hidden z-[3]"
+                        style={{
+                          clipPath: curlGeometry.bottomClipPath,
+                          WebkitClipPath: curlGeometry.bottomClipPath,
+                        }}
+                      >
                         <div
-                          key={`${item.noteId}-${item.index}`}
-                          className="flex items-center justify-between gap-2 p-2 bg-[#FAF9F6] border border-[#E5E3DC] rounded-lg"
+                          className="w-full h-full"
+                          style={{
+                            transform: isMirroredCurl ? 'scaleX(-1)' : undefined,
+                          }}
                         >
-                          <div className="min-w-0 flex-1">
-                            <span className="block text-xs font-semibold text-[#141413] truncate">
-                              {item.noteTitle}
-                            </span>
-                            {item.error && (
-                              <span className="block text-[11px] text-red-700 mt-0.5">{item.error}</span>
+                          <BookSlotFace
+                            slot={targetSlot}
+                            noteTitle={note.title}
+                            notePageCount={note.pageCount}
+                          />
+                        </div>
+                      </div>
+
+                      {/* Outer Drop Shadow cast onto destination page */}
+                      {curlGeometry.outerShadow.visible && (
+                        <div
+                          className="absolute top-0 left-0 pointer-events-none z-[6]"
+                          style={{
+                            width: `${curlGeometry.outerShadow.width}px`,
+                            height: `${curlGeometry.outerShadow.height}px`,
+                            background: `linear-gradient(to right, rgba(20, 20, 19, ${curlGeometry.outerShadow.opacity}), rgba(20, 20, 19, 0))`,
+                            transformOrigin: `${curlGeometry.outerShadow.originX}px ${curlGeometry.outerShadow.originY}px`,
+                            transform: `translate3d(${curlGeometry.outerShadow.translateX}px, ${curlGeometry.outerShadow.translateY}px, 0) rotate(${curlGeometry.outerShadow.angleRad}rad)`,
+                            clipPath: curlGeometry.outerShadow.clipPath,
+                            WebkitClipPath: curlGeometry.outerShadow.clipPath,
+                          }}
+                        />
+                      )}
+
+                      {/* Turning Physical Paper Leaf (curled back surface) */}
+                      <div
+                        className="absolute top-0 left-0 pointer-events-none z-[12] overflow-hidden"
+                        style={{
+                          width: `${bookDimensions.width}px`,
+                          height: `${bookDimensions.height}px`,
+                          transformOrigin: '0 0',
+                          transform: `translate3d(${curlGeometry.leafPos.x}px, ${curlGeometry.leafPos.y}px, 0) rotate(${curlGeometry.leafAngleRad}rad)`,
+                          clipPath: curlGeometry.leafClipPath,
+                          WebkitClipPath: curlGeometry.leafClipPath,
+                        }}
+                      >
+                        <CurledLeafBackFace slot={baseSlot} />
+                      </div>
+
+                      {/* Inner Tubular Fold Highlight & Crease Shadow on the turned leaf */}
+                      {curlGeometry.innerShadow.visible && (
+                        <div
+                          className="absolute top-0 left-0 pointer-events-none z-[15]"
+                          style={{
+                            width: `${curlGeometry.innerShadow.width}px`,
+                            height: `${curlGeometry.innerShadow.height}px`,
+                            background: `linear-gradient(to left, rgba(20, 20, 19, ${curlGeometry.innerShadow.opacity}) 4%, rgba(255, 255, 255, 0.28) 16%, rgba(20, 20, 19, ${curlGeometry.innerShadow.opacity * 0.72}) 36%, rgba(20, 20, 19, 0) 100%)`,
+                            transformOrigin: `${curlGeometry.innerShadow.originX}px ${curlGeometry.innerShadow.originY}px`,
+                            transform: `translate3d(${curlGeometry.innerShadow.translateX}px, ${curlGeometry.innerShadow.translateY}px, 0) rotate(${curlGeometry.innerShadow.angleRad}rad)`,
+                            clipPath: curlGeometry.innerShadow.clipPath,
+                            WebkitClipPath: curlGeometry.innerShadow.clipPath,
+                          }}
+                        />
+                      )}
+                    </div>
+                  )}
+
+                  {/* Subtle RTL Right-Edge Book Spine Crease Overlay */}
+                  <div className="book-rtl-spine-overlay absolute inset-0 rounded-[6px_3px_3px_6px] z-[20]" />
+                </div>
+
+                {/* Navigation Arrows */}
+                <div className="w-full max-w-xl flex items-center justify-between mt-3.5 gap-3">
+                  <button
+                    type="button"
+                    onClick={() => flipToPrevPage('bottom')}
+                    disabled={isAtStart}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 bg-white border border-[#E5E3DC] rounded-lg text-xs font-semibold text-[#141413] hover:bg-[#FAF9F6] disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                    <span>السابقة</span>
+                  </button>
+
+                  <span className="text-xs font-semibold text-[#5C5A54] font-mono-num">
+                    {isLockedSlide
+                      ? 'نهاية صفحات المعاينة'
+                      : `صفحة ${Math.min(pages.length, displayedIndex + 1)} من ${pages.length}`}
+                  </span>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isAtEnd && !isFree) {
+                        setShowPaywallPanel(true);
+                      } else {
+                        flipToNextPage('bottom');
+                      }
+                    }}
+                    disabled={isFree && isAtEnd}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#141413] text-white rounded-lg text-xs font-semibold hover:bg-[#2A2926] disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <span>
+                      {displayedIndex === pages.length - 1 && !isFree ? 'متابعة' : 'التالية'}
+                    </span>
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Interactive Paywall Card Overlay when flipped past preview */}
+              {showPaywallPanel && !isFree && (
+                <div className="absolute inset-0 z-40 bg-[#141413]/55 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
+                  <div className="w-full max-w-md bg-white border border-[#E5E3DC] rounded-xl p-6 sm:p-7 text-center shadow-xl my-auto">
+                    <div className="w-12 h-12 rounded-full bg-[#0F5C4D]/10 text-[#0F5C4D] flex items-center justify-center mx-auto mb-3.5">
+                      {unlockedResult ? (
+                        <CheckCircle2 className="w-6 h-6" />
+                      ) : (
+                        <Lock className="w-6 h-6" />
+                      )}
+                    </div>
+                    <h3 className="text-lg font-bold text-[#141413] mb-1.5">
+                      {unlockedResult ? 'تم فتح تحميل المذكرة بنجاح' : 'انتهت صفحات المعاينة المجانية'}
+                    </h3>
+                    <p className="text-sm text-[#5C5A54] mb-5 font-mono-num flex flex-wrap items-center justify-center gap-2">
+                      <span>المذكرة الكاملة: {note.pageCount} صفحة</span>
+                      <span aria-hidden="true">·</span>
+                      {note.originalPrice && note.originalPrice > note.price && (
+                        <span className="line-through text-[#8E8B82]">
+                          {note.originalPrice} {settings.currency}
+                        </span>
+                      )}
+                      <span className="font-bold text-[#141413]">
+                        {note.price} {settings.currency}
+                      </span>
+                    </p>
+
+                    {unlockedResult ? (
+                      <div className="space-y-3 mb-4 text-right">
+                        <div className="bg-[#0F5C4D]/10 border border-[#0F5C4D]/20 rounded-lg p-3 text-xs font-semibold text-[#0F5C4D] text-center">
+                          {unlockedResult.isBundle
+                            ? unlockedResult.downloadedDirectly
+                              ? 'تم تنزيل جميع ملفات الباقة على جهازك بنجاح، وتوقف الكود تلقائياً.'
+                              : 'تم التحقق وتوقف الكود تلقائياً. يمكنك تنزيل الملفات أدناه:'
+                            : unlockedResult.downloadedDirectly
+                            ? 'تم تنزيل ملف PDF على جهازك بنجاح، وتوقف الكود تلقائياً.'
+                            : 'تم التحقق وتوقف الكود تلقائياً. اضغط الزر أدناه لبدء تحميل الملف.'}
+                        </div>
+                        {unlockedResult.isBundle && unlockedResult.bundleItems && (
+                          <div className="space-y-1.5 max-h-48 overflow-y-auto">
+                            {unlockedResult.bundleItems.map((item) => (
+                              <div
+                                key={`${item.noteId}-${item.index}`}
+                                className="flex items-center justify-between gap-2 p-2 bg-[#FAF9F6] border border-[#E5E3DC] rounded-lg"
+                              >
+                                <div className="min-w-0 flex-1">
+                                  <span className="block text-xs font-semibold text-[#141413] truncate">
+                                    {item.noteTitle}
+                                  </span>
+                                  {item.error && (
+                                    <span className="block text-[11px] text-red-700 mt-0.5">{item.error}</span>
+                                  )}
+                                </div>
+                                {item.status === 'done' ? (
+                                  <span className="text-[11px] font-semibold text-[#0F5C4D] shrink-0">
+                                    تم التنزيل ✓
+                                  </span>
+                                ) : item.status === 'redirect' && item.downloadUrl ? (
+                                  <a
+                                    href={item.downloadUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 px-2 py-1 bg-[#0F5C4D] text-white text-[11px] font-semibold rounded shrink-0"
+                                  >
+                                    <Download className="w-3 h-3" />
+                                    <span>تنزيل</span>
+                                  </a>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    disabled={retryingBundleIdx === item.index}
+                                    onClick={async () => {
+                                      setRetryingBundleIdx(item.index);
+                                      try {
+                                        const retried = await redeemBundleSingleItem(
+                                          codeInput,
+                                          item.index,
+                                          item.noteId,
+                                          item.noteTitle
+                                        );
+                                        setUnlockedResult((prev) => {
+                                          if (!prev?.bundleItems) return prev;
+                                          const nextItems = prev.bundleItems.map((it) =>
+                                            it.index === item.index ? retried : it
+                                          );
+                                          return {
+                                            ...prev,
+                                            bundleItems: nextItems,
+                                            downloadedDirectly: nextItems.every(
+                                              (it) => it.downloadedDirectly
+                                            ),
+                                          };
+                                        });
+                                      } finally {
+                                        setRetryingBundleIdx(null);
+                                      }
+                                    }}
+                                    className="inline-flex items-center gap-1 px-2 py-1 bg-[#141413] hover:bg-[#0F5C4D] disabled:opacity-60 text-white text-[11px] font-semibold rounded shrink-0"
+                                  >
+                                    {retryingBundleIdx === item.index ? (
+                                      <Loader2 className="w-3 h-3 animate-spin" />
+                                    ) : (
+                                      <Download className="w-3 h-3" />
+                                    )}
+                                    <span>إعادة المحاولة</span>
+                                  </button>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        {unlockedResult.downloadUrl && !unlockedResult.isBundle && (
+                          <a
+                            href={unlockedResult.downloadUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-sm font-semibold rounded-lg transition-colors"
+                          >
+                            <Download className="w-4 h-4" />
+                            <span>تحميل ملف PDF الآن</span>
+                          </a>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="flex flex-col gap-2.5">
+                        <a
+                          href={waUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-sm font-semibold rounded-lg transition-colors"
+                        >
+                          <MessageCircle className="w-4 h-4" />
+                          <span>شراء مباشر عبر واتساب</span>
+                        </a>
+
+                        {onToggleCart && (
+                          <button
+                            type="button"
+                            onClick={() => onToggleCart(note)}
+                            className={`w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 border text-xs font-semibold rounded-lg transition-colors ${
+                              isInCart
+                                ? 'bg-[#0F5C4D]/10 border-[#0F5C4D]/30 text-[#0F5C4D]'
+                                : 'bg-[#FAF9F6] hover:bg-[#F2EFE9] border-[#E5E3DC] text-[#141413]'
+                            }`}
+                          >
+                            {isInCart ? (
+                              <Check className="w-4 h-4" />
+                            ) : (
+                              <ShoppingCart className="w-4 h-4 text-[#0F5C4D]" />
+                            )}
+                            <span>{isInCart ? 'مضافة في السلة (اضغط للإزالة)' : 'وضع في السلة'}</span>
+                          </button>
+                        )}
+
+                        {!note.isSample && (
+                          <div className="pt-2 border-t border-[#E5E3DC] mt-1">
+                            {!showCodeBox ? (
+                              <button
+                                type="button"
+                                onClick={() => setShowCodeBox(true)}
+                                className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-[#FAF9F6] hover:bg-[#F2EFE9] border border-[#E5E3DC] text-[#141413] text-xs font-semibold rounded-lg transition-colors"
+                              >
+                                <KeyRound className="w-3.5 h-3.5 text-[#0F5C4D]" />
+                                <span>تم التحويل؟ لدي كود تحميل</span>
+                              </button>
+                            ) : (
+                              <form onSubmit={handleRedeemCode} className="space-y-2.5 text-right pt-1">
+                                <label className="block">
+                                  <span className="block text-xs font-semibold text-[#141413] mb-1">
+                                    أدخل كود التحميل الذي استلمته:
+                                  </span>
+                                  <input
+                                    type="text"
+                                    dir="ltr"
+                                    required
+                                    autoFocus
+                                    value={codeInput}
+                                    onChange={(e) => setCodeInput(e.target.value)}
+                                    placeholder="K7M9-P4X2"
+                                    className="w-full px-3.5 py-2.5 bg-[#FAF9F6] border border-[#E5E3DC] rounded-lg text-sm font-mono-num text-center tracking-widest uppercase focus:outline-none focus:border-[#0F5C4D]"
+                                  />
+                                </label>
+                                {codeError && (
+                                  <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-md p-2 text-center">
+                                    {codeError}
+                                  </p>
+                                )}
+                                <button
+                                  type="submit"
+                                  disabled={redeeming}
+                                  className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-[#141413] hover:bg-[#2A2926] disabled:opacity-60 text-white text-xs font-semibold rounded-lg transition-colors"
+                                >
+                                  {redeeming ? (
+                                    <Loader2 className="w-4 h-4 animate-spin" />
+                                  ) : (
+                                    <Download className="w-4 h-4" />
+                                  )}
+                                  <span>{redeeming ? 'جارٍ التحقق وتجهيز الملف...' : 'تأكيد وتحميل المذكرة'}</span>
+                                </button>
+                              </form>
                             )}
                           </div>
-                          {item.status === 'done' ? (
-                            <span className="text-[11px] font-semibold text-[#0F5C4D] shrink-0">
-                              تم التنزيل ✓
-                            </span>
-                          ) : item.status === 'redirect' && item.downloadUrl ? (
-                            <a
-                              href={item.downloadUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 px-2 py-1 bg-[#0F5C4D] text-white text-[11px] font-semibold rounded shrink-0"
-                            >
-                              <Download className="w-3 h-3" />
-                              <span>تنزيل</span>
-                            </a>
-                          ) : (
-                            <button
-                              type="button"
-                              disabled={retryingBundleIdx === item.index}
-                              onClick={async () => {
-                                setRetryingBundleIdx(item.index);
-                                try {
-                                  const retried = await redeemBundleSingleItem(
-                                    codeInput,
-                                    item.index,
-                                    item.noteId,
-                                    item.noteTitle
-                                  );
-                                  setUnlockedResult((prev) => {
-                                    if (!prev?.bundleItems) return prev;
-                                    const nextItems = prev.bundleItems.map((it) =>
-                                      it.index === item.index ? retried : it
-                                    );
-                                    return {
-                                      ...prev,
-                                      bundleItems: nextItems,
-                                      downloadedDirectly: nextItems.every(
-                                        (it) => it.downloadedDirectly
-                                      ),
-                                    };
-                                  });
-                                } finally {
-                                  setRetryingBundleIdx(null);
-                                }
-                              }}
-                              className="inline-flex items-center gap-1 px-2 py-1 bg-[#141413] hover:bg-[#0F5C4D] disabled:opacity-60 text-white text-[11px] font-semibold rounded shrink-0"
-                            >
-                              {retryingBundleIdx === item.index ? (
-                                <Loader2 className="w-3 h-3 animate-spin" />
-                              ) : (
-                                <Download className="w-3 h-3" />
-                              )}
-                              <span>إعادة المحاولة</span>
-                            </button>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                  {unlockedResult.downloadUrl && !unlockedResult.isBundle && (
-                    <a
-                      href={unlockedResult.downloadUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-sm font-semibold rounded-lg transition-colors"
-                    >
-                      <Download className="w-4 h-4" />
-                      <span>تحميل ملف PDF الآن</span>
-                    </a>
-                  )}
-                </div>
-              ) : (
-                <div className="flex flex-col gap-2.5">
-                  <a
-                    href={waUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-sm font-semibold rounded-lg transition-colors"
-                  >
-                    <MessageCircle className="w-4 h-4" />
-                    <span>شراء مباشر عبر واتساب</span>
-                  </a>
+                        )}
+                      </div>
+                    )}
 
-                  {onToggleCart && (
-                    <button
-                      type="button"
-                      onClick={() => onToggleCart(note)}
-                      className={`w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 border text-xs font-semibold rounded-lg transition-colors ${
-                        isInCart
-                          ? 'bg-[#0F5C4D]/10 border-[#0F5C4D]/30 text-[#0F5C4D]'
-                          : 'bg-[#FAF9F6] hover:bg-[#F2EFE9] border-[#E5E3DC] text-[#141413]'
-                      }`}
-                    >
-                      {isInCart ? (
-                        <Check className="w-4 h-4" />
-                      ) : (
-                        <ShoppingCart className="w-4 h-4 text-[#0F5C4D]" />
-                      )}
-                      <span>{isInCart ? 'مضافة في السلة (اضغط للإزالة)' : 'وضع في السلة'}</span>
-                    </button>
-                  )}
-
-                  {!note.isSample && (
-                    <div className="pt-2 border-t border-[#E5E3DC] mt-1">
-                      {!showCodeBox ? (
-                        <button
-                          type="button"
-                          onClick={() => setShowCodeBox(true)}
-                          className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-[#FAF9F6] hover:bg-[#F2EFE9] border border-[#E5E3DC] text-[#141413] text-xs font-semibold rounded-lg transition-colors"
-                        >
-                          <KeyRound className="w-3.5 h-3.5 text-[#0F5C4D]" />
-                          <span>تم التحويل؟ لدي كود تحميل</span>
-                        </button>
-                      ) : (
-                        <form onSubmit={handleRedeemCode} className="space-y-2.5 text-right pt-1">
-                          <label className="block">
-                            <span className="block text-xs font-semibold text-[#141413] mb-1">
-                              أدخل كود التحميل الذي استلمته:
-                            </span>
-                            <input
-                              type="text"
-                              dir="ltr"
-                              required
-                              autoFocus
-                              value={codeInput}
-                              onChange={(e) => setCodeInput(e.target.value)}
-                              placeholder="K7M9-P4X2"
-                              className="w-full px-3.5 py-2.5 bg-[#FAF9F6] border border-[#E5E3DC] rounded-lg text-sm font-mono-num text-center tracking-widest uppercase focus:outline-none focus:border-[#0F5C4D]"
-                            />
-                          </label>
-                          {codeError && (
-                            <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-md p-2 text-center">
-                              {codeError}
-                            </p>
-                          )}
-                          <button
-                            type="submit"
-                            disabled={redeeming}
-                            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-[#141413] hover:bg-[#2A2926] disabled:opacity-60 text-white text-xs font-semibold rounded-lg transition-colors"
-                          >
-                            {redeeming ? (
-                              <Loader2 className="w-4 h-4 animate-spin" />
-                            ) : (
-                              <Download className="w-4 h-4" />
-                            )}
-                            <span>{redeeming ? 'جارٍ التحقق وتجهيز الملف...' : 'تأكيد وتحميل المذكرة'}</span>
-                          </button>
-                        </form>
-                      )}
+                    <div className="flex items-center justify-center gap-4 mt-3 pt-2 border-t border-[#E5E3DC]/70">
+                      <button
+                        type="button"
+                        onClick={() => flipToPrevPage('bottom')}
+                        className="text-xs font-semibold text-[#5C5A54] hover:text-[#141413] transition-colors"
+                      >
+                        العودة لتصفّح الصفحات
+                      </button>
+                      <span className="text-[#E5E3DC]">·</span>
+                      <button
+                        type="button"
+                        onClick={() => animateFlipToIndex(0, 'bottom')}
+                        className="text-xs font-semibold text-[#0F5C4D] hover:underline transition-colors"
+                      >
+                        الصفحة 1
+                      </button>
                     </div>
-                  )}
+                  </div>
                 </div>
               )}
-
-              <button
-                type="button"
-                onClick={() => setCurrentIndex(0)}
-                className="w-full px-4 py-2 mt-2 text-xs font-semibold text-[#5C5A54] hover:text-[#141413] transition-colors"
-              >
-                العودة للصفحة 1
-              </button>
-            </div>
+            </>
           )}
         </div>
 
@@ -658,21 +1438,24 @@ export function FlipbookViewerModal({
         {/* Bottom Page Selector Strip */}
         {!loading && pages.length > 0 && (
           <div className="px-4 sm:px-6 py-2.5 bg-white border-t border-[#E5E3DC] flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-1.5 overflow-x-auto">
-              {pages.map((_, idx) => (
-                <button
-                  key={idx}
-                  type="button"
-                  onClick={() => setCurrentIndex(idx)}
-                  className={`w-8 h-8 rounded-md text-xs font-semibold font-mono-num transition-colors shrink-0 ${
-                    currentIndex === idx
-                      ? 'bg-[#0F5C4D] text-white'
-                      : 'bg-[#F2EFE9] text-[#5C5A54] hover:text-[#141413]'
-                  }`}
-                >
-                  {idx + 1}
-                </button>
-              ))}
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+              {pages.map((_, idx) => {
+                const isSelected = displayedIndex === idx && !showPaywallPanel;
+                return (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => animateFlipToIndex(idx, 'bottom')}
+                    className={`w-8 h-8 rounded-md text-xs font-semibold font-mono-num transition-colors shrink-0 ${
+                      isSelected
+                        ? 'bg-[#0F5C4D] text-white'
+                        : 'bg-[#F2EFE9] text-[#5C5A54] hover:text-[#141413]'
+                    }`}
+                  >
+                    {idx + 1}
+                  </button>
+                );
+              })}
               {canDownloadFree ? (
                 <button
                   type="button"
@@ -691,9 +1474,9 @@ export function FlipbookViewerModal({
                 <>
                   <button
                     type="button"
-                    onClick={() => setCurrentIndex(pages.length)}
+                    onClick={openLockedPaywall}
                     className={`px-2.5 h-8 rounded-md text-xs font-semibold inline-flex items-center gap-1 transition-colors shrink-0 ${
-                      isLockedSlide
+                      showPaywallPanel || isLockedSlide
                         ? 'bg-[#141413] text-white'
                         : 'bg-[#F2EFE9] text-[#5C5A54] hover:text-[#141413]'
                     }`}
@@ -708,7 +1491,7 @@ export function FlipbookViewerModal({
                       type="button"
                       onClick={() => {
                         setShowCodeBox(true);
-                        setCurrentIndex(pages.length);
+                        openLockedPaywall();
                       }}
                       className="sm:hidden px-2.5 h-8 rounded-md text-xs font-semibold inline-flex items-center gap-1 bg-[#FAF9F6] border border-[#E5E3DC] text-[#0F5C4D] shrink-0"
                     >
@@ -720,9 +1503,29 @@ export function FlipbookViewerModal({
               ) : null}
             </div>
 
-            <div className="flex items-center gap-1.5 text-xs text-[#5C5A54]">
-              <ShieldCheck className="w-4 h-4 text-[#0F5C4D] shrink-0" />
-              <span>{isFree ? 'مذكرة مجانية' : 'معاينة محمية'}</span>
+            <div className="flex items-center gap-2.5 text-xs text-[#5C5A54] shrink-0">
+              <button
+                type="button"
+                onClick={toggleFlipSound}
+                title={soundEnabled ? 'كتم صوت تقليب الصفحات' : 'تفعيل صوت تقليب الصفحات'}
+                aria-label={soundEnabled ? 'كتم صوت تقليب الصفحات' : 'تفعيل صوت تقليب الصفحات'}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                  soundEnabled
+                    ? 'bg-[#FAF9F6] border-[#E5E3DC] text-[#0F5C4D] hover:bg-[#F2EFE9]'
+                    : 'bg-[#FAF9F6] border-[#E5E3DC] text-[#8E8B82] hover:text-[#141413]'
+                }`}
+              >
+                {soundEnabled ? (
+                  <Volume2 className="w-3.5 h-3.5 shrink-0" />
+                ) : (
+                  <VolumeX className="w-3.5 h-3.5 shrink-0" />
+                )}
+                <span>{soundEnabled ? 'الصوت' : 'صامت'}</span>
+              </button>
+              <div className="flex items-center gap-1.5">
+                <ShieldCheck className="w-4 h-4 text-[#0F5C4D] shrink-0" />
+                <span>{isFree ? 'مذكرة مجانية' : 'معاينة محمية'}</span>
+              </div>
             </div>
           </div>
         )}
