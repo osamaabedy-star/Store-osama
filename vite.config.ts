@@ -18,11 +18,14 @@ export default defineConfig(() => {
           'pwa-192x192.png',
           'pwa-512x512.png',
           'pwa-maskable-512x512.png',
+          'sounds/page-flip-1.mp3',
+          'sounds/page-flip-2.mp3',
+          'sounds/page-flip-3.mp3',
         ],
         manifest: {
           id: '/',
           name: 'مكتبة أسامة إبراهيم',
-          short_name: 'مكتبة أسامة',
+          short_name: 'مكتبة أسامة إبراهيم',
           description:
             'مذكرات وملخصات تعليمية شاملة PDF لجميع المراحل الدراسية وملفات نافس مع معاينة تفاعلية وتحميل مباشر.',
           theme_color: '#0F5C4D',
@@ -58,11 +61,54 @@ export default defineConfig(() => {
           clientsClaim: true,
           cleanupOutdatedCaches: true,
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
+          globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,jpeg,webp,mp3,woff,woff2}'],
           navigateFallback: '/index.html',
           navigateFallbackDenylist: [/^\/api\//, /^\/sitemap\.xml$/, /^\/manifest\.webmanifest$/],
           ignoreURLParametersMatching: [/^stage$/, /^grade$/, /^subject$/, /^featured$/, /^nafis$/, /^free$/, /^note$/, /^v$/],
           runtimeCaching: [
+            {
+              urlPattern: /\/(manifest\.webmanifest|api\/manifest)$/i,
+              handler: 'NetworkFirst',
+              options: {
+                cacheName: 'pwa-manifest-cache',
+                networkTimeoutSeconds: 3,
+                expiration: {
+                  maxEntries: 4,
+                  maxAgeSeconds: 60 * 60 * 24 * 30,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+            {
+              urlPattern: /\/api\/app-icon(\?.*)?$/i,
+              handler: 'StaleWhileRevalidate',
+              options: {
+                cacheName: 'pwa-app-icon-cache',
+                expiration: {
+                  maxEntries: 12,
+                  maxAgeSeconds: 60 * 60 * 24 * 30,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+            {
+              urlPattern: /\/(src\/assets|sounds)\/.*/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'store-static-media',
+                expiration: {
+                  maxEntries: 40,
+                  maxAgeSeconds: 60 * 60 * 24 * 90,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
               handler: 'CacheFirst',

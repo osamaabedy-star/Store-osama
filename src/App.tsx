@@ -28,7 +28,7 @@ import {
   query,
   where,
 } from 'firebase/firestore';
-import { ADMIN_EMAIL, auth, db, handleFirestoreError, OperationType, testConnection } from './lib/firebase';
+import { ADMIN_EMAIL, auth, db, testConnection } from './lib/firebase';
 import {
   checkAndApplyNotrackParam,
   recordNoteView,
@@ -104,6 +104,60 @@ function getNoteDisplayCover(
 }
 
 const CANONICAL_STORE_ORIGIN = 'https://store-osama-ibrahem.vercel.app';
+const OFFLINE_CATALOG_STORAGE_KEY = 'osama_store_offline_cache_v1';
+
+interface OfflineCatalogSnapshot {
+  settings: StoreSettings;
+  notes: StudyNote[];
+  bundles: StoreBundle[];
+}
+
+function readOfflineCatalogSnapshot(): OfflineCatalogSnapshot | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(OFFLINE_CATALOG_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<OfflineCatalogSnapshot>;
+    return {
+      settings: {
+        ...DEFAULT_STORE_SETTINGS,
+        ...(parsed.settings || {}),
+      },
+      notes: Array.isArray(parsed.notes) ? parsed.notes : [],
+      bundles: Array.isArray(parsed.bundles) ? parsed.bundles : [],
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeOfflineCatalogSnapshot(snapshot: OfflineCatalogSnapshot): void {
+  if (typeof window === 'undefined') return;
+  const persistPayload = (compactCovers: boolean) => {
+    const notesToStore = snapshot.notes.map((n) => ({
+      ...n,
+      samplePages: undefined,
+      coverUrl: compactCovers && n.coverUrl && n.coverUrl.length > 80000 ? undefined : n.coverUrl,
+    }));
+    window.localStorage.setItem(
+      OFFLINE_CATALOG_STORAGE_KEY,
+      JSON.stringify({
+        settings: snapshot.settings,
+        notes: notesToStore,
+        bundles: snapshot.bundles,
+      })
+    );
+  };
+  try {
+    persistPayload(false);
+  } catch {
+    try {
+      persistPayload(true);
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+}
 
 type StoreModalKind = 'none' | 'preview' | 'cart' | 'code' | 'freeDownload';
 
@@ -217,17 +271,22 @@ function buildStoreHistoryUrl(snapshot: StoreHistorySnapshot): string {
 
 function StorefrontApp() {
   const initialUrlFilters = useMemo(() => getInitialStoreUrlFilters(), []);
+  const initialOfflineSnapshot = useMemo(() => readOfflineCatalogSnapshot(), []);
   const [viewMode, setViewMode] = useState<'store' | 'admin'>(() =>
     isAdminRouteRequested() ? 'admin' : 'store'
   );
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
 
-  const [settings, setSettings] = useState<StoreSettings>(DEFAULT_STORE_SETTINGS);
-  const [liveNotes, setLiveNotes] = useState<StudyNote[]>([]);
-  const [liveBundles, setLiveBundles] = useState<StoreBundle[]>([]);
+  const [settings, setSettings] = useState<StoreSettings>(
+    initialOfflineSnapshot?.settings || DEFAULT_STORE_SETTINGS
+  );
+  const [liveNotes, setLiveNotes] = useState<StudyNote[]>(initialOfflineSnapshot?.notes || []);
+  const [liveBundles, setLiveBundles] = useState<StoreBundle[]>(
+    initialOfflineSnapshot?.bundles || []
+  );
   const [resolvedCovers, setResolvedCovers] = useState<Record<string, string>>({});
-  const [loadingCatalog, setLoadingCatalog] = useState(true);
+  const [loadingCatalog, setLoadingCatalog] = useState(!initialOfflineSnapshot?.notes.length);
 
   const [selectedSemester, setSelectedSemester] = useState<'all' | 'first' | 'second'>('all');
   const [selectedStage, setSelectedStage] = useState<'all' | StageId>(initialUrlFilters.stage);
@@ -599,7 +658,7 @@ function StorefrontApp() {
   }, [canPopCurrentHistory, commitStoreNav, openHiddenAdmin]);
 
   const fetchStoreData = useCallback(async () => {
-    setLoadingCatalog(true);
+    setLoadingCatalog((prev) => (liveNotes.length > 0 ? false : prev));
     try {
       const settingsSnap = await getDoc(doc(db, 'storeSettings', 'main'));
       if (settingsSnap.exists()) {
@@ -609,7 +668,7 @@ function StorefrontApp() {
         });
       }
     } catch {
-      // Fallback gracefully to defaults if settings doc is not yet created
+      // Fallback gracefully to cached/default settings when offline
     }
 
     try {
@@ -635,9 +694,17 @@ function StorefrontApp() {
           createdAtMs,
         };
       });
-      setLiveNotes(loaded);
+      if (loaded.length > 0 || navigator.onLine !== false) {
+        setLiveNotes(loaded);
+      }
     } catch (err) {
-      handleFirestoreError(err, OperationType.LIST, 'notes');
+      const isOffline =
+        (typeof navigator !== 'undefined' && navigator.onLine === false) ||
+        (err instanceof Error &&
+          /offline|unavailable|network|failed to get/i.test(err.message));
+      if (!isOffline) {
+        console.warn('Could not refresh notes catalog:', err);
+      }
     } finally {
       setLoadingCatalog(false);
     }
@@ -750,6 +817,15 @@ function StorefrontApp() {
       unsubBundles();
     };
   }, [viewMode]);
+
+  useEffect(() => {
+    if (liveNotes.length === 0) return;
+    writeOfflineCatalogSnapshot({
+      settings,
+      notes: liveNotes,
+      bundles: liveBundles,
+    });
+  }, [settings, liveNotes, liveBundles]);
 
   // Automatically resolve the note's real Page 1 cover for any live note still storing a legacy preset cover
   useEffect(() => {

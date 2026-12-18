@@ -11,8 +11,6 @@ import {
   Lock,
   Maximize2,
   MessageCircle,
-  Minimize2,
-  ShieldCheck,
   ShoppingCart,
   Star,
   Volume2,
@@ -22,7 +20,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { collection, getDocs, limit, orderBy, query } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { db } from '../lib/firebase';
 import {
   computeForwardCurlFrame,
   type CurlCorner,
@@ -93,10 +91,10 @@ function computeBookDimensions(expanded = false): { width: number; height: numbe
   const viewportH = window.innerHeight;
   const viewportW = window.innerWidth;
   const targetH = expanded
-    ? Math.max(380, viewportH - 185)
+    ? Math.max(400, viewportH - 120)
     : Math.max(330, Math.min(575, viewportH - 250));
   const maxAllowedW = expanded
-    ? Math.max(260, viewportW - 36)
+    ? Math.max(280, viewportW - 24)
     : Math.max(240, viewportW - 56);
   const targetW = Math.min(Math.round(targetH / 1.414), maxAllowedW);
   const finalH = Math.round(targetW * 1.414);
@@ -323,7 +321,6 @@ export function FlipbookViewerModal({
 
       setLoading(true);
       setLoadError('');
-      const path = `notes/${note.id}/previewPages`;
       try {
         const q = query(
           collection(db, 'notes', note.id, 'previewPages'),
@@ -336,11 +333,20 @@ export function FlipbookViewerModal({
           .map((d) => d.data() as PreviewPageItem)
           .sort((a, b) => a.pageNumber - b.pageNumber)
           .map((item) => item.imageDataUrl);
-        setPages(loaded.slice(0, maxVisiblePages));
-      } catch (err) {
+        if (loaded.length === 0 && typeof navigator !== 'undefined' && navigator.onLine === false) {
+          setLoadError(
+            'أنت غير متصل بالإنترنت حالياً. المعاينات التي فتحتها مسبقاً تعمل بدون إنترنت، وهذه المذكرة تحتاج اتصالاً لأول مرة.'
+          );
+        } else {
+          setPages(loaded.slice(0, maxVisiblePages));
+        }
+      } catch {
         if (!active) return;
-        setLoadError('تعذر تحميل صفحات المعاينة حالياً.');
-        handleFirestoreError(err, OperationType.LIST, path);
+        setLoadError(
+          typeof navigator !== 'undefined' && navigator.onLine === false
+            ? 'أنت غير متصل بالإنترنت حالياً. المعاينات التي فتحتها مسبقاً تعمل بدون إنترنت.'
+            : 'تعذر تحميل صفحات المعاينة حالياً.'
+        );
       } finally {
         if (active) setLoading(false);
       }
@@ -1043,155 +1049,199 @@ export function FlipbookViewerModal({
         }`}
       >
         {/* Top Modal Header */}
-        <div className="flex items-center justify-between gap-4 px-4 sm:px-6 py-3 bg-white border-b border-[#E5E3DC]">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2 text-xs text-[#5C5A54]">
-              <span>{normalizeGradeLabel(note.grade)}</span>
-              <span aria-hidden="true">·</span>
-              <span>{note.subject}</span>
-              <span aria-hidden="true">·</span>
-              <span className="font-mono-num inline-flex items-center gap-1.5">
-                {note.originalPrice && note.originalPrice > note.price && (
-                  <span className="line-through text-[#8E8B82]">
-                    {note.originalPrice} {settings.currency}
-                  </span>
-                )}
-                {isFree ? (
-                  <span className="font-bold text-[#0F5C4D]">مجانية</span>
-                ) : (
-                  <span className="font-bold text-[#141413]">
-                    {note.price} {settings.currency}
-                  </span>
-                )}
-              </span>
-              {note.isFeatured && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span className="inline-flex items-center gap-1 font-bold text-[#141413]">
-                    <Star className="w-3.5 h-3.5 fill-amber-500 text-amber-500 shrink-0" />
-                    <span>الأكثر طلباً</span>
-                  </span>
-                </>
-              )}
-            </div>
-            <h2 className="text-sm sm:text-base font-bold text-[#141413] truncate mt-0.5">
-              {note.title}
-            </h2>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
+        {isExpanded ? (
+          <div className="flex items-center justify-between gap-3 px-4 py-2.5 bg-white border-b border-[#E5E3DC] shrink-0">
             {canDownloadFree ? (
               <button
                 type="button"
                 onClick={handleFreeDownloadClick}
                 disabled={downloadingFree}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#0F5C4D] hover:bg-[#0A4237] disabled:opacity-60 text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0F5C4D] hover:bg-[#0A4237] disabled:opacity-60 text-white text-xs font-bold rounded-lg transition-colors whitespace-nowrap shrink-0"
               >
                 {downloadingFree ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
                 ) : (
                   <Download className="w-4 h-4" />
                 )}
-                <span>{downloadingFree ? 'جارٍ التحميل...' : 'تحميل الملف مجاناً'}</span>
+                <span>{downloadingFree ? 'جارٍ التحميل...' : 'تحميل مجاني'}</span>
               </button>
             ) : !isFree ? (
-              <>
-                {onToggleCart && (
-                  <button
-                    type="button"
-                    onClick={() => onToggleCart(note)}
-                    className={`hidden sm:inline-flex items-center gap-1.5 px-3 py-2 border text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 ${
-                      isInCart
-                        ? 'bg-[#0F5C4D]/10 border-[#0F5C4D]/30 text-[#0F5C4D]'
-                        : 'bg-[#FAF9F6] border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413]'
-                    }`}
-                  >
-                    {isInCart ? (
-                      <Check className="w-3.5 h-3.5" />
-                    ) : (
-                      <ShoppingCart className="w-3.5 h-3.5 text-[#0F5C4D]" />
-                    )}
-                    <span>{isInCart ? 'في السلة' : 'أضف للسلة'}</span>
-                  </button>
-                )}
-                {!note.isSample && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowCodeBox(true);
-                      openLockedPaywall();
-                    }}
-                    className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
-                  >
-                    <KeyRound className="w-3.5 h-3.5 text-[#0F5C4D]" />
-                    <span>لدي كود تحميل</span>
-                  </button>
-                )}
-                <a
-                  href={waUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
-                >
-                  <MessageCircle className="w-4 h-4" />
-                  <span>شراء مباشر</span>
-                </a>
-              </>
-            ) : null}
-            {!note.isSample && (
-              <button
-                type="button"
-                onClick={handleCopyNoteLink}
-                title="نسخ رابط المذكرة للمشاركة"
-                aria-label="نسخ رابط المذكرة"
-                className={`p-2 rounded-lg transition-colors inline-flex items-center gap-1 text-xs font-semibold ${
-                  copiedNoteLink
-                    ? 'text-[#0F5C4D] bg-[#0F5C4D]/10'
-                    : 'text-[#5C5A54] hover:text-[#141413] hover:bg-[#F2EFE9]'
-                }`}
+              <a
+                href={waUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-bold rounded-lg transition-colors whitespace-nowrap shrink-0"
               >
-                {copiedNoteLink ? (
-                  <>
-                    <Check className="w-4 h-4 shrink-0" />
-                    <span className="hidden sm:inline">تم النسخ</span>
-                  </>
-                ) : (
-                  <Link2 className="w-4 h-4 shrink-0" />
-                )}
-              </button>
+                <MessageCircle className="w-4 h-4" />
+                <span>شراء</span>
+              </a>
+            ) : (
+              <div />
             )}
+
             <button
               type="button"
               onClick={handleToggleFullscreen}
-              title={isExpanded ? 'إنهاء ملء الشاشة' : 'عرض بملء الشاشة'}
-              aria-label={isExpanded ? 'إنهاء ملء الشاشة' : 'عرض بملء الشاشة'}
-              className="p-2 text-[#5C5A54] hover:text-[#141413] hover:bg-[#F2EFE9] rounded-lg transition-colors"
+              aria-label="غلق ملء الشاشة"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#FAF9F6] hover:bg-[#F2EFE9] border border-[#E5E3DC] text-[#141413] text-xs font-bold rounded-lg transition-colors whitespace-nowrap shrink-0"
             >
-              {isExpanded ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="إغلاق المعاينة"
-              className="p-2 text-[#5C5A54] hover:text-[#141413] hover:bg-[#F2EFE9] rounded-lg transition-colors"
-            >
-              <X className="w-5 h-5" />
+              <X className="w-4 h-4" />
+              <span>غلق</span>
             </button>
           </div>
-        </div>
+        ) : (
+          <>
+            <div className="flex items-center justify-between gap-4 px-4 sm:px-6 py-3 bg-white border-b border-[#E5E3DC]">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2 text-xs text-[#5C5A54]">
+                  <span>{normalizeGradeLabel(note.grade)}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{note.subject}</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-mono-num inline-flex items-center gap-1.5">
+                    {note.originalPrice && note.originalPrice > note.price && (
+                      <span className="line-through text-[#8E8B82]">
+                        {note.originalPrice} {settings.currency}
+                      </span>
+                    )}
+                    {isFree ? (
+                      <span className="font-bold text-[#0F5C4D]">مجانية</span>
+                    ) : (
+                      <span className="font-bold text-[#141413]">
+                        {note.price} {settings.currency}
+                      </span>
+                    )}
+                  </span>
+                  {note.isFeatured && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="inline-flex items-center gap-1 font-bold text-[#141413]">
+                        <Star className="w-3.5 h-3.5 fill-amber-500 text-amber-500 shrink-0" />
+                        <span>الأكثر طلباً</span>
+                      </span>
+                    </>
+                  )}
+                </div>
+                <h2 className="text-sm sm:text-base font-bold text-[#141413] truncate mt-0.5">
+                  {note.title}
+                </h2>
+              </div>
 
-        {note.description?.trim() && (
-          <div className="px-4 sm:px-6 py-2 bg-[#FAF9F6] border-b border-[#E5E3DC] text-xs text-[#5C5A54] leading-relaxed max-h-20 overflow-y-auto shrink-0">
-            {note.description.trim()}
-          </div>
+              <div className="flex items-center gap-2 shrink-0">
+                {canDownloadFree ? (
+                  <button
+                    type="button"
+                    onClick={handleFreeDownloadClick}
+                    disabled={downloadingFree}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#0F5C4D] hover:bg-[#0A4237] disabled:opacity-60 text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
+                  >
+                    {downloadingFree ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Download className="w-4 h-4" />
+                    )}
+                    <span>{downloadingFree ? 'جارٍ التحميل...' : 'تحميل الملف مجاناً'}</span>
+                  </button>
+                ) : !isFree ? (
+                  <>
+                    {onToggleCart && (
+                      <button
+                        type="button"
+                        onClick={() => onToggleCart(note)}
+                        className={`hidden sm:inline-flex items-center gap-1.5 px-3 py-2 border text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                          isInCart
+                            ? 'bg-[#0F5C4D]/10 border-[#0F5C4D]/30 text-[#0F5C4D]'
+                            : 'bg-[#FAF9F6] border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413]'
+                        }`}
+                      >
+                        {isInCart ? (
+                          <Check className="w-3.5 h-3.5" />
+                        ) : (
+                          <ShoppingCart className="w-3.5 h-3.5 text-[#0F5C4D]" />
+                        )}
+                        <span>{isInCart ? 'في السلة' : 'أضف للسلة'}</span>
+                      </button>
+                    )}
+                    {!note.isSample && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowCodeBox(true);
+                          openLockedPaywall();
+                        }}
+                        className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
+                      >
+                        <KeyRound className="w-3.5 h-3.5 text-[#0F5C4D]" />
+                        <span>لدي كود تحميل</span>
+                      </button>
+                    )}
+                    <a
+                      href={waUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
+                    >
+                      <MessageCircle className="w-4 h-4" />
+                      <span>شراء مباشر</span>
+                    </a>
+                  </>
+                ) : null}
+                {!note.isSample && (
+                  <button
+                    type="button"
+                    onClick={handleCopyNoteLink}
+                    title="نسخ رابط المذكرة للمشاركة"
+                    aria-label="نسخ رابط المذكرة"
+                    className={`p-2 rounded-lg transition-colors inline-flex items-center gap-1 text-xs font-semibold ${
+                      copiedNoteLink
+                        ? 'text-[#0F5C4D] bg-[#0F5C4D]/10'
+                        : 'text-[#5C5A54] hover:text-[#141413] hover:bg-[#F2EFE9]'
+                    }`}
+                  >
+                    {copiedNoteLink ? (
+                      <>
+                        <Check className="w-4 h-4 shrink-0" />
+                        <span className="hidden sm:inline">تم النسخ</span>
+                      </>
+                    ) : (
+                      <Link2 className="w-4 h-4 shrink-0" />
+                    )}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleToggleFullscreen}
+                  title="عرض بملء الشاشة"
+                  aria-label="عرض بملء الشاشة"
+                  className="p-2 text-[#5C5A54] hover:text-[#141413] hover:bg-[#F2EFE9] rounded-lg transition-colors"
+                >
+                  <Maximize2 className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  aria-label="إغلاق المعاينة"
+                  className="p-2 text-[#5C5A54] hover:text-[#141413] hover:bg-[#F2EFE9] rounded-lg transition-colors"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+
+            {note.description?.trim() && (
+              <div className="px-4 sm:px-6 py-2 bg-[#FAF9F6] border-b border-[#E5E3DC] text-xs text-[#5C5A54] leading-relaxed max-h-20 overflow-y-auto shrink-0">
+                {note.description.trim()}
+              </div>
+            )}
+          </>
         )}
 
         {/* Interactive Symmetric Arabic RTL Flipbook Viewport */}
         <div
           ref={zoomViewportRef}
-          className={`relative flex-1 overflow-auto p-4 sm:p-6 flex flex-col bg-[#E8E2D6] ${
-            zoomLevel > 1 ? 'items-start justify-start' : 'items-center justify-center'
-          }`}
+          className={`relative flex-1 overflow-auto flex flex-col bg-[#E8E2D6] ${
+            isExpanded ? 'p-2 sm:p-4' : 'p-4 sm:p-6'
+          } ${zoomLevel > 1 ? 'items-start justify-start' : 'items-center justify-center'}`}
         >
           {loading ? (
             <div className="my-auto mx-auto py-20 text-center">
@@ -1333,78 +1383,80 @@ export function FlipbookViewerModal({
                   </div>
                 </div>
 
-                {/* Navigation Arrows + Inline Zoom Pill */}
-                <div className="w-full max-w-xl flex items-center justify-between mt-3.5 gap-2 sm:gap-3">
-                  <button
-                    type="button"
-                    onClick={() => flipToPrevPage('bottom')}
-                    disabled={isAtStart}
-                    className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 bg-white border border-[#E5E3DC] rounded-lg text-xs font-semibold text-[#141413] hover:bg-[#FAF9F6] disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0"
-                  >
-                    <ChevronRight className="w-4 h-4" />
-                    <span>السابقة</span>
-                  </button>
-
-                  <div className="flex items-center gap-2 sm:gap-3">
-                    <span className="text-xs font-semibold text-[#5C5A54] font-mono-num whitespace-nowrap">
-                      {isLockedSlide
-                        ? 'نهاية المعاينة'
-                        : `${Math.min(pages.length, displayedIndex + 1)} / ${pages.length}`}
-                    </span>
-
-                    <div
-                      dir="ltr"
-                      className="inline-flex items-center bg-white border border-[#E5E3DC] rounded-lg overflow-hidden shrink-0"
+                {/* Navigation Arrows + Inline Zoom Pill (hidden in distraction-free fullscreen mode) */}
+                {!isExpanded && (
+                  <div className="w-full max-w-xl flex items-center justify-between mt-3.5 gap-2 sm:gap-3">
+                    <button
+                      type="button"
+                      onClick={() => flipToPrevPage('bottom')}
+                      disabled={isAtStart}
+                      className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 bg-white border border-[#E5E3DC] rounded-lg text-xs font-semibold text-[#141413] hover:bg-[#FAF9F6] disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0"
                     >
-                      <button
-                        type="button"
-                        onClick={handleZoomOut}
-                        disabled={zoomLevel <= 1}
-                        title="تصغير الصفحة (-)"
-                        aria-label="تصغير الصفحة"
-                        className="p-1.5 text-[#5C5A54] hover:text-[#141413] hover:bg-[#FAF9F6] disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
-                      >
-                        <ZoomOut className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => applyZoom(1)}
-                        title="إعادة حجم الصفحة الأصلي"
-                        className="px-1.5 py-1 text-[11px] font-bold font-mono-num text-[#141413] hover:bg-[#FAF9F6] transition-colors min-w-[42px] text-center border-x border-[#E5E3DC]/70"
-                      >
-                        {Math.round(zoomLevel * 100)}%
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleZoomIn}
-                        disabled={zoomLevel >= ZOOM_STEPS[ZOOM_STEPS.length - 1]}
-                        title="تكبير الصفحة (+)"
-                        aria-label="تكبير الصفحة"
-                        className="p-1.5 text-[#5C5A54] hover:text-[#141413] hover:bg-[#FAF9F6] disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
-                      >
-                        <ZoomIn className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
+                      <ChevronRight className="w-4 h-4" />
+                      <span>السابقة</span>
+                    </button>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (isAtEnd && !isFree) {
-                        setShowPaywallPanel(true);
-                      } else {
-                        flipToNextPage('bottom');
-                      }
-                    }}
-                    disabled={isFree && isAtEnd}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#141413] text-white rounded-lg text-xs font-semibold hover:bg-[#2A2926] disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0"
-                  >
-                    <span>
-                      {displayedIndex === pages.length - 1 && !isFree ? 'متابعة' : 'التالية'}
-                    </span>
-                    <ChevronLeft className="w-4 h-4" />
-                  </button>
-                </div>
+                    <div className="flex items-center gap-2 sm:gap-3">
+                      <span className="text-xs font-semibold text-[#5C5A54] font-mono-num whitespace-nowrap">
+                        {isLockedSlide
+                          ? 'نهاية المعاينة'
+                          : `${Math.min(pages.length, displayedIndex + 1)} / ${pages.length}`}
+                      </span>
+
+                      <div
+                        dir="ltr"
+                        className="inline-flex items-center bg-white border border-[#E5E3DC] rounded-lg overflow-hidden shrink-0"
+                      >
+                        <button
+                          type="button"
+                          onClick={handleZoomOut}
+                          disabled={zoomLevel <= 1}
+                          title="تصغير الصفحة (-)"
+                          aria-label="تصغير الصفحة"
+                          className="p-1.5 text-[#5C5A54] hover:text-[#141413] hover:bg-[#FAF9F6] disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
+                        >
+                          <ZoomOut className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => applyZoom(1)}
+                          title="إعادة حجم الصفحة الأصلي"
+                          className="px-1.5 py-1 text-[11px] font-bold font-mono-num text-[#141413] hover:bg-[#FAF9F6] transition-colors min-w-[42px] text-center border-x border-[#E5E3DC]/70"
+                        >
+                          {Math.round(zoomLevel * 100)}%
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleZoomIn}
+                          disabled={zoomLevel >= ZOOM_STEPS[ZOOM_STEPS.length - 1]}
+                          title="تكبير الصفحة (+)"
+                          aria-label="تكبير الصفحة"
+                          className="p-1.5 text-[#5C5A54] hover:text-[#141413] hover:bg-[#FAF9F6] disabled:opacity-35 disabled:cursor-not-allowed transition-colors"
+                        >
+                          <ZoomIn className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (isAtEnd && !isFree) {
+                          setShowPaywallPanel(true);
+                        } else {
+                          flipToNextPage('bottom');
+                        }
+                      }}
+                      disabled={isFree && isAtEnd}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#141413] text-white rounded-lg text-xs font-semibold hover:bg-[#2A2926] disabled:opacity-40 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0"
+                    >
+                      <span>
+                        {displayedIndex === pages.length - 1 && !isFree ? 'متابعة' : 'التالية'}
+                      </span>
+                      <ChevronLeft className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
               </div>
 
               {/* Interactive Paywall Card Overlay when flipped past preview */}
@@ -1663,7 +1715,11 @@ export function FlipbookViewerModal({
 
         {/* Bottom Page Selector Strip */}
         {!loading && pages.length > 0 && (
-          <div className="px-4 sm:px-6 py-2.5 bg-white border-t border-[#E5E3DC] flex flex-wrap items-center justify-between gap-3">
+          <div
+            className={`px-4 sm:px-6 py-2.5 bg-white border-t border-[#E5E3DC] flex flex-wrap items-center gap-3 shrink-0 ${
+              isExpanded ? 'justify-center' : 'justify-between'
+            }`}
+          >
             <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
               {pages.map((_, idx) => {
                 const isSelected = displayedIndex === idx && !showPaywallPanel;
@@ -1682,77 +1738,76 @@ export function FlipbookViewerModal({
                   </button>
                 );
               })}
-              {canDownloadFree ? (
-                <button
-                  type="button"
-                  onClick={handleFreeDownloadClick}
-                  disabled={downloadingFree}
-                  className="px-3 h-8 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 bg-[#0F5C4D] hover:bg-[#0A4237] disabled:opacity-60 text-white transition-colors shrink-0"
-                >
-                  {downloadingFree ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <Download className="w-3.5 h-3.5" />
-                  )}
-                  <span>{downloadingFree ? 'جارٍ التحميل...' : 'تحميل PDF'}</span>
-                </button>
-              ) : !isFree ? (
-                <>
+              {!isExpanded &&
+                (canDownloadFree ? (
                   <button
                     type="button"
-                    onClick={openLockedPaywall}
-                    className={`px-2.5 h-8 rounded-md text-xs font-semibold inline-flex items-center gap-1 transition-colors shrink-0 ${
-                      showPaywallPanel || isLockedSlide
-                        ? 'bg-[#141413] text-white'
-                        : 'bg-[#F2EFE9] text-[#5C5A54] hover:text-[#141413]'
-                    }`}
+                    onClick={handleFreeDownloadClick}
+                    disabled={downloadingFree}
+                    className="px-3 h-8 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 bg-[#0F5C4D] hover:bg-[#0A4237] disabled:opacity-60 text-white transition-colors shrink-0"
                   >
-                    <Lock className="w-3 h-3" />
-                    <span className="font-mono-num">
-                      {remainingPages > 0 ? `+${remainingPages}` : 'النسخة الكاملة'}
-                    </span>
+                    {downloadingFree ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Download className="w-3.5 h-3.5" />
+                    )}
+                    <span>{downloadingFree ? 'جارٍ التحميل...' : 'تحميل PDF'}</span>
                   </button>
-                  {!note.isSample && (
+                ) : !isFree ? (
+                  <>
                     <button
                       type="button"
-                      onClick={() => {
-                        setShowCodeBox(true);
-                        openLockedPaywall();
-                      }}
-                      className="sm:hidden px-2.5 h-8 rounded-md text-xs font-semibold inline-flex items-center gap-1 bg-[#FAF9F6] border border-[#E5E3DC] text-[#0F5C4D] shrink-0"
+                      onClick={openLockedPaywall}
+                      className={`px-2.5 h-8 rounded-md text-xs font-semibold inline-flex items-center gap-1 transition-colors shrink-0 ${
+                        showPaywallPanel || isLockedSlide
+                          ? 'bg-[#141413] text-white'
+                          : 'bg-[#F2EFE9] text-[#5C5A54] hover:text-[#141413]'
+                      }`}
                     >
-                      <KeyRound className="w-3 h-3" />
-                      <span>كود</span>
+                      <Lock className="w-3 h-3" />
+                      <span className="font-mono-num">
+                        {remainingPages > 0 ? `+${remainingPages}` : 'النسخة الكاملة'}
+                      </span>
                     </button>
-                  )}
-                </>
-              ) : null}
+                    {!note.isSample && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowCodeBox(true);
+                          openLockedPaywall();
+                        }}
+                        className="sm:hidden px-2.5 h-8 rounded-md text-xs font-semibold inline-flex items-center gap-1 bg-[#FAF9F6] border border-[#E5E3DC] text-[#0F5C4D] shrink-0"
+                      >
+                        <KeyRound className="w-3 h-3" />
+                        <span>كود</span>
+                      </button>
+                    )}
+                  </>
+                ) : null)}
             </div>
 
-            <div className="flex items-center gap-2.5 text-xs text-[#5C5A54] shrink-0">
-              <button
-                type="button"
-                onClick={toggleFlipSound}
-                title={soundEnabled ? 'كتم صوت تقليب الصفحات' : 'تفعيل صوت تقليب الصفحات'}
-                aria-label={soundEnabled ? 'كتم صوت تقليب الصفحات' : 'تفعيل صوت تقليب الصفحات'}
-                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border text-[11px] font-semibold transition-colors whitespace-nowrap ${
-                  soundEnabled
-                    ? 'bg-[#FAF9F6] border-[#E5E3DC] text-[#0F5C4D] hover:bg-[#F2EFE9]'
-                    : 'bg-[#FAF9F6] border-[#E5E3DC] text-[#8E8B82] hover:text-[#141413]'
-                }`}
-              >
-                {soundEnabled ? (
-                  <Volume2 className="w-3.5 h-3.5 shrink-0" />
-                ) : (
-                  <VolumeX className="w-3.5 h-3.5 shrink-0" />
-                )}
-                <span>{soundEnabled ? 'الصوت' : 'صامت'}</span>
-              </button>
-              <div className="flex items-center gap-1.5">
-                <ShieldCheck className="w-4 h-4 text-[#0F5C4D] shrink-0" />
-                <span>{isFree ? 'مذكرة مجانية' : 'معاينة محمية'}</span>
+            {!isExpanded && (
+              <div className="flex items-center gap-2 text-xs text-[#5C5A54] shrink-0">
+                <button
+                  type="button"
+                  onClick={toggleFlipSound}
+                  title={soundEnabled ? 'كتم صوت تقليب الصفحات' : 'تفعيل صوت تقليب الصفحات'}
+                  aria-label={soundEnabled ? 'كتم صوت تقليب الصفحات' : 'تفعيل صوت تقليب الصفحات'}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                    soundEnabled
+                      ? 'bg-[#FAF9F6] border-[#E5E3DC] text-[#0F5C4D] hover:bg-[#F2EFE9]'
+                      : 'bg-[#FAF9F6] border-[#E5E3DC] text-[#8E8B82] hover:text-[#141413]'
+                  }`}
+                >
+                  {soundEnabled ? (
+                    <Volume2 className="w-3.5 h-3.5 shrink-0" />
+                  ) : (
+                    <VolumeX className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                  <span>{soundEnabled ? 'الصوت' : 'صامت'}</span>
+                </button>
               </div>
-            </div>
+            )}
           </div>
         )}
       </div>

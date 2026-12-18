@@ -3,7 +3,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { readStoreAppSettingsFromDb } from './app-icon.js';
 
 export const APP_DISPLAY_NAME = 'مكتبة أسامة إبراهيم';
-export const APP_SHORT_NAME = 'مكتبة أسامة';
+export const APP_SHORT_NAME = 'مكتبة أسامة إبراهيم';
 const DEFAULT_APP_DESCRIPTION =
   'مذكرات وملخصات تعليمية شاملة PDF لجميع المراحل الدراسية وملفات نافس مع معاينة تفاعلية وتحميل مباشر.';
 

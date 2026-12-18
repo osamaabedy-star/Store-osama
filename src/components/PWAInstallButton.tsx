@@ -125,13 +125,8 @@ export function PWAInstallBottomBox({
                 تطبيق مكتبة أسامة إبراهيم
               </h2>
               <p className="text-xs text-[#5C5A54] leading-relaxed">
-                ثبّت المكتبة على الشاشة الرئيسية للوصول السريع بدون متجر تطبيقات.
+                ثبّت المكتبة على جهازك للوصول السريع والعمل حتى بدون إنترنت.
               </p>
-              <div className="text-[11px] font-semibold text-[#0F5C4D] flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                <span>تصفّح كامل الصفحات</span>
-                <span aria-hidden="true">·</span>
-                <span>مربوط بالموقع ويتحدّث معه تلقائياً</span>
-              </div>
             </div>
           </div>
 
@@ -164,7 +159,7 @@ export function PWAInstallBottomBox({
           aria-modal="true"
           aria-label="تثبيت تطبيق مكتبة أسامة إبراهيم"
         >
-          <div className="bg-white border border-[#E5E3DC] rounded-2xl w-full max-w-md p-6 shadow-xl relative text-right max-h-[90vh] overflow-y-auto">
+          <div className="bg-white border border-[#E5E3DC] rounded-2xl w-full max-w-sm p-6 shadow-xl relative text-right">
             <button
               type="button"
               onClick={() => setShowGuideModal(false)}
@@ -174,7 +169,7 @@ export function PWAInstallBottomBox({
               <X className="w-4 h-4" />
             </button>
 
-            <div className="w-16 h-16 rounded-2xl bg-[#0F5C4D] text-white flex items-center justify-center mx-auto mb-3 shadow-sm overflow-hidden border border-[#E5E3DC]">
+            <div className="w-14 h-14 rounded-2xl bg-[#0F5C4D] text-white flex items-center justify-center mx-auto mb-3 shadow-sm overflow-hidden border border-[#E5E3DC]">
               {resolvedIconSrc ? (
                 <img
                   src={resolvedIconSrc}
@@ -187,47 +182,56 @@ export function PWAInstallBottomBox({
               )}
             </div>
 
-            <h3 className="text-base font-extrabold text-[#141413] text-center mb-1">
-              تثبيت تطبيق مكتبة أسامة إبراهيم
+            <h3 className="text-base font-extrabold text-[#141413] text-center mb-4">
+              تثبيت مكتبة أسامة إبراهيم
             </h3>
-            <p className="text-xs text-[#5C5A54] text-center mb-4">
-              يعمل مباشرة من موقعك الرسمي وتتزامن معه جميع التعديلات والمذكرات فوراً
-            </p>
 
-            {(isPreviewEnvironment || isInAppBrowser) && (
-              <div className="mb-3.5 bg-amber-50 border border-amber-200 rounded-xl p-3 space-y-2 text-xs text-amber-950">
-                <p className="font-bold leading-relaxed">
-                  {isPreviewEnvironment
-                    ? 'تنبيه: أنت تتصفح الآن من رابط المعاينة المؤقت. لربط التطبيق بالموقع الرسمي وفتح كل الصفحات بشكل دائم، افتح الموقع الرسمي أولاً ثم اضغط «تثبيت التطبيق»:'
-                    : 'أنت تتصفح من داخل تطبيق تواصل (تيك توك / واتساب). افتح الرابط في متصفح Chrome أو Safari أولاً حتى يظهر زر التثبيت الصحيح:'}
+            {isPreviewEnvironment || isInAppBrowser ? (
+              <div className="bg-[#FAF9F6] border border-[#E5E3DC] rounded-xl p-4 space-y-3 text-xs text-[#141413]">
+                <p className="leading-relaxed">
+                  افتح الموقع في متصفح <strong className="font-bold">Chrome</strong> أو{' '}
+                  <strong className="font-bold">Safari</strong> أولاً ثم اضغط{' '}
+                  <strong className="font-bold">«تثبيت التطبيق»</strong>.
                 </p>
-                <div className="flex flex-wrap items-center gap-2">
-                  <a
-                    href={`${officialOrigin}/#install-app`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-[11px] font-bold rounded-lg transition-colors"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-                    <span>فتح الموقع الرسمي للتثبيت</span>
-                  </a>
-                </div>
+                <a
+                  href={`${officialOrigin}/#install-app`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-bold rounded-xl transition-colors"
+                >
+                  <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                  <span>فتح الموقع للتثبيت</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={handleCopyStoreUrl}
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-white hover:bg-[#F2EFE9] border border-[#E5E3DC] text-[#141413] text-xs font-semibold rounded-xl transition-colors"
+                >
+                  {copiedUrl ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 text-[#0F5C4D]" />
+                      <span>تم نسخ الرابط</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5 text-[#0F5C4D]" />
+                      <span>نسخ رابط الموقع</span>
+                    </>
+                  )}
+                </button>
               </div>
-            )}
-
-            {isIOS ? (
-              <div className="bg-[#FAF9F6] border border-[#E5E3DC] rounded-xl p-3.5 space-y-2.5 text-xs text-[#141413]">
+            ) : isIOS ? (
+              <div className="bg-[#FAF9F6] border border-[#E5E3DC] rounded-xl p-4 space-y-2.5 text-xs text-[#141413]">
                 <div className="flex items-start gap-2.5">
                   <span className="w-5 h-5 rounded-md bg-[#0F5C4D] text-white font-bold text-[11px] flex items-center justify-center shrink-0">
                     1
                   </span>
                   <p className="leading-relaxed">
-                    افتح الموقع الرسمي في متصفح <strong className="font-bold">Safari</strong>، ثم
                     اضغط زر{' '}
                     <span className="inline-flex items-center gap-1 font-bold text-[#0F5C4D]">
                       المشاركة <Share className="w-3.5 h-3.5 inline" />
                     </span>{' '}
-                    أسفل الشاشة.
+                    أسفل متصفح Safari.
                   </p>
                 </div>
                 <div className="flex items-start gap-2.5">
@@ -235,75 +239,56 @@ export function PWAInstallBottomBox({
                     2
                   </span>
                   <p className="leading-relaxed">
-                    اختر <strong className="font-bold">«إضافة إلى الصفحة الرئيسية»</strong> (Add to
-                    Home Screen) ثم اضغط «إضافة».
+                    اختر <strong className="font-bold">«إضافة إلى الصفحة الرئيسية»</strong> ثم
+                    «إضافة».
                   </p>
                 </div>
               </div>
             ) : (
-              <div className="bg-[#FAF9F6] border border-[#E5E3DC] rounded-xl p-3.5 space-y-2.5 text-xs text-[#141413]">
-                <div className="flex items-start gap-2.5">
-                  <span className="w-5 h-5 rounded-md bg-[#0F5C4D] text-white font-bold text-[11px] flex items-center justify-center shrink-0">
-                    1
-                  </span>
-                  <p className="leading-relaxed">
-                    افتح رابط <strong className="font-bold">مكتبة أسامة إبراهيم</strong> في متصفح{' '}
-                    <strong className="font-bold">Chrome</strong> مباشرة (وليس من داخل تيك توك أو
-                    شاشة المعاينة).
-                  </p>
-                </div>
-                <div className="flex items-start gap-2.5">
-                  <span className="w-5 h-5 rounded-md bg-[#0F5C4D] text-white font-bold text-[11px] flex items-center justify-center shrink-0">
-                    2
-                  </span>
-                  <p className="leading-relaxed">
-                    اضغط قائمة <strong className="font-bold">⋮</strong> أعلى المتصفح واختر{' '}
-                    <strong className="font-bold">«تثبيت التطبيق»</strong> أو «إضافة إلى الشاشة
-                    الرئيسية».
-                  </p>
-                </div>
+              <div className="bg-[#FAF9F6] border border-[#E5E3DC] rounded-xl p-4 space-y-2.5 text-xs text-[#141413]">
+                {isInstallable ? (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const ok = await install();
+                      if (ok) setShowGuideModal(false);
+                    }}
+                    className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-bold rounded-xl transition-colors"
+                  >
+                    <Download className="w-4 h-4 shrink-0" />
+                    <span>تثبيت التطبيق الآن</span>
+                  </button>
+                ) : (
+                  <>
+                    <div className="flex items-start gap-2.5">
+                      <span className="w-5 h-5 rounded-md bg-[#0F5C4D] text-white font-bold text-[11px] flex items-center justify-center shrink-0">
+                        1
+                      </span>
+                      <p className="leading-relaxed">
+                        اضغط قائمة <strong className="font-bold">⋮</strong> أعلى متصفح Chrome.
+                      </p>
+                    </div>
+                    <div className="flex items-start gap-2.5">
+                      <span className="w-5 h-5 rounded-md bg-[#0F5C4D] text-white font-bold text-[11px] flex items-center justify-center shrink-0">
+                        2
+                      </span>
+                      <p className="leading-relaxed">
+                        اختر <strong className="font-bold">«تثبيت التطبيق»</strong> أو «إضافة إلى
+                        الشاشة الرئيسية».
+                      </p>
+                    </div>
+                  </>
+                )}
               </div>
             )}
 
-            <div className="mt-4 flex flex-col gap-2">
-              {isInstallable && !isPreviewEnvironment && (
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const ok = await install();
-                    if (ok) setShowGuideModal(false);
-                  }}
-                  className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-bold rounded-xl transition-colors"
-                >
-                  <Download className="w-4 h-4 shrink-0" />
-                  <span>تثبيت التطبيق الآن</span>
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={handleCopyStoreUrl}
-                className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-[#FAF9F6] hover:bg-[#F2EFE9] border border-[#E5E3DC] text-[#141413] text-xs font-semibold rounded-xl transition-colors"
-              >
-                {copiedUrl ? (
-                  <>
-                    <Check className="w-3.5 h-3.5 text-[#0F5C4D]" />
-                    <span>تم نسخ رابط الموقع الرسمي</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="w-3.5 h-3.5 text-[#0F5C4D]" />
-                    <span>نسخ رابط الموقع الرسمي لفتحه في المتصفح</span>
-                  </>
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowGuideModal(false)}
-                className="w-full py-2 text-[#5C5A54] hover:text-[#141413] text-xs font-semibold rounded-xl transition-colors"
-              >
-                إغلاق
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => setShowGuideModal(false)}
+              className="mt-3 w-full py-2 text-[#5C5A54] hover:text-[#141413] text-xs font-semibold rounded-xl transition-colors"
+            >
+              إغلاق
+            </button>
           </div>
         </div>
       )}
