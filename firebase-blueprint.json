@@ -462,7 +462,7 @@
     },
     "StoreAnalytics": {
       "title": "StoreAnalytics",
-      "description": "Admin-only storefront entry/visit counters.",
+      "description": "Admin-only storefront entry/visit and PWA app installation counters.",
       "type": "object",
       "properties": {
         "visitCount": {
@@ -473,10 +473,14 @@
           "type": "number",
           "description": "Estimated unique visitor browsers."
         },
+        "appInstallCount": {
+          "type": "number",
+          "description": "Total installed PWA app counts recorded from appinstalled events or standalone launches."
+        },
         "updatedAt": {
           "type": "string",
           "format": "date-time",
-          "description": "Server timestamp of latest visit."
+          "description": "Server timestamp of latest visit or app installation."
         }
       },
       "required": [

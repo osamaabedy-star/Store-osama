@@ -5,7 +5,6 @@ import {
   Copy,
   Download,
   ExternalLink,
-  HelpCircle,
   Share,
   Smartphone,
   X,
@@ -130,23 +129,14 @@ export function PWAInstallBottomBox({
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0 flex-wrap sm:flex-nowrap">
+          <div className="flex items-center shrink-0">
             <button
               type="button"
               onClick={handleInstallClick}
-              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs sm:text-sm font-bold rounded-xl transition-colors whitespace-nowrap shadow-xs"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs sm:text-sm font-bold rounded-xl transition-colors whitespace-nowrap shadow-xs"
             >
               <Download className="w-4 h-4 shrink-0" />
               <span>تثبيت التطبيق</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowGuideModal(true)}
-              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-xs font-semibold rounded-xl transition-colors whitespace-nowrap shrink-0"
-            >
-              <HelpCircle className="w-4 h-4 text-[#0F5C4D] shrink-0" />
-              <span>الطريقة</span>
             </button>
           </div>
         </div>

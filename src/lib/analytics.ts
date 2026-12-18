@@ -171,3 +171,81 @@ export async function recordNoteView(
     // Analytics errors should never impact visitors
   }
 }
+
+const APP_INSTALL_COUNTED_KEY = 'osama_app_install_counted_v1';
+let appInstallAttemptedInSession = false;
+
+export async function recordAppInstall(currentUserEmail?: string | null): Promise<void> {
+  if (typeof window === 'undefined') return;
+  if (appInstallAttemptedInSession) return;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+
+  const host = window.location.hostname.toLowerCase();
+  const inIframe = (() => {
+    try {
+      return window.self !== window.top;
+    } catch {
+      return true;
+    }
+  })();
+  if (
+    inIframe ||
+    host.startsWith('ais-dev-') ||
+    host.startsWith('ais-pre-') ||
+    host === 'localhost' ||
+    host === '127.0.0.1'
+  ) {
+    return;
+  }
+
+  if (currentUserEmail && currentUserEmail.toLowerCase() === ADMIN_EMAIL) {
+    setDeviceExcludedFromAnalytics(true);
+    return;
+  }
+  if (isDeviceExcludedFromAnalytics()) return;
+
+  try {
+    if (window.localStorage.getItem(APP_INSTALL_COUNTED_KEY) === '1') {
+      appInstallAttemptedInSession = true;
+      return;
+    }
+  } catch {
+    // Continue even if localStorage read fails
+  }
+
+  appInstallAttemptedInSession = true;
+  const dayDocId = getTodayAnalyticsDocId();
+
+  try {
+    await Promise.all([
+      setDoc(
+        doc(db, 'storeAnalytics', 'main'),
+        {
+          visitCount: increment(0),
+          uniqueVisitorCount: increment(0),
+          appInstallCount: increment(1),
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      ),
+      setDoc(
+        doc(db, 'storeAnalytics', dayDocId),
+        {
+          visitCount: increment(0),
+          uniqueVisitorCount: increment(0),
+          appInstallCount: increment(1),
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      ),
+    ]);
+
+    try {
+      window.localStorage.setItem(APP_INSTALL_COUNTED_KEY, '1');
+    } catch {
+      // Ignore storage write error
+    }
+  } catch {
+    appInstallAttemptedInSession = false;
+  }
+}

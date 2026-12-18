@@ -395,13 +395,14 @@ service cloud.firestore {
 
       function isValidStoreAnalytics(data) {
         return data.keys().hasAll(['visitCount', 'uniqueVisitorCount', 'updatedAt'])
-          && data.keys().hasOnly(['visitCount', 'uniqueVisitorCount', 'updatedAt'])
+          && data.keys().hasOnly(['visitCount', 'uniqueVisitorCount', 'appInstallCount', 'updatedAt'])
           && data.visitCount is number
           && data.visitCount >= 0
           && data.visitCount <= 100000000
           && data.uniqueVisitorCount is number
           && data.uniqueVisitorCount >= 0
           && data.uniqueVisitorCount <= 100000000
+          && (!('appInstallCount' in data) || (data.appInstallCount is number && data.appInstallCount >= 0 && data.appInstallCount <= 100000000))
           && data.updatedAt == request.time;
       }
 
@@ -412,21 +413,42 @@ service cloud.firestore {
         && (
           (isAdmin()
             && request.resource.data.visitCount == 0
-            && request.resource.data.uniqueVisitorCount == 0)
+            && request.resource.data.uniqueVisitorCount == 0
+            && (!('appInstallCount' in request.resource.data) || request.resource.data.appInstallCount == 0))
           ||
           (request.resource.data.visitCount == 1
-            && request.resource.data.uniqueVisitorCount in [0, 1])
+            && request.resource.data.uniqueVisitorCount in [0, 1]
+            && (!('appInstallCount' in request.resource.data) || request.resource.data.appInstallCount == 0))
+          ||
+          (request.resource.data.visitCount == 0
+            && request.resource.data.uniqueVisitorCount == 0
+            && 'appInstallCount' in request.resource.data
+            && request.resource.data.appInstallCount == 1)
         );
       allow update: if isValidAnalyticsDocId(docId)
         && isValidStoreAnalytics(request.resource.data)
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['visitCount', 'uniqueVisitorCount', 'updatedAt'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['visitCount', 'uniqueVisitorCount', 'appInstallCount', 'updatedAt'])
         && (
           isAdmin()
           ||
           (resource != null
-            && request.resource.data.visitCount == resource.data.visitCount + 1
-            && (request.resource.data.uniqueVisitorCount == resource.data.uniqueVisitorCount
-                || request.resource.data.uniqueVisitorCount == resource.data.uniqueVisitorCount + 1))
+            && (
+              (request.resource.data.visitCount == resource.data.visitCount + 1
+                && (request.resource.data.uniqueVisitorCount == resource.data.uniqueVisitorCount
+                    || request.resource.data.uniqueVisitorCount == resource.data.uniqueVisitorCount + 1)
+                && (
+                  (!('appInstallCount' in resource.data) && !('appInstallCount' in request.resource.data))
+                  || ('appInstallCount' in resource.data && 'appInstallCount' in request.resource.data && request.resource.data.appInstallCount == resource.data.appInstallCount)
+                ))
+              ||
+              (request.resource.data.visitCount == resource.data.visitCount
+                && request.resource.data.uniqueVisitorCount == resource.data.uniqueVisitorCount
+                && 'appInstallCount' in request.resource.data
+                && (
+                  (!('appInstallCount' in resource.data) && request.resource.data.appInstallCount == 1)
+                  || ('appInstallCount' in resource.data && request.resource.data.appInstallCount == resource.data.appInstallCount + 1)
+                ))
+            ))
         );
       allow delete: if isValidId(docId) && isAdmin();
     }

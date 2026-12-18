@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { recordAppInstall } from '../lib/analytics';
 
 export interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -43,6 +44,13 @@ export function usePWAInstall() {
         (window.navigator as unknown as { standalone?: boolean }).standalone === true);
     setIsInstalled(isStandalone);
 
+    let standaloneTimer: number | null = null;
+    if (isStandalone && !previewHost) {
+      standaloneTimer = window.setTimeout(() => {
+        void recordAppInstall();
+      }, 1800);
+    }
+
     const ua = window.navigator.userAgent.toLowerCase();
     setIsIOS(/iphone|ipad|ipod/.test(ua));
     setIsInAppBrowser(/tiktok|bytedance|musically|instagram|fban|fbav|whatsapp|snapchat|line\//.test(ua));
@@ -61,12 +69,16 @@ export function usePWAInstall() {
       setIsInstalled(true);
       window.__deferredPwaPrompt = null;
       setDeferredPrompt(null);
+      void recordAppInstall();
     };
 
     window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
     window.addEventListener('appinstalled', handleAppInstalled);
 
     return () => {
+      if (standaloneTimer !== null) {
+        window.clearTimeout(standaloneTimer);
+      }
       window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
       window.removeEventListener('appinstalled', handleAppInstalled);
     };

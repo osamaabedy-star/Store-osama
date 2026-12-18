@@ -238,14 +238,22 @@ export function SellerDashboard({
   const [storeAnalytics, setStoreAnalytics] = useState<{
     visitCount: number;
     uniqueVisitorCount: number;
+    appInstallCount: number;
     updatedAtMs: number;
   }>({
     visitCount: 0,
     uniqueVisitorCount: 0,
+    appInstallCount: 0,
     updatedAtMs: 0,
   });
   const [dailyVisits, setDailyVisits] = useState<
-    Array<{ dateKey: string; label: string; visitCount: number; uniqueVisitorCount: number }>
+    Array<{
+      dateKey: string;
+      label: string;
+      visitCount: number;
+      uniqueVisitorCount: number;
+      appInstallCount: number;
+    }>
   >([]);
   const [downloadAnalytics, setDownloadAnalytics] = useState<{
     downloadCount: number;
@@ -436,29 +444,41 @@ export function SellerDashboard({
 
       let mainVisits = 0;
       let mainUnique = 0;
+      let mainInstalls = 0;
       let mainUpdatedMs = 0;
-      const dayMap = new Map<string, { visitCount: number; uniqueVisitorCount: number }>();
+      const dayMap = new Map<
+        string,
+        { visitCount: number; uniqueVisitorCount: number; appInstallCount: number }
+      >();
 
       storeAnalyticsSnap.docs.forEach((d) => {
         const sData = d.data() as {
           visitCount?: unknown;
           uniqueVisitorCount?: unknown;
+          appInstallCount?: unknown;
           updatedAt?: Timestamp;
         };
         const vCount = typeof sData.visitCount === 'number' ? sData.visitCount : 0;
         const uCount = typeof sData.uniqueVisitorCount === 'number' ? sData.uniqueVisitorCount : 0;
+        const iCount = typeof sData.appInstallCount === 'number' ? sData.appInstallCount : 0;
         if (d.id === 'main') {
           mainVisits = vCount;
           mainUnique = uCount;
+          mainInstalls = iCount;
           mainUpdatedMs = sData.updatedAt?.toMillis ? sData.updatedAt.toMillis() : 0;
         } else if (d.id.startsWith('day_')) {
-          dayMap.set(d.id.slice(4), { visitCount: vCount, uniqueVisitorCount: uCount });
+          dayMap.set(d.id.slice(4), {
+            visitCount: vCount,
+            uniqueVisitorCount: uCount,
+            appInstallCount: iCount,
+          });
         }
       });
 
       setStoreAnalytics({
         visitCount: mainVisits,
         uniqueVisitorCount: mainUnique,
+        appInstallCount: mainInstalls,
         updatedAtMs: mainUpdatedMs,
       });
 
@@ -505,6 +525,7 @@ export function SellerDashboard({
         label: string;
         visitCount: number;
         uniqueVisitorCount: number;
+        appInstallCount: number;
       }> = [];
       const last7DownloadDays: Array<{
         dateKey: string;
@@ -526,6 +547,7 @@ export function SellerDashboard({
           label,
           visitCount: entry?.visitCount || 0,
           uniqueVisitorCount: entry?.uniqueVisitorCount || 0,
+          appInstallCount: entry?.appInstallCount || 0,
         });
         last7DownloadDays.push({
           dateKey: key,
@@ -2068,6 +2090,7 @@ export function SellerDashboard({
       await setDoc(doc(db, 'storeAnalytics', 'main'), {
         visitCount: 0,
         uniqueVisitorCount: 0,
+        appInstallCount: 0,
         updatedAt: serverTimestamp(),
       });
 
@@ -2117,9 +2140,14 @@ export function SellerDashboard({
         // Optional if downloadAnalytics rules not yet deployed
       }
 
-      setStoreAnalytics({ visitCount: 0, uniqueVisitorCount: 0, updatedAtMs: Date.now() });
+      setStoreAnalytics({
+        visitCount: 0,
+        uniqueVisitorCount: 0,
+        appInstallCount: 0,
+        updatedAtMs: Date.now(),
+      });
       setDailyVisits((prev) =>
-        prev.map((d) => ({ ...d, visitCount: 0, uniqueVisitorCount: 0 }))
+        prev.map((d) => ({ ...d, visitCount: 0, uniqueVisitorCount: 0, appInstallCount: 0 }))
       );
       setDownloadAnalytics({ downloadCount: 0, paidCount: 0, freeCount: 0 });
       setDailyDownloads((prev) =>
@@ -2314,6 +2342,18 @@ export function SellerDashboard({
             </strong>
             <span className="text-[11px] text-[#5C5A54] font-mono-num tabular-nums">
               (اليوم {(todayDownloads ? todayDownloads.downloadCount : 0).toLocaleString('en-US')})
+            </span>
+          </div>
+
+          <div className="w-px h-4 bg-[#E5E3DC] hidden sm:block" aria-hidden="true" />
+
+          <div className="flex items-center gap-1.5">
+            <span className="text-[#5C5A54]">تثبيت التطبيق:</span>
+            <strong className="font-mono-num tabular-nums text-sm text-[#0F5C4D]">
+              {storeAnalytics.appInstallCount.toLocaleString('en-US')}
+            </strong>
+            <span className="text-[11px] text-[#5C5A54] font-mono-num tabular-nums">
+              (اليوم {(todayVisits ? todayVisits.appInstallCount : 0).toLocaleString('en-US')})
             </span>
           </div>
 
@@ -4288,7 +4328,13 @@ export function SellerDashboard({
           const maxDailyVisits = Math.max(1, ...dailyVisits.map((d) => d.visitCount));
           const peakDay = dailyVisits.reduce(
             (best, cur) => (cur.visitCount > best.visitCount ? cur : best),
-            dailyVisits[0] || { dateKey: '', label: '—', visitCount: 0, uniqueVisitorCount: 0 }
+            dailyVisits[0] || {
+              dateKey: '',
+              label: '—',
+              visitCount: 0,
+              uniqueVisitorCount: 0,
+              appInstallCount: 0,
+            }
           );
 
           const weekTotalDownloads = dailyDownloads.reduce((sum, d) => sum + d.downloadCount, 0);
@@ -4439,8 +4485,17 @@ export function SellerDashboard({
                 </p>
               )}
 
-              {/* Compact 4-Metric Summary Strip */}
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              {/* Compact Summary Strip */}
+              <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+                <div className="bg-white border border-[#E5E3DC] rounded-xl p-3.5">
+                  <span className="block text-[11px] text-[#5C5A54]">تثبيت التطبيق</span>
+                  <span className="block text-lg font-extrabold font-mono-num tabular-nums text-[#0F5C4D] mt-0.5">
+                    {storeAnalytics.appInstallCount.toLocaleString('en-US')} جهاز
+                  </span>
+                  <span className="block text-[11px] text-[#8E8B82] font-mono-num tabular-nums">
+                    اليوم {(todayVisits ? todayVisits.appInstallCount : 0).toLocaleString('en-US')} · أندرويد وآيفون
+                  </span>
+                </div>
                 <div className="bg-white border border-[#E5E3DC] rounded-xl p-3.5">
                   <span className="block text-[11px] text-[#5C5A54]">معدل التحميل للفتح</span>
                   <span className="block text-lg font-extrabold font-mono-num tabular-nums text-[#0F5C4D] mt-0.5">
@@ -4468,7 +4523,7 @@ export function SellerDashboard({
                     {paidViews} فتح ومعاينة
                   </span>
                 </div>
-                <div className="bg-white border border-[#E5E3DC] rounded-xl p-3.5">
+                <div className="col-span-2 lg:col-span-1 bg-white border border-[#E5E3DC] rounded-xl p-3.5">
                   <span className="block text-[11px] text-[#5C5A54]">الأكواد والنشر</span>
                   <span className="block text-lg font-extrabold font-mono-num tabular-nums text-[#141413] mt-0.5">
                     {totalCodeRedemptions} مُستخدم

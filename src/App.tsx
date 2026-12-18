@@ -2437,7 +2437,7 @@ function StorefrontApp() {
                       </p>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+                    <div className="grid grid-cols-2 gap-2.5 sm:gap-4">
                       {readyBundles.map((bundle) => {
                         const coverSamples = bundle.notes.slice(0, 3);
                         const bundleWaUrl = buildWhatsAppCartUrl(
@@ -2457,51 +2457,52 @@ function StorefrontApp() {
                                 : 'border-[#E5E3DC]/90 hover:border-[#0F5C4D]/40'
                             }`}
                           >
-                            {/* Compact Top Visual Cover Stack */}
+                            {/* Visual Cover Stack Header */}
                             <div
-                              className={`border-b border-[#E5E3DC]/80 px-3 pt-2.5 pb-2.5 ${
+                              className={`border-b border-[#E5E3DC]/80 px-2.5 sm:px-3.5 pt-2 sm:pt-3 pb-2.5 ${
                                 bundle.customBundle?.isFeatured ? 'bg-[#FDFBF4]' : 'bg-[#F2EFE9]/75'
                               }`}
                             >
-                              <div className="flex items-center justify-between gap-1.5 mb-2">
-                                <span className="text-[10px] font-semibold text-[#5C5A54] truncate font-mono-num">
-                                  {bundle.stageLabel ? `${bundle.stageLabel} · ` : ''}
+                              <div className="flex items-center justify-between gap-1 mb-2">
+                                <span className="text-[10px] sm:text-[11px] font-semibold text-[#5C5A54] truncate font-mono-num">
                                   {bundle.notes.length} مذكرات
-                                  {bundle.totalPages > 0 ? ` · ${bundle.totalPages} ص` : ''}
+                                  {bundle.totalPages > 0 ? (
+                                    <span className="hidden sm:inline"> · {bundle.totalPages} صفحة</span>
+                                  ) : null}
                                 </span>
                                 <div className="flex items-center gap-1 shrink-0">
                                   {bundle.customBundle?.isFeatured && (
                                     <Star
                                       aria-label="الأكثر طلباً"
-                                      className="w-3.5 h-3.5 fill-amber-500 text-amber-500 shrink-0"
+                                      className="w-3 h-3 sm:w-3.5 sm:h-3.5 fill-amber-500 text-amber-500 shrink-0"
                                     />
                                   )}
                                   {bundle.pricing.bundleDiscountPercent > 0 && (
-                                    <span className="px-1.5 py-0.5 bg-[#0F5C4D] text-white text-[10px] font-bold rounded font-mono-num">
+                                    <span className="px-1.5 py-0.5 bg-[#0F5C4D] text-white text-[9px] sm:text-[10px] font-bold rounded font-mono-num">
                                       خصم {bundle.pricing.bundleDiscountPercent}%
                                     </span>
                                   )}
                                 </div>
                               </div>
 
-                              <div className="relative h-16 flex items-center justify-center">
+                              <div className="relative h-14 sm:h-20 flex items-center justify-center">
                                 {coverSamples.map((sampleNote, idx) => {
                                   const coverSrc = getNoteDisplayCover(sampleNote, resolvedCovers);
                                   let posClass = 'z-20 scale-100';
                                   if (coverSamples.length === 2) {
                                     posClass =
                                       idx === 0
-                                        ? '-translate-x-4 -rotate-6 z-10 scale-95 group-hover:-translate-x-5'
-                                        : 'translate-x-4 rotate-3 z-20 scale-100 group-hover:translate-x-5';
+                                        ? '-translate-x-3.5 sm:-translate-x-4 -rotate-6 z-10 scale-95 group-hover:-translate-x-5'
+                                        : 'translate-x-3.5 sm:translate-x-4 rotate-3 z-20 scale-100 group-hover:translate-x-5';
                                   } else if (coverSamples.length >= 3) {
                                     if (idx === 0) {
                                       posClass =
-                                        '-translate-x-6 -rotate-8 z-10 scale-90 opacity-95 group-hover:-translate-x-8';
+                                        '-translate-x-5 sm:-translate-x-7 -rotate-8 z-10 scale-90 opacity-95 group-hover:-translate-x-8';
                                     } else if (idx === 1) {
                                       posClass = 'z-20 scale-105 shadow-sm';
                                     } else {
                                       posClass =
-                                        'translate-x-6 rotate-8 z-10 scale-90 opacity-95 group-hover:translate-x-8';
+                                        'translate-x-5 sm:translate-x-7 rotate-8 z-10 scale-90 opacity-95 group-hover:translate-x-8';
                                     }
                                   }
 
@@ -2511,7 +2512,7 @@ function StorefrontApp() {
                                       type="button"
                                       onClick={() => handleOpenPreviewNote(sampleNote)}
                                       title={`معاينة ${sampleNote.title}`}
-                                      className={`absolute w-11 h-16 rounded border border-[#E5E3DC] bg-white p-0.5 shadow-xs overflow-hidden transition-transform duration-200 focus:outline-none ${posClass}`}
+                                      className={`absolute w-10 h-14 sm:w-14 sm:h-20 rounded border border-[#E5E3DC] bg-white p-0.5 shadow-xs overflow-hidden transition-transform duration-200 focus:outline-none ${posClass}`}
                                     >
                                       <img
                                         src={coverSrc}
@@ -2526,13 +2527,18 @@ function StorefrontApp() {
                               </div>
                             </div>
 
-                            {/* Compact Body: Title + Short Checklist */}
-                            <div className="p-3 flex-1 flex flex-col gap-2">
+                            {/* Body: Title + Clean Checklist */}
+                            <div className="p-2.5 sm:p-3.5 flex-1 flex flex-col gap-1.5 sm:gap-2">
                               <div>
-                                <h3 className="text-sm font-extrabold text-[#141413] leading-snug line-clamp-1">
+                                {bundle.stageLabel && (
+                                  <span className="block text-[10px] font-semibold text-[#0F5C4D] truncate mb-0.5">
+                                    {bundle.stageLabel}
+                                  </span>
+                                )}
+                                <h3 className="text-xs sm:text-sm font-extrabold text-[#141413] leading-snug line-clamp-2 sm:line-clamp-1">
                                   {bundle.title}
                                 </h3>
-                                <p className="text-[11px] text-[#5C5A54] line-clamp-1 mt-0.5">
+                                <p className="hidden sm:block text-[11px] text-[#5C5A54] line-clamp-1 mt-0.5">
                                   {bundle.subtitle
                                     ? bundle.subtitle
                                     : bundle.subjectsPreview.length > 0
@@ -2541,54 +2547,54 @@ function StorefrontApp() {
                                 </p>
                               </div>
 
-                              <div className="bg-[#FAF9F6] rounded-lg px-2.5 py-2 space-y-1 flex-1">
+                              <div className="bg-[#FAF9F6] rounded-lg px-2 sm:px-2.5 py-1.5 sm:py-2 space-y-1 flex-1">
                                 {bundle.notes.slice(0, 3).map((itemNote) => (
                                   <button
                                     key={itemNote.id}
                                     type="button"
                                     onClick={() => handleOpenPreviewNote(itemNote)}
-                                    className="w-full flex items-center justify-between gap-2 text-right hover:text-[#0F5C4D] transition-colors group/item"
+                                    className="w-full flex items-center justify-between gap-1.5 text-right hover:text-[#0F5C4D] transition-colors group/item"
                                   >
                                     <span className="flex items-center gap-1 min-w-0">
-                                      <Check className="w-3 h-3 text-[#0F5C4D] shrink-0" />
-                                      <span className="text-[11px] font-medium text-[#141413] group-hover/item:text-[#0F5C4D] truncate">
+                                      <Check className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-[#0F5C4D] shrink-0" />
+                                      <span className="text-[10px] sm:text-[11px] font-medium text-[#141413] group-hover/item:text-[#0F5C4D] truncate">
                                         {itemNote.title}
                                       </span>
                                     </span>
-                                    <span className="text-[10px] text-[#5C5A54] font-mono-num shrink-0">
+                                    <span className="hidden sm:inline text-[10px] text-[#5C5A54] font-mono-num shrink-0">
                                       {itemNote.price} {settings.currency}
                                     </span>
                                   </button>
                                 ))}
                                 {bundle.notes.length > 3 && (
-                                  <div className="pt-0.5 text-[10px] font-semibold text-[#0F5C4D] font-mono-num">
-                                    + {bundle.notes.length - 3} مذكرات أخرى بالباقة
+                                  <div className="pt-0.5 text-[9px] sm:text-[10px] font-semibold text-[#0F5C4D] font-mono-num">
+                                    +{bundle.notes.length - 3} مذكرات أخرى
                                   </div>
                                 )}
                               </div>
                             </div>
 
-                            {/* Compact Pricing & Actions */}
-                            <div className="px-3 pb-3 pt-2 border-t border-[#E5E3DC] space-y-2">
-                              <div className="flex items-baseline justify-between gap-2">
-                                <div className="flex items-baseline gap-1.5 flex-wrap font-mono-num">
-                                  <span className="text-base font-extrabold text-[#0F5C4D]">
+                            {/* Pricing & Actions */}
+                            <div className="px-2.5 sm:px-3.5 pb-2.5 sm:pb-3.5 pt-2 border-t border-[#E5E3DC] space-y-2">
+                              <div className="flex items-baseline justify-between gap-1 flex-wrap">
+                                <div className="flex items-baseline gap-1 font-mono-num">
+                                  <span className="text-sm sm:text-base font-extrabold text-[#0F5C4D]">
                                     {bundle.pricing.finalTotal} {settings.currency}
                                   </span>
                                   {bundle.pricing.originalSum > bundle.pricing.finalTotal && (
-                                    <span className="text-[11px] text-[#8E8B82] line-through">
+                                    <span className="text-[10px] sm:text-[11px] text-[#8E8B82] line-through">
                                       {bundle.pricing.originalSum}
                                     </span>
                                   )}
                                 </div>
                                 {bundle.pricing.totalSavings > 0 && (
-                                  <span className="text-[10px] font-bold text-[#0F5C4D] font-mono-num shrink-0">
-                                    وفّر {bundle.pricing.totalSavings} {settings.currency}
+                                  <span className="text-[9px] sm:text-[10px] font-bold text-[#0F5C4D] font-mono-num shrink-0">
+                                    وفّر {bundle.pricing.totalSavings}
                                   </span>
                                 )}
                               </div>
 
-                              <div className="flex items-center gap-1.5">
+                              <div className="flex items-center gap-1 sm:gap-1.5">
                                 <button
                                   type="button"
                                   onClick={() => {
@@ -2598,7 +2604,7 @@ function StorefrontApp() {
                                       addGradeNotesToCart(bundle.notes);
                                     }
                                   }}
-                                  className={`flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap ${
+                                  className={`flex-1 inline-flex items-center justify-center gap-1 px-2 sm:px-3 py-1.5 text-[10px] sm:text-xs font-semibold rounded-md transition-colors whitespace-nowrap min-w-0 ${
                                     bundle.allInCart
                                       ? 'bg-[#0F5C4D]/10 text-[#0F5C4D] border border-[#0F5C4D]/30 hover:bg-[#0F5C4D]/15'
                                       : 'bg-[#0F5C4D] hover:bg-[#0A4237] text-white'
@@ -2606,13 +2612,13 @@ function StorefrontApp() {
                                 >
                                   {bundle.allInCart ? (
                                     <>
-                                      <Check className="w-3.5 h-3.5 shrink-0" />
-                                      <span>في السلة</span>
+                                      <Check className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+                                      <span className="truncate">في السلة</span>
                                     </>
                                   ) : (
                                     <>
-                                      <ShoppingCart className="w-3.5 h-3.5 shrink-0" />
-                                      <span>أضف للسلة</span>
+                                      <ShoppingCart className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+                                      <span className="truncate">أضف للسلة</span>
                                     </>
                                   )}
                                 </button>
@@ -2621,10 +2627,11 @@ function StorefrontApp() {
                                   href={bundleWaUrl}
                                   target="_blank"
                                   rel="noopener noreferrer"
-                                  className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap shrink-0"
+                                  className="inline-flex items-center justify-center gap-1 px-2 sm:px-2.5 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-[10px] sm:text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0"
                                 >
-                                  <MessageCircle className="w-3.5 h-3.5 text-[#0F5C4D] shrink-0" />
-                                  <span>طلب سريع</span>
+                                  <MessageCircle className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#0F5C4D] shrink-0" />
+                                  <span className="hidden sm:inline">طلب سريع</span>
+                                  <span className="sm:hidden">طلب</span>
                                 </a>
                               </div>
                             </div>
