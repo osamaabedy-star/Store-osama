@@ -1,0 +1,694 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { User } from 'firebase/auth';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDocs,
+  limit,
+  query,
+  serverTimestamp,
+  updateDoc,
+  writeBatch,
+} from 'firebase/firestore';
+import {
+  AlertTriangle,
+  Check,
+  ClipboardCheck,
+  Copy,
+  Eye,
+  EyeOff,
+  FileUp,
+  Layers,
+  Loader2,
+  Sparkles,
+  Trash2,
+} from 'lucide-react';
+import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import {
+  parseQuizJsonInput,
+  QUIZ_JSON_TEMPLATE_STRING,
+} from '../lib/quizJsonParser';
+import { normalizeGradeLabel, type QuizLesson } from '../types';
+
+interface QuizAdminTabProps {
+  user: User;
+  onQuizLessonsChanged?: () => void;
+}
+
+const AI_CONVERSION_PROMPT = `حوّل محتوى الوحدات والدروس التالي إلى صيغة JSON فقط بدون أي كلام إضافي أو علامات شرح، وفق نفس الهيكل التالي تماماً (حيث correctIndex يبدأ من 0 للخيار الأول، و semester إما "الفصل الأول" أو "الفصل الثاني"):
+
+${QUIZ_JSON_TEMPLATE_STRING}`;
+
+export function QuizAdminTab({ user, onQuizLessonsChanged }: QuizAdminTabProps) {
+  const [lessons, setLessons] = useState<QuizLesson[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const [jsonInput, setJsonInput] = useState('');
+  const [publishOnUpload, setPublishOnUpload] = useState(true);
+  const [showTemplate, setShowTemplate] = useState(false);
+  const [copiedMode, setCopiedMode] = useState<'none' | 'template' | 'prompt'>('none');
+  const [savingBatch, setSavingBatch] = useState(false);
+  const [statusMsg, setStatusMsg] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
+
+  const [filterGrade, setFilterGrade] = useState('الكل');
+  const [filterSubject, setFilterSubject] = useState('الكل');
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
+
+  const loadQuizLessons = useCallback(async () => {
+    setLoading(true);
+    try {
+      const q = query(collection(db, 'quizLessons'), limit(500));
+      const snap = await getDocs(q);
+      const loaded: QuizLesson[] = snap.docs.map((d) => {
+        const raw = d.data() as Omit<QuizLesson, 'id'> & {
+          updatedAt?: { toMillis?: () => number };
+          createdAt?: { toMillis?: () => number };
+        };
+        return {
+          id: d.id,
+          ...raw,
+          updatedAtMs:
+            typeof raw.updatedAt?.toMillis === 'function' ? raw.updatedAt.toMillis() : undefined,
+          createdAtMs:
+            typeof raw.createdAt?.toMillis === 'function' ? raw.createdAt.toMillis() : undefined,
+        };
+      });
+      loaded.sort((a, b) => {
+        if (a.semester !== b.semester) return a.semester.localeCompare(b.semester);
+        if (a.grade !== b.grade) return a.grade.localeCompare(b.grade, 'ar');
+        if (a.subject !== b.subject) return a.subject.localeCompare(b.subject, 'ar');
+        if (a.unitOrder !== b.unitOrder) return a.unitOrder - b.unitOrder;
+        return a.lessonOrder - b.lessonOrder;
+      });
+      setLessons(loaded);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, 'quizLessons');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadQuizLessons();
+  }, [loadQuizLessons]);
+
+  const parsedPreview = useMemo(() => parseQuizJsonInput(jsonInput), [jsonInput]);
+
+  const existingIds = useMemo(() => new Set(lessons.map((l) => l.id)), [lessons]);
+
+  const handleCopyText = async (text: string, mode: 'template' | 'prompt') => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedMode(mode);
+      window.setTimeout(() => setCopiedMode('none'), 2200);
+    } catch {
+      setErrorMsg('تعذر النسخ التلقائي، افتح المثال وانسخه يدوياً.');
+      setShowTemplate(true);
+    }
+  };
+
+  const handleJsonFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setErrorMsg('');
+    setStatusMsg('');
+    try {
+      const text = await file.text();
+      setJsonInput(text);
+    } catch {
+      setErrorMsg('تعذر قراءة ملف JSON المحدد.');
+    }
+  };
+
+  const handleUploadParsedLessons = async () => {
+    setErrorMsg('');
+    setStatusMsg('');
+    if (parsedPreview.lessons.length === 0) {
+      setErrorMsg('أدخل بيانات JSON صالحة تحتوي على درس واحد على الأقل قبل الحفظ.');
+      return;
+    }
+
+    setSavingBatch(true);
+    try {
+      const chunkSize = 150;
+      for (let i = 0; i < parsedPreview.lessons.length; i += chunkSize) {
+        const chunk = parsedPreview.lessons.slice(i, i + chunkSize);
+        const batch = writeBatch(db);
+        for (const item of chunk) {
+          const ref = doc(db, 'quizLessons', item.id);
+          const { id: _id, ...docFields } = item;
+          if (existingIds.has(item.id)) {
+            batch.update(ref, {
+              ...docFields,
+              isPublished: publishOnUpload,
+              updatedAt: serverTimestamp(),
+            });
+          } else {
+            batch.set(ref, {
+              ...docFields,
+              isPublished: publishOnUpload,
+              ownerUid: user.uid,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          }
+        }
+        await batch.commit();
+      }
+
+      setStatusMsg(
+        `تمت فهرسة وحفظ ${parsedPreview.lessons.length} درس (${parsedPreview.unitCount} وحدة · ${parsedPreview.totalQuestions} سؤال) في أماكنها بنجاح.`
+      );
+      setJsonInput('');
+      await loadQuizLessons();
+      onQuizLessonsChanged?.();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'quizLessons');
+    } finally {
+      setSavingBatch(false);
+    }
+  };
+
+  const handleTogglePublished = async (lesson: QuizLesson) => {
+    setBusyId(lesson.id);
+    try {
+      await updateDoc(doc(db, 'quizLessons', lesson.id), {
+        isPublished: !lesson.isPublished,
+        updatedAt: serverTimestamp(),
+      });
+      await loadQuizLessons();
+      onQuizLessonsChanged?.();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `quizLessons/${lesson.id}`);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleDeleteLesson = async (lesson: QuizLesson) => {
+    setBusyId(lesson.id);
+    try {
+      await deleteDoc(doc(db, 'quizLessons', lesson.id));
+      await loadQuizLessons();
+      onQuizLessonsChanged?.();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `quizLessons/${lesson.id}`);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleDeleteUnit = async (unitLessons: QuizLesson[]) => {
+    if (unitLessons.length === 0) return;
+    const key = `${unitLessons[0].grade}-${unitLessons[0].unitTitle}`;
+    setBusyId(key);
+    try {
+      const batch = writeBatch(db);
+      for (const l of unitLessons) {
+        batch.delete(doc(db, 'quizLessons', l.id));
+      }
+      await batch.commit();
+      await loadQuizLessons();
+      onQuizLessonsChanged?.();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, 'quizLessons');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleDeleteAllLessons = async () => {
+    if (lessons.length === 0) return;
+    setSavingBatch(true);
+    try {
+      const chunkSize = 150;
+      for (let i = 0; i < lessons.length; i += chunkSize) {
+        const batch = writeBatch(db);
+        for (const l of lessons.slice(i, i + chunkSize)) {
+          batch.delete(doc(db, 'quizLessons', l.id));
+        }
+        await batch.commit();
+      }
+      setConfirmClearAll(false);
+      setStatusMsg('تم حذف جميع الدروس المرفوعة بنجاح.');
+      await loadQuizLessons();
+      onQuizLessonsChanged?.();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, 'quizLessons');
+    } finally {
+      setSavingBatch(false);
+    }
+  };
+
+  const gradeFilters = useMemo(
+    () => ['الكل', ...Array.from(new Set(lessons.map((l) => normalizeGradeLabel(l.grade))))],
+    [lessons]
+  );
+
+  const subjectFilters = useMemo(
+    () => ['الكل', ...Array.from(new Set(lessons.map((l) => l.subject)))],
+    [lessons]
+  );
+
+  const filteredLessons = useMemo(() => {
+    return lessons.filter((l) => {
+      if (filterGrade !== 'الكل' && normalizeGradeLabel(l.grade) !== filterGrade) return false;
+      if (filterSubject !== 'الكل' && l.subject !== filterSubject) return false;
+      return true;
+    });
+  }, [filterGrade, filterSubject, lessons]);
+
+  const groupedTree = useMemo(() => {
+    const groups = new Map<
+      string,
+      {
+        key: string;
+        semester: 'first' | 'second';
+        grade: string;
+        subject: string;
+        units: Map<
+          string,
+          { unitOrder: number; unitTitle: string; lessons: QuizLesson[] }
+        >;
+      }
+    >();
+
+    for (const l of filteredLessons) {
+      const normGrade = normalizeGradeLabel(l.grade);
+      const gKey = `${l.semester}|${normGrade}|${l.subject}`;
+      if (!groups.has(gKey)) {
+        groups.set(gKey, {
+          key: gKey,
+          semester: l.semester,
+          grade: normGrade,
+          subject: l.subject,
+          units: new Map(),
+        });
+      }
+      const g = groups.get(gKey)!;
+      const uKey = `${l.unitOrder}|${l.unitTitle}`;
+      if (!g.units.has(uKey)) {
+        g.units.set(uKey, {
+          unitOrder: l.unitOrder,
+          unitTitle: l.unitTitle,
+          lessons: [],
+        });
+      }
+      g.units.get(uKey)!.lessons.push(l);
+    }
+
+    return Array.from(groups.values()).map((g) => ({
+      ...g,
+      units: Array.from(g.units.values()).sort((a, b) => a.unitOrder - b.unitOrder),
+    }));
+  }, [filteredLessons]);
+
+  const totalUploadedQuestions = useMemo(
+    () => lessons.reduce((sum, l) => sum + l.questionCount, 0),
+    [lessons]
+  );
+
+  return (
+    <div className="space-y-4">
+      {/* JSON Bulk Uploader & Template Copy Card */}
+      <div className="bg-white border border-[#E5E3DC] rounded-xl p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#E5E3DC]">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-lg bg-[#0F5C4D]/10 text-[#0F5C4D] flex items-center justify-center shrink-0">
+              <ClipboardCheck className="w-4 h-4" />
+            </div>
+            <div>
+              <h2 className="text-sm font-bold text-[#141413]">
+                رفع وفهرسة الوحدات والدروس بصيغة JSON دفعة واحدة
+              </h2>
+              <p className="text-xs text-[#5C5A54] mt-0.5">
+                انسخ صيغة JSON ثم ألصق الأسئلة أو ارفع الملف ليتم توزيع كل وحدة ودرس في مكانه تلقائياً.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => handleCopyText(QUIZ_JSON_TEMPLATE_STRING, 'template')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
+            >
+              {copiedMode === 'template' ? (
+                <>
+                  <Check className="w-3.5 h-3.5" />
+                  <span>تم نسخ صيغة JSON</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>نسخ صيغة JSON</span>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleCopyText(AI_CONVERSION_PROMPT, 'prompt')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
+            >
+              {copiedMode === 'prompt' ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-[#0F5C4D]" />
+                  <span>تم نسخ التوجيه + الصيغة</span>
+                </>
+              ) : (
+                <>
+                  <Sparkles className="w-3.5 h-3.5 text-[#0F5C4D]" />
+                  <span>نسخ صيغة + أمر التجهيز</span>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowTemplate((v) => !v)}
+              className="px-3 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#5C5A54] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
+            >
+              {showTemplate ? 'إخفاء الصيغة' : 'عرض الصيغة'}
+            </button>
+          </div>
+        </div>
+
+        {showTemplate && (
+          <div className="bg-[#FAF9F6] border border-[#E5E3DC] rounded-xl p-3 space-y-2">
+            <div className="flex items-center justify-between text-[11px] text-[#5C5A54]">
+              <span>
+                ملاحظة: يمكن رفع عدة وحدات ودروس أو مصفوفة من عدة مواد في نفس الملف، و
+                <code className="mx-1 font-mono-num text-[#141413]">correctIndex</code>
+                يبدأ من 0 للخيار الأول.
+              </span>
+            </div>
+            <pre
+              dir="ltr"
+              className="text-[11px] leading-relaxed font-mono-num bg-white border border-[#E5E3DC] rounded-lg p-3 overflow-x-auto text-[#141413] max-h-64"
+            >
+              {QUIZ_JSON_TEMPLATE_STRING}
+            </pre>
+          </div>
+        )}
+
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-[#141413]">
+              ألصق بيانات JSON هنا أو اختر ملف (.json):
+            </span>
+            <label className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-xs font-semibold rounded-lg cursor-pointer transition-colors">
+              <FileUp className="w-3.5 h-3.5 text-[#0F5C4D]" />
+              <span>رفع ملف JSON</span>
+              <input
+                type="file"
+                accept=".json,application/json"
+                onChange={handleJsonFileSelected}
+                className="sr-only"
+              />
+            </label>
+          </div>
+
+          <textarea
+            dir="ltr"
+            rows={7}
+            value={jsonInput}
+            onChange={(e) => {
+              setJsonInput(e.target.value);
+              setStatusMsg('');
+              setErrorMsg('');
+            }}
+            placeholder='{"semester":"الفصل الأول","grade":"الصف الخامس الابتدائي","subject":"لغتي","units":[...]}'
+            className="w-full px-3 py-2.5 bg-[#FAF9F6] border border-[#E5E3DC] rounded-xl text-xs font-mono-num focus:outline-none focus:border-[#0F5C4D] leading-relaxed"
+          />
+        </div>
+
+        {/* Live Parse Summary */}
+        {jsonInput.trim().length > 0 && (
+          <div className="space-y-2">
+            {parsedPreview.lessons.length > 0 && (
+              <div className="bg-[#0F5C4D]/[0.07] border border-[#0F5C4D]/25 rounded-lg px-3.5 py-2.5 text-xs text-[#0F5C4D] font-semibold flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  جاهز للفهرسة: {parsedPreview.unitCount} وحدة · {parsedPreview.lessons.length} درس ·{' '}
+                  {parsedPreview.totalQuestions} سؤال
+                </span>
+                <span className="text-[11px] font-medium">
+                  {Array.from(
+                    new Set(
+                      parsedPreview.lessons.map(
+                        (l) =>
+                          `${l.subject} (${l.grade.replace('الصف ', '')} · ${
+                            l.semester === 'first' ? 'ف١' : 'ف٢'
+                          })`
+                      )
+                    )
+                  ).join(' — ')}
+                </span>
+              </div>
+            )}
+
+            {parsedPreview.errors.length > 0 && (
+              <div className="bg-red-50 border border-red-200 rounded-lg p-3 text-xs text-red-700 space-y-1">
+                {parsedPreview.errors.slice(0, 5).map((err, i) => (
+                  <div key={i} className="flex items-start gap-1.5">
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                    <span>{err}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {errorMsg && (
+          <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg p-3">
+            {errorMsg}
+          </p>
+        )}
+        {statusMsg && (
+          <p className="text-xs text-[#0F5C4D] font-semibold bg-[#0F5C4D]/10 rounded-lg p-3">
+            {statusMsg}
+          </p>
+        )}
+
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#141413] cursor-pointer">
+            <input
+              type="checkbox"
+              checked={publishOnUpload}
+              onChange={(e) => setPublishOnUpload(e.target.checked)}
+              className="w-4 h-4 accent-[#0F5C4D] rounded"
+            />
+            <span>نشر الدروس مباشرة للطلاب بعد الحفظ</span>
+          </label>
+
+          <button
+            type="button"
+            disabled={savingBatch || parsedPreview.lessons.length === 0}
+            onClick={handleUploadParsedLessons}
+            className="inline-flex items-center gap-1.5 px-5 py-2 bg-[#0F5C4D] hover:bg-[#0A4237] disabled:opacity-50 text-white text-xs font-bold rounded-lg transition-colors"
+          >
+            {savingBatch ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <FileUp className="w-3.5 h-3.5" />
+            )}
+            <span>
+              {savingBatch
+                ? 'جارٍ الحفظ والفهرسة...'
+                : 'حفظ وفهرسة الوحدات والدروس'}
+            </span>
+          </button>
+        </div>
+      </div>
+
+      {/* Indexed Units & Lessons Manager */}
+      <div className="bg-white border border-[#E5E3DC] rounded-xl p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#E5E3DC]">
+          <div>
+            <h3 className="text-sm font-bold text-[#141413]">
+              فهرس الوحدات والدروس المرفوعة
+            </h3>
+            <p className="text-xs text-[#5C5A54] font-mono-num mt-0.5">
+              {lessons.length} درس · {totalUploadedQuestions} سؤال إلكتروني
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {lessons.length > 0 &&
+              (confirmClearAll ? (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={savingBatch}
+                    onClick={handleDeleteAllLessons}
+                    className="px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white text-xs font-bold rounded-lg"
+                  >
+                    تأكيد حذف الكل
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClearAll(false)}
+                    className="px-2.5 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] text-xs font-semibold rounded-lg"
+                  >
+                    إلغاء
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmClearAll(true)}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50 border border-[#E5E3DC] rounded-lg transition-colors"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>حذف الكل</span>
+                </button>
+              ))}
+          </div>
+        </div>
+
+        {lessons.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <select
+              value={filterGrade}
+              onChange={(e) => setFilterGrade(e.target.value)}
+              className="px-2.5 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] rounded-lg text-xs font-semibold"
+            >
+              {gradeFilters.map((g) => (
+                <option key={g} value={g}>
+                  {g === 'الكل' ? 'كل الصفوف' : g}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={filterSubject}
+              onChange={(e) => setFilterSubject(e.target.value)}
+              className="px-2.5 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] rounded-lg text-xs font-semibold"
+            >
+              {subjectFilters.map((s) => (
+                <option key={s} value={s}>
+                  {s === 'الكل' ? 'كل المواد' : s}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        {loading ? (
+          <div className="py-8 text-center text-xs text-[#5C5A54]">
+            جارٍ تحميل فهرس الدروس...
+          </div>
+        ) : groupedTree.length === 0 ? (
+          <div className="py-8 text-center text-xs text-[#5C5A54]">
+            لا توجد دروس مرفوعة بعد. انسخ صيغة JSON أعلاه ثم ألصق أسئلة الوحدات لرفعها دفعة واحدة.
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {groupedTree.map((group) => (
+              <div
+                key={group.key}
+                className="border border-[#E5E3DC] rounded-xl overflow-hidden bg-[#FAF9F6]"
+              >
+                <div className="px-3.5 py-2.5 bg-[#141413] text-white flex items-center justify-between gap-2 text-xs font-bold">
+                  <span>
+                    {group.subject} · {group.grade}
+                  </span>
+                  <span className="text-[11px] text-[#E5E3DC]">
+                    {group.semester === 'first' ? 'الفصل الأول' : 'الفصل الثاني'}
+                  </span>
+                </div>
+
+                <div className="p-3 space-y-3">
+                  {group.units.map((unit) => {
+                    const unitKey = `${unit.lessons[0]?.grade}-${unit.unitTitle}`;
+                    return (
+                      <div
+                        key={unitKey}
+                        className="bg-white border border-[#E5E3DC] rounded-xl overflow-hidden"
+                      >
+                        <div className="px-3 py-2 bg-[#FAF9F6] border-b border-[#E5E3DC] flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <Layers className="w-3.5 h-3.5 text-[#0F5C4D] shrink-0" />
+                            <span className="text-xs font-extrabold text-[#141413] truncate">
+                              {unit.unitTitle}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={busyId === unitKey}
+                            onClick={() => handleDeleteUnit(unit.lessons)}
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-700 hover:underline whitespace-nowrap shrink-0"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                            <span>حذف الوحدة</span>
+                          </button>
+                        </div>
+
+                        <div className="divide-y divide-[#F2EFE9]">
+                          {unit.lessons.map((lesson) => (
+                            <div
+                              key={lesson.id}
+                              className="px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                            >
+                              <div className="min-w-0 flex-1">
+                                <span className="font-bold text-[#141413]">
+                                  {lesson.lessonOrder}. {lesson.lessonTitle}
+                                </span>
+                                <span className="text-[11px] text-[#5C5A54] font-mono-num mr-2">
+                                  ({lesson.questionCount} سؤال)
+                                </span>
+                              </div>
+
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <button
+                                  type="button"
+                                  disabled={busyId === lesson.id}
+                                  onClick={() => handleTogglePublished(lesson)}
+                                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold transition-colors ${
+                                    lesson.isPublished
+                                      ? 'bg-[#0F5C4D]/10 text-[#0F5C4D]'
+                                      : 'bg-[#F2EFE9] text-[#5C5A54]'
+                                  }`}
+                                >
+                                  {lesson.isPublished ? (
+                                    <>
+                                      <Eye className="w-3 h-3" />
+                                      <span>منشور</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <EyeOff className="w-3 h-3" />
+                                      <span>مخفي</span>
+                                    </>
+                                  )}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busyId === lesson.id}
+                                  onClick={() => handleDeleteLesson(lesson)}
+                                  aria-label={`حذف ${lesson.lessonTitle}`}
+                                  className="p-1 text-[#8E8B82] hover:text-red-700 rounded"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

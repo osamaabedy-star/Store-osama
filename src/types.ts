@@ -25,6 +25,11 @@ export const FIELD_LIMITS = {
   maxBundleNotes: 20,
   maxHiddenBundleGrades: 30,
   appIconMax: 120000,
+  quizUnitTitleMax: 140,
+  quizLessonTitleMax: 160,
+  quizPromptMax: 600,
+  quizExplanationMax: 600,
+  quizMaxQuestionsPerLesson: 50,
 } as const;
 
 export const WHATSAPP_PATTERN = /^[0-9]{8,20}$/;
@@ -267,6 +272,31 @@ export interface StoreBundle {
   isActive: boolean;
   isFeatured?: boolean;
   ownerUid: string;
+}
+
+export interface QuizQuestion {
+  prompt: string;
+  options: string[];
+  correctIndex: number;
+  explanation?: string;
+}
+
+export interface QuizLesson {
+  id: string;
+  semester: 'first' | 'second';
+  stage: 'primary' | 'prep' | 'secondary';
+  grade: string;
+  subject: string;
+  unitOrder: number;
+  unitTitle: string;
+  lessonOrder: number;
+  lessonTitle: string;
+  questions: QuizQuestion[];
+  questionCount: number;
+  isPublished: boolean;
+  ownerUid: string;
+  updatedAtMs?: number;
+  createdAtMs?: number;
 }
 
 export const DEFAULT_STORE_SETTINGS: StoreSettings = {

@@ -1,136 +1,204 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
+  ArrowLeft,
   ArrowRight,
   Award,
+  BookOpen,
   CheckCircle2,
   ClipboardCheck,
+  Layers,
+  Play,
   RotateCcw,
   XCircle,
 } from 'lucide-react';
 import {
   DEFAULT_SUBJECTS,
   EDUCATION_STAGES,
+  normalizeGradeLabel,
   SEMESTERS,
+  type QuizLesson,
   type StageId,
 } from '../types';
 import { ElegantSelect } from './ElegantSelect';
 
-interface QuizQuestion {
-  id: string;
-  prompt: string;
-  options: string[];
-  correctIndex: number;
-}
-
-const PREVIEW_QUESTIONS_BY_SUBJECT: Record<string, QuizQuestion[]> = {
-  لغتي: [
-    {
-      id: 'ar-1',
-      prompt: 'ما جمع كلمة «كتاب» جمع تكسير؟',
-      options: ['كتّاب', 'كتب', 'كاتبون', 'مكتبات'],
-      correctIndex: 1,
-    },
-    {
-      id: 'ar-2',
-      prompt: 'أي الكلمات التالية فعل ماضٍ؟',
-      options: ['يكتب', 'اكتبْ', 'كتبَ', 'كاتب'],
-      correctIndex: 2,
-    },
-    {
-      id: 'ar-3',
-      prompt: 'نوع الهمزة في كلمة «استغفار»:',
-      options: ['همزة قطع', 'همزة وصل', 'همزة متوسطة', 'همزة متطرفة'],
-      correctIndex: 1,
-    },
-  ],
-  رياضيات: [
-    {
-      id: 'math-1',
-      prompt: 'ما ناتج: ٧ × ٨ ؟',
-      options: ['٥٤', '٥٦', '٦٤', '٤٨'],
-      correctIndex: 1,
-    },
-    {
-      id: 'math-2',
-      prompt: 'محيط مربع طول ضلعه ٥ سم يساوي:',
-      options: ['١٠ سم', '١٥ سم', '٢٠ سم', '٢٥ سم'],
-      correctIndex: 2,
-    },
-    {
-      id: 'math-3',
-      prompt: 'الكسر المكافئ للكسر ١/٢ هو:',
-      options: ['٢/٤', '٢/٣', '٣/٥', '١/٤'],
-      correctIndex: 0,
-    },
-  ],
-  علوم: [
-    {
-      id: 'sci-1',
-      prompt: 'ما العضو المسؤول عن ضخ الدم في جسم الإنسان؟',
-      options: ['الرئتان', 'المعدة', 'القلب', 'الكبد'],
-      correctIndex: 2,
-    },
-    {
-      id: 'sci-2',
-      prompt: 'العملية التي يصنع بها النبات غذاءه تُسمى:',
-      options: ['التنفس', 'البناء الضوئي', 'التبخر', 'التكثف'],
-      correctIndex: 1,
-    },
-    {
-      id: 'sci-3',
-      prompt: 'أي الحالات التالية لها شكل ثابت وحجم ثابت؟',
-      options: ['الصلبة', 'السائلة', 'الغازية', 'البلازما'],
-      correctIndex: 0,
-    },
-  ],
-  انجليزي: [
-    {
-      id: 'en-1',
-      prompt: 'Choose the correct verb: "She ____ to school every day."',
-      options: ['go', 'goes', 'going', 'gone'],
-      correctIndex: 1,
-    },
-    {
-      id: 'en-2',
-      prompt: 'What is the opposite of "big"?',
-      options: ['tall', 'fast', 'small', 'happy'],
-      correctIndex: 2,
-    },
-    {
-      id: 'en-3',
-      prompt: 'Complete: "There ____ three books on the desk."',
-      options: ['is', 'are', 'am', 'be'],
-      correctIndex: 1,
-    },
-  ],
-};
+const DEMO_FALLBACK_LESSONS: QuizLesson[] = [
+  {
+    id: 'demo-unit1-lesson1',
+    semester: 'first',
+    stage: 'primary',
+    grade: 'الصف الخامس الابتدائي',
+    subject: 'لغتي',
+    unitOrder: 1,
+    unitTitle: 'الوحدة الأولى: أخلاق وفضائل (نموذج تجريبي)',
+    lessonOrder: 1,
+    lessonTitle: 'أخلاق المؤمن',
+    questions: [
+      {
+        prompt: 'ما جمع كلمة «كتاب» جمع تكسير؟',
+        options: ['كتّاب', 'كتب', 'كاتبون', 'مكتبات'],
+        correctIndex: 1,
+        explanation: 'جمع التكسير تتغير فيه صورة المفرد مثل كتاب ← كتب.',
+      },
+      {
+        prompt: 'أي الكلمات التالية فعل ماضٍ؟',
+        options: ['يكتب', 'اكتبْ', 'كتبَ', 'كاتب'],
+        correctIndex: 2,
+      },
+      {
+        prompt: 'نوع الهمزة في كلمة «استغفار»:',
+        options: ['همزة قطع', 'همزة وصل', 'همزة متوسطة', 'همزة متطرفة'],
+        correctIndex: 1,
+      },
+    ],
+    questionCount: 3,
+    isPublished: true,
+    ownerUid: 'demo',
+  },
+];
 
 interface ElectronicQuizSectionProps {
+  lessons: QuizLesson[];
+  loading?: boolean;
   onBackToNotes: () => void;
 }
 
-export function ElectronicQuizSection({ onBackToNotes }: ElectronicQuizSectionProps) {
-  const [semester, setSemester] = useState<'first' | 'second'>('first');
-  const [stage, setStage] = useState<StageId>('primary');
-  const [grade, setGrade] = useState<string>(EDUCATION_STAGES[0].grades[3]);
-  const [subject, setSubject] = useState<string>(DEFAULT_SUBJECTS[0]);
-
-  const [step, setStep] = useState<'select' | 'quiz' | 'report'>('select');
-  const [currentIdx, setCurrentIdx] = useState(0);
-  const [answers, setAnswers] = useState<Record<string, number>>({});
+export function ElectronicQuizSection({
+  lessons,
+  loading = false,
+  onBackToNotes,
+}: ElectronicQuizSectionProps) {
+  const isUsingDemo = !loading && lessons.length === 0;
+  const activeCatalog = isUsingDemo ? DEMO_FALLBACK_LESSONS : lessons;
 
   const studentStages = useMemo(
     () => EDUCATION_STAGES.filter((s) => s.id !== 'staff'),
     []
   );
 
+  // Default to the first available uploaded lesson's semester/grade/subject so visitors land on real content immediately
+  const initialLesson = activeCatalog[0];
+  const [semester, setSemester] = useState<'first' | 'second'>(
+    initialLesson?.semester || 'first'
+  );
+  const [stage, setStage] = useState<StageId>(initialLesson?.stage || 'primary');
+  const [grade, setGrade] = useState<string>(
+    initialLesson ? normalizeGradeLabel(initialLesson.grade) : EDUCATION_STAGES[0].grades[4]
+  );
+  const [subject, setSubject] = useState<string>(
+    initialLesson?.subject || DEFAULT_SUBJECTS[0]
+  );
+
+  // Sync defaults once live lessons finish loading
+  const [didInitFromLive, setDidInitFromLive] = useState(false);
+  useEffect(() => {
+    if (!didInitFromLive && lessons.length > 0) {
+      const first = lessons[0];
+      setSemester(first.semester);
+      setStage(first.stage);
+      setGrade(normalizeGradeLabel(first.grade));
+      setSubject(first.subject);
+      setDidInitFromLive(true);
+    }
+  }, [didInitFromLive, lessons]);
+
+  const [activeLessonId, setActiveLessonId] = useState<string | null>(null);
+  const [step, setStep] = useState<'index' | 'quiz' | 'report'>('index');
+  const [currentIdx, setCurrentIdx] = useState(0);
+  const [answers, setAnswers] = useState<Record<number, number>>({});
+
   const stageGrades = useMemo(() => {
     return studentStages.find((s) => s.id === stage)?.grades || studentStages[0].grades;
   }, [stage, studentStages]);
 
-  const questions = useMemo(() => {
-    return PREVIEW_QUESTIONS_BY_SUBJECT[subject] || PREVIEW_QUESTIONS_BY_SUBJECT['لغتي'];
-  }, [subject]);
+  const availableSubjects = useMemo(() => {
+    const dynamicSubjects = activeCatalog
+      .filter(
+        (l) => l.semester === semester && normalizeGradeLabel(l.grade) === grade
+      )
+      .map((l) => l.subject);
+    return Array.from(new Set([...DEFAULT_SUBJECTS, ...dynamicSubjects]));
+  }, [activeCatalog, grade, semester]);
+
+  const matchingLessons = useMemo(() => {
+    return activeCatalog
+      .filter(
+        (l) =>
+          l.semester === semester &&
+          normalizeGradeLabel(l.grade) === grade &&
+          l.subject === subject
+      )
+      .sort((a, b) => {
+        if (a.unitOrder !== b.unitOrder) return a.unitOrder - b.unitOrder;
+        return a.lessonOrder - b.lessonOrder;
+      });
+  }, [activeCatalog, grade, semester, subject]);
+
+  const groupedUnits = useMemo(() => {
+    const map = new Map<
+      string,
+      { unitOrder: number; unitTitle: string; lessons: QuizLesson[] }
+    >();
+    for (const lesson of matchingLessons) {
+      const key = `${lesson.unitOrder}::${lesson.unitTitle}`;
+      const existing = map.get(key);
+      if (existing) {
+        existing.lessons.push(lesson);
+      } else {
+        map.set(key, {
+          unitOrder: lesson.unitOrder,
+          unitTitle: lesson.unitTitle,
+          lessons: [lesson],
+        });
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => a.unitOrder - b.unitOrder);
+  }, [matchingLessons]);
+
+  const availableShortcuts = useMemo(() => {
+    const seen = new Set<string>();
+    const list: Array<{
+      semester: 'first' | 'second';
+      stage: 'primary' | 'prep' | 'secondary';
+      grade: string;
+      subject: string;
+      count: number;
+    }> = [];
+    for (const l of activeCatalog) {
+      const normGrade = normalizeGradeLabel(l.grade);
+      const key = `${l.semester}|${normGrade}|${l.subject}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        const count = activeCatalog.filter(
+          (item) =>
+            item.semester === l.semester &&
+            normalizeGradeLabel(item.grade) === normGrade &&
+            item.subject === l.subject
+        ).length;
+        list.push({
+          semester: l.semester,
+          stage: l.stage,
+          grade: normGrade,
+          subject: l.subject,
+          count,
+        });
+      }
+    }
+    return list.slice(0, 6);
+  }, [activeCatalog]);
+
+  const activeLesson = useMemo(
+    () => activeCatalog.find((l) => l.id === activeLessonId) || null,
+    [activeCatalog, activeLessonId]
+  );
+
+  const nextLessonInUnit = useMemo(() => {
+    if (!activeLesson) return null;
+    const idx = matchingLessons.findIndex((l) => l.id === activeLesson.id);
+    if (idx >= 0 && idx + 1 < matchingLessons.length) {
+      return matchingLessons[idx + 1];
+    }
+    return null;
+  }, [activeLesson, matchingLessons]);
 
   const handleStageChange = (nextStage: StageId) => {
     setStage(nextStage);
@@ -140,19 +208,21 @@ export function ElectronicQuizSection({ onBackToNotes }: ElectronicQuizSectionPr
     }
   };
 
-  const handleStartQuiz = () => {
+  const startLessonQuiz = (lesson: QuizLesson) => {
+    setActiveLessonId(lesson.id);
     setAnswers({});
     setCurrentIdx(0);
     setStep('quiz');
   };
 
+  const questions = activeLesson?.questions || [];
   const currentQuestion = questions[currentIdx];
-  const selectedAnswer = currentQuestion ? answers[currentQuestion.id] : undefined;
+  const selectedAnswer = currentQuestion ? answers[currentIdx] : undefined;
 
   const scoreSummary = useMemo(() => {
     let correct = 0;
-    for (const q of questions) {
-      if (answers[q.id] === q.correctIndex) {
+    for (let i = 0; i < questions.length; i++) {
+      if (answers[i] === questions[i].correctIndex) {
         correct += 1;
       }
     }
@@ -162,16 +232,16 @@ export function ElectronicQuizSection({ onBackToNotes }: ElectronicQuizSectionPr
       pct >= 85 ? 'ممتاز' : pct >= 60 ? 'جيد جداً' : 'يحتاج مراجعة';
     const advice =
       pct >= 85
-        ? 'أداء متميز في هذه المادة، استمر في حل النماذج للحفاظ على هذا المستوى.'
+        ? 'أداء متميز في هذا الدرس، يمكنك الانتقال مباشرة إلى الدرس التالي.'
         : pct >= 60
-        ? 'مستوى جيد، يُنصح بمراجعة النقاط التي أخطأت فيها من المذكرة لتثبيت المعلومة.'
-        : 'تحتاج إلى مراجعة الدروس الأساسية في هذه المادة ثم إعادة الاختبار لقياس تحسنك.';
+        ? 'مستوى جيد، راجع النقاط التي أخطأت فيها أدناه ثم أعد المحاولة لتثبيت الفهم.'
+        : 'يُنصح بمراجعة شرح هذا الدرس من المذكرة ثم إعادة الاختبار لقياس تحسنك.';
 
     return { correct, total, pct, levelLabel, advice };
   }, [answers, questions]);
 
   return (
-    <section className="max-w-3xl mx-auto px-3 sm:px-6 pb-10">
+    <section className="max-w-4xl mx-auto px-3 sm:px-6 pb-10">
       <div className="bg-white border border-[#E5E3DC] rounded-2xl p-4 sm:p-6 space-y-5">
         {/* Section Header */}
         <div className="flex items-center justify-between gap-3 pb-3 border-b border-[#E5E3DC]">
@@ -184,7 +254,7 @@ export function ElectronicQuizSection({ onBackToNotes }: ElectronicQuizSectionPr
                 الأسئلة الإلكترونية
               </h2>
               <p className="text-[11px] sm:text-xs text-[#5C5A54] truncate">
-                اختبر مستواك واحصل على تقرير فوري للنتيجة
+                اختر الوحدة والدرس ثم اختبر مستواك واحصل على تقرير فوري
               </p>
             </div>
           </div>
@@ -199,8 +269,8 @@ export function ElectronicQuizSection({ onBackToNotes }: ElectronicQuizSectionPr
           </button>
         </div>
 
-        {/* Step 1: Select Semester / Stage / Grade / Subject */}
-        {step === 'select' && (
+        {/* Step 1: Indexed Units & Lessons Browser */}
+        {step === 'index' && (
           <div className="space-y-4">
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3">
               <div className="space-y-1">
@@ -260,7 +330,7 @@ export function ElectronicQuizSection({ onBackToNotes }: ElectronicQuizSectionPr
                   align="left"
                   value={subject}
                   onChange={(val) => setSubject(val)}
-                  options={DEFAULT_SUBJECTS.map((subj) => ({
+                  options={availableSubjects.map((subj) => ({
                     value: subj,
                     label: subj,
                   }))}
@@ -268,36 +338,129 @@ export function ElectronicQuizSection({ onBackToNotes }: ElectronicQuizSectionPr
               </div>
             </div>
 
-            <div className="bg-[#FAF9F6] border border-[#E5E3DC] rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="space-y-0.5 text-xs">
-                <div className="font-bold text-[#141413]">
-                  اختبار مادة {subject} · {grade}
-                </div>
-                <div className="text-[11px] text-[#5C5A54]">
-                  {semester === 'first' ? 'الفصل الأول' : 'الفصل الثاني'} ·{' '}
-                  <span className="font-mono-num">{questions.length}</span> أسئلة سريعة مع تقرير مستوى
-                </div>
+            {isUsingDemo && (
+              <div className="text-[11px] text-[#5C5A54] bg-[#FAF9F6] border border-[#E5E3DC] rounded-lg px-3 py-2">
+                يظهر حالياً درس تجريبي للمعاينة حتى ترفع أسئلة الوحدات والدروس من لوحة الإدارة.
               </div>
+            )}
 
-              <button
-                type="button"
-                onClick={handleStartQuiz}
-                className="px-5 py-2.5 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-bold rounded-xl transition-colors whitespace-nowrap shrink-0"
-              >
-                ابدأ الأسئلة
-              </button>
-            </div>
+            {loading ? (
+              <div className="space-y-3">
+                {[1, 2].map((i) => (
+                  <div
+                    key={i}
+                    className="h-28 rounded-xl bg-[#FAF9F6] border border-[#E5E3DC] animate-pulse"
+                  />
+                ))}
+              </div>
+            ) : groupedUnits.length === 0 ? (
+              <div className="bg-[#FAF9F6] border border-[#E5E3DC] rounded-xl p-6 text-center space-y-3">
+                <BookOpen className="w-8 h-8 text-[#8E8B82] mx-auto" />
+                <div className="text-xs sm:text-sm font-bold text-[#141413]">
+                  لا توجد وحدات أو دروس مضافة لـ {subject} ({grade}) في{' '}
+                  {semester === 'first' ? 'الفصل الأول' : 'الفصل الثاني'} حتى الآن
+                </div>
+
+                {availableShortcuts.length > 0 && (
+                  <div className="pt-1 space-y-2">
+                    <div className="text-[11px] text-[#5C5A54]">
+                      المواد الجاهزة المتاحة حالياً:
+                    </div>
+                    <div className="flex flex-wrap items-center justify-center gap-1.5">
+                      {availableShortcuts.map((item) => (
+                        <button
+                          key={`${item.semester}-${item.grade}-${item.subject}`}
+                          type="button"
+                          onClick={() => {
+                            setSemester(item.semester);
+                            setStage(item.stage);
+                            setGrade(item.grade);
+                            setSubject(item.subject);
+                          }}
+                          className="px-2.5 py-1.5 bg-white border border-[#E5E3DC] hover:border-[#0F5C4D] text-[#141413] text-[11px] font-semibold rounded-lg transition-colors"
+                        >
+                          {item.subject} · {item.grade.replace('الصف ', '')} ({item.count})
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {groupedUnits.map((unit) => (
+                  <div
+                    key={`${unit.unitOrder}-${unit.unitTitle}`}
+                    className="border border-[#E5E3DC] rounded-xl overflow-hidden bg-[#FAF9F6]"
+                  >
+                    <div className="px-3.5 py-2.5 bg-white border-b border-[#E5E3DC] flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Layers className="w-4 h-4 text-[#0F5C4D] shrink-0" />
+                        <h3 className="text-xs sm:text-sm font-extrabold text-[#141413] truncate">
+                          {unit.unitTitle}
+                        </h3>
+                      </div>
+                      <span className="text-[11px] font-semibold text-[#5C5A54] font-mono-num whitespace-nowrap shrink-0">
+                        {unit.lessons.length}{' '}
+                        {unit.lessons.length === 1
+                          ? 'درس'
+                          : unit.lessons.length <= 10
+                          ? 'دروس'
+                          : 'درس'}
+                      </span>
+                    </div>
+
+                    <div className="divide-y divide-[#E5E3DC]/70">
+                      {unit.lessons.map((lesson) => (
+                        <div
+                          key={lesson.id}
+                          className="px-3.5 py-2.5 flex items-center justify-between gap-3 bg-[#FAF9F6] hover:bg-white transition-colors"
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="text-xs sm:text-sm font-bold text-[#141413] truncate">
+                              <span className="text-[#0F5C4D] font-mono-num ml-1.5">
+                                {lesson.lessonOrder}.
+                              </span>
+                              {lesson.lessonTitle}
+                            </div>
+                            <div className="text-[11px] text-[#5C5A54] mt-0.5 font-mono-num">
+                              {lesson.questionCount}{' '}
+                              {lesson.questionCount === 1
+                                ? 'سؤال'
+                                : lesson.questionCount <= 10
+                                ? 'أسئلة'
+                                : 'سؤال'}
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => startLessonQuiz(lesson)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-[11px] sm:text-xs font-bold rounded-lg transition-colors whitespace-nowrap shrink-0"
+                          >
+                            <Play className="w-3 h-3 fill-current" />
+                            <span>ابدأ الاختبار</span>
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
-        {/* Step 2: Interactive Question View */}
-        {step === 'quiz' && currentQuestion && (
+        {/* Step 2: Interactive Lesson Quiz */}
+        {step === 'quiz' && activeLesson && currentQuestion && (
           <div className="space-y-4">
-            <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="font-bold text-[#0F5C4D]">
-                {subject} · {grade}
-              </span>
-              <span className="text-[#5C5A54] font-mono-num font-semibold">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="min-w-0">
+                <span className="font-bold text-[#0F5C4D]">{activeLesson.unitTitle}</span>
+                <span className="text-[#8E8B82] mx-1.5">·</span>
+                <span className="font-bold text-[#141413]">{activeLesson.lessonTitle}</span>
+              </div>
+              <span className="text-[#5C5A54] font-mono-num font-semibold shrink-0">
                 سؤال {currentIdx + 1} من {questions.length}
               </span>
             </div>
@@ -322,7 +485,7 @@ export function ElectronicQuizSection({ onBackToNotes }: ElectronicQuizSectionPr
                       key={idx}
                       type="button"
                       onClick={() =>
-                        setAnswers((prev) => ({ ...prev, [currentQuestion.id]: idx }))
+                        setAnswers((prev) => ({ ...prev, [currentIdx]: idx }))
                       }
                       className={`w-full text-right px-3.5 py-2.5 rounded-xl border text-xs sm:text-sm font-semibold transition-colors flex items-center justify-between gap-2 ${
                         isChosen
@@ -347,84 +510,105 @@ export function ElectronicQuizSection({ onBackToNotes }: ElectronicQuizSectionPr
             <div className="flex items-center justify-between gap-2">
               <button
                 type="button"
-                onClick={() => setStep('select')}
+                onClick={() => setStep('index')}
                 className="px-3 py-2 text-xs font-semibold text-[#5C5A54] hover:text-[#141413] rounded-lg transition-colors"
               >
-                تغيير الاختيار
+                فهرس الدروس
               </button>
 
-              {currentIdx < questions.length - 1 ? (
-                <button
-                  type="button"
-                  disabled={selectedAnswer === undefined}
-                  onClick={() => setCurrentIdx((i) => i + 1)}
-                  className="px-5 py-2 bg-[#0F5C4D] hover:bg-[#0A4237] disabled:opacity-45 text-white text-xs font-bold rounded-xl transition-colors"
-                >
-                  السؤال التالي
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  disabled={selectedAnswer === undefined}
-                  onClick={() => setStep('report')}
-                  className="px-5 py-2 bg-[#0F5C4D] hover:bg-[#0A4237] disabled:opacity-45 text-white text-xs font-bold rounded-xl transition-colors"
-                >
-                  عرض تقرير المستوى
-                </button>
-              )}
+              <div className="flex items-center gap-2">
+                {currentIdx > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setCurrentIdx((i) => i - 1)}
+                    className="px-3.5 py-2 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-xs font-semibold rounded-xl transition-colors"
+                  >
+                    السابق
+                  </button>
+                )}
+
+                {currentIdx < questions.length - 1 ? (
+                  <button
+                    type="button"
+                    disabled={selectedAnswer === undefined}
+                    onClick={() => setCurrentIdx((i) => i + 1)}
+                    className="px-5 py-2 bg-[#0F5C4D] hover:bg-[#0A4237] disabled:opacity-45 text-white text-xs font-bold rounded-xl transition-colors"
+                  >
+                    السؤال التالي
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={selectedAnswer === undefined}
+                    onClick={() => setStep('report')}
+                    className="px-5 py-2 bg-[#0F5C4D] hover:bg-[#0A4237] disabled:opacity-45 text-white text-xs font-bold rounded-xl transition-colors"
+                  >
+                    عرض تقرير المستوى
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         )}
 
         {/* Step 3: Level Report */}
-        {step === 'report' && (
+        {step === 'report' && activeLesson && (
           <div className="space-y-4">
             <div className="bg-[#FAF9F6] border border-[#E5E3DC] rounded-xl p-4 sm:p-5 text-center space-y-2">
               <div className="w-11 h-11 rounded-full bg-[#0F5C4D]/10 text-[#0F5C4D] flex items-center justify-center mx-auto">
                 <Award className="w-5 h-5" />
               </div>
               <div className="text-xs font-bold text-[#5C5A54]">
-                تقرير المستوى · {subject} ({grade})
+                تقرير المستوى · {activeLesson.lessonTitle} ({activeLesson.subject})
               </div>
               <div className="text-2xl sm:text-3xl font-extrabold text-[#0F5C4D] font-mono-num">
                 {scoreSummary.pct}%
               </div>
               <div className="text-sm font-extrabold text-[#141413]">
-                التقدير: {scoreSummary.levelLabel} ({scoreSummary.correct} من {scoreSummary.total})
+                التقدير: {scoreSummary.levelLabel} ({scoreSummary.correct} من{' '}
+                {scoreSummary.total})
               </div>
               <p className="text-xs text-[#5C5A54] max-w-md mx-auto leading-relaxed pt-1">
                 {scoreSummary.advice}
               </p>
             </div>
 
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               {questions.map((q, i) => {
-                const isCorrect = answers[q.id] === q.correctIndex;
+                const chosenIdx = answers[i];
+                const isCorrect = chosenIdx === q.correctIndex;
                 return (
                   <div
-                    key={q.id}
-                    className="flex items-center justify-between gap-2 px-3 py-2 bg-[#FAF9F6] border border-[#E5E3DC] rounded-lg text-xs"
+                    key={i}
+                    className="px-3.5 py-2.5 bg-[#FAF9F6] border border-[#E5E3DC] rounded-xl text-xs space-y-1"
                   >
-                    <span className="truncate text-[#141413] font-medium">
-                      {i + 1}. {q.prompt}
-                    </span>
-                    <span
-                      className={`inline-flex items-center gap-1 font-bold shrink-0 ${
-                        isCorrect ? 'text-[#0F5C4D]' : 'text-red-700'
-                      }`}
-                    >
-                      {isCorrect ? (
-                        <>
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          <span>صحيح</span>
-                        </>
-                      ) : (
-                        <>
-                          <XCircle className="w-3.5 h-3.5" />
-                          <span>الصحيح: {q.options[q.correctIndex]}</span>
-                        </>
-                      )}
-                    </span>
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="text-[#141413] font-bold leading-relaxed">
+                        {i + 1}. {q.prompt}
+                      </span>
+                      <span
+                        className={`inline-flex items-center gap-1 font-bold shrink-0 ${
+                          isCorrect ? 'text-[#0F5C4D]' : 'text-red-700'
+                        }`}
+                      >
+                        {isCorrect ? (
+                          <>
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>صحيح</span>
+                          </>
+                        ) : (
+                          <>
+                            <XCircle className="w-3.5 h-3.5" />
+                            <span>الصحيح: {q.options[q.correctIndex]}</span>
+                          </>
+                        )}
+                      </span>
+                    </div>
+                    {q.explanation && (
+                      <p className="text-[11px] text-[#5C5A54] leading-relaxed">
+                        {q.explanation}
+                      </p>
+                    )}
                   </div>
                 );
               })}
@@ -433,18 +617,30 @@ export function ElectronicQuizSection({ onBackToNotes }: ElectronicQuizSectionPr
             <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
               <button
                 type="button"
-                onClick={handleStartQuiz}
+                onClick={() => startLessonQuiz(activeLesson)}
                 className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-bold rounded-xl transition-colors"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
-                <span>إعادة الاختبار</span>
+                <span>إعادة اختبار الدرس</span>
               </button>
+
+              {nextLessonInUnit && (
+                <button
+                  type="button"
+                  onClick={() => startLessonQuiz(nextLessonInUnit)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#141413] hover:bg-[#2A2926] text-white text-xs font-bold rounded-xl transition-colors"
+                >
+                  <span>الدرس التالي: {nextLessonInUnit.lessonTitle}</span>
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                </button>
+              )}
+
               <button
                 type="button"
-                onClick={() => setStep('select')}
+                onClick={() => setStep('index')}
                 className="px-4 py-2 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-xs font-semibold rounded-xl transition-colors"
               >
-                اختيار مادة أخرى
+                العودة لفهرس الدروس
               </button>
             </div>
           </div>

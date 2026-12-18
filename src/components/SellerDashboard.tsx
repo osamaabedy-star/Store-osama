@@ -7,6 +7,7 @@ import {
   BookOpen,
   Calendar,
   Check,
+  ClipboardCheck,
   Copy,
   Download,
   Eye,
@@ -79,6 +80,7 @@ import {
 import { calculateBundlePricing, calculateCartPricing } from '../lib/whatsapp';
 import { SAMPLE_NOTES } from '../data/sampleNotes';
 import { PromoMarqueeBanner, parsePromoAnnouncements } from './PromoMarqueeBanner';
+import { QuizAdminTab } from './QuizAdminTab';
 import {
   ALL_GRADES,
   COVER_PRESETS,
@@ -113,6 +115,7 @@ interface SellerDashboardProps {
   onSettingsUpdated: (next: StoreSettings) => void;
   onNotesChanged: () => void;
   onBundlesChanged: () => void;
+  onQuizLessonsChanged?: () => void;
   onPreviewNote: (note: StudyNote) => void;
   onOpenStorefront: () => void;
 }
@@ -222,11 +225,12 @@ export function SellerDashboard({
   onSettingsUpdated,
   onNotesChanged,
   onBundlesChanged,
+  onQuizLessonsChanged,
   onPreviewNote,
   onOpenStorefront,
 }: SellerDashboardProps) {
   const [activeTab, setActiveTab] = useState<
-    'analytics' | 'notes' | 'bundles' | 'codes' | 'settings'
+    'analytics' | 'notes' | 'bundles' | 'quiz' | 'codes' | 'settings'
   >('notes');
   const [settingsSubTab, setSettingsSubTab] = useState<'general' | 'promo' | 'stages'>('general');
   const [showNoteForm, setShowNoteForm] = useState(false);
@@ -2258,7 +2262,7 @@ export function SellerDashboard({
     totalNoteViews > 0 ? Math.min(100, Math.round((totalNoteDownloads / totalNoteViews) * 100)) : 0;
 
   const navItems: Array<{
-    id: 'notes' | 'bundles' | 'codes' | 'analytics' | 'settings';
+    id: 'notes' | 'bundles' | 'quiz' | 'codes' | 'analytics' | 'settings';
     label: string;
     meta?: string;
     icon: typeof BarChart3;
@@ -2274,6 +2278,12 @@ export function SellerDashboard({
       label: 'الباقات',
       meta: `${adminBundles.length}`,
       icon: Package,
+    },
+    {
+      id: 'quiz',
+      label: 'الأسئلة',
+      meta: settingsForm.isQuizClosed ? 'مغلق' : undefined,
+      icon: ClipboardCheck,
     },
     {
       id: 'codes',
@@ -3815,6 +3825,8 @@ export function SellerDashboard({
             </div>
           );
         })()
+      ) : activeTab === 'quiz' ? (
+        <QuizAdminTab user={user} onQuizLessonsChanged={onQuizLessonsChanged} />
       ) : activeTab === 'codes' ? (
         /* Simple Post-Transfer Download Codes Generator & Manager */
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">

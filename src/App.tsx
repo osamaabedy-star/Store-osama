@@ -67,6 +67,7 @@ import {
   isSubjectOpen,
   normalizeGradeLabel,
   SEMESTERS,
+  type QuizLesson,
   type StageId,
   type StoreBundle,
   type StoreSettings,
@@ -113,6 +114,7 @@ interface OfflineCatalogSnapshot {
   settings: StoreSettings;
   notes: StudyNote[];
   bundles: StoreBundle[];
+  quizLessons?: QuizLesson[];
 }
 
 function readOfflineCatalogSnapshot(): OfflineCatalogSnapshot | null {
@@ -128,6 +130,7 @@ function readOfflineCatalogSnapshot(): OfflineCatalogSnapshot | null {
       },
       notes: Array.isArray(parsed.notes) ? parsed.notes : [],
       bundles: Array.isArray(parsed.bundles) ? parsed.bundles : [],
+      quizLessons: Array.isArray(parsed.quizLessons) ? parsed.quizLessons : [],
     };
   } catch {
     return null;
@@ -148,6 +151,7 @@ function writeOfflineCatalogSnapshot(snapshot: OfflineCatalogSnapshot): void {
         settings: snapshot.settings,
         notes: notesToStore,
         bundles: snapshot.bundles,
+        quizLessons: snapshot.quizLessons || [],
       })
     );
   };
@@ -288,6 +292,12 @@ function StorefrontApp() {
   const [liveNotes, setLiveNotes] = useState<StudyNote[]>(initialOfflineSnapshot?.notes || []);
   const [liveBundles, setLiveBundles] = useState<StoreBundle[]>(
     initialOfflineSnapshot?.bundles || []
+  );
+  const [liveQuizLessons, setLiveQuizLessons] = useState<QuizLesson[]>(
+    initialOfflineSnapshot?.quizLessons || []
+  );
+  const [loadingQuizLessons, setLoadingQuizLessons] = useState(
+    !(initialOfflineSnapshot?.quizLessons?.length)
   );
   const [resolvedCovers, setResolvedCovers] = useState<Record<string, string>>({});
   const [loadingCatalog, setLoadingCatalog] = useState(!initialOfflineSnapshot?.notes.length);
@@ -729,6 +739,26 @@ function StorefrontApp() {
       console.warn('Could not load bundles:', err);
       setLiveBundles([]);
     }
+
+    try {
+      const qq = query(
+        collection(db, 'quizLessons'),
+        where('isPublished', '==', true),
+        limit(500)
+      );
+      const qSnap = await getDocs(qq);
+      const loadedQuiz = qSnap.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<QuizLesson, 'id'>),
+      }));
+      if (loadedQuiz.length > 0 || navigator.onLine !== false) {
+        setLiveQuizLessons(loadedQuiz);
+      }
+    } catch {
+      // Fallback gracefully when offline
+    } finally {
+      setLoadingQuizLessons(false);
+    }
   }, []);
 
   const returnToStorefront = useCallback(() => {
@@ -815,21 +845,43 @@ function StorefrontApp() {
       }
     );
 
+    const quizQuery = query(
+      collection(db, 'quizLessons'),
+      where('isPublished', '==', true),
+      limit(500)
+    );
+    const unsubQuiz = onSnapshot(
+      quizQuery,
+      (qSnap) => {
+        const loadedQuiz = qSnap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<QuizLesson, 'id'>),
+        }));
+        setLiveQuizLessons(loadedQuiz);
+        setLoadingQuizLessons(false);
+      },
+      () => {
+        // Keep fetched quiz lessons when offline
+      }
+    );
+
     return () => {
       unsubSettings();
       unsubNotes();
       unsubBundles();
+      unsubQuiz();
     };
   }, [viewMode]);
 
   useEffect(() => {
-    if (liveNotes.length === 0) return;
+    if (liveNotes.length === 0 && liveQuizLessons.length === 0) return;
     writeOfflineCatalogSnapshot({
       settings,
       notes: liveNotes,
       bundles: liveBundles,
+      quizLessons: liveQuizLessons,
     });
-  }, [settings, liveNotes, liveBundles]);
+  }, [settings, liveNotes, liveBundles, liveQuizLessons]);
 
   // Automatically resolve the note's real Page 1 cover for any live note still storing a legacy preset cover
   useEffect(() => {
@@ -1509,6 +1561,7 @@ function StorefrontApp() {
             onSettingsUpdated={(next) => setSettings(next)}
             onNotesChanged={fetchStoreData}
             onBundlesChanged={fetchStoreData}
+            onQuizLessonsChanged={fetchStoreData}
             onPreviewNote={handleOpenPreviewNote}
             onOpenStorefront={returnToStorefront}
           />
@@ -1742,7 +1795,11 @@ function StorefrontApp() {
                     </div>
                   </section>
                 ) : (
-                  <ElectronicQuizSection onBackToNotes={() => setStoreSection('notes')} />
+                  <ElectronicQuizSection
+                    lessons={liveQuizLessons}
+                    loading={loadingQuizLessons && liveQuizLessons.length === 0}
+                    onBackToNotes={() => setStoreSection('notes')}
+                  />
                 )
               ) : (
                 <section id="catalog" className="max-w-6xl mx-auto px-3 sm:px-6 pb-10">

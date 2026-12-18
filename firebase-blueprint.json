@@ -685,6 +685,99 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "QuizLesson": {
+      "title": "QuizLesson",
+      "description": "Indexed curriculum lesson containing interactive multiple-choice questions organized by semester, stage, grade, subject, and unit.",
+      "type": "object",
+      "properties": {
+        "semester": {
+          "type": "string",
+          "enum": ["first", "second"],
+          "description": "Academic semester (first or second)."
+        },
+        "stage": {
+          "type": "string",
+          "enum": ["primary", "prep", "secondary"],
+          "description": "Academic stage identifier."
+        },
+        "grade": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60,
+          "description": "Academic grade label."
+        },
+        "subject": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60,
+          "description": "Academic subject name."
+        },
+        "unitOrder": {
+          "type": "number",
+          "description": "1-based display order of the unit."
+        },
+        "unitTitle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 140,
+          "description": "Display title of the curriculum unit."
+        },
+        "lessonOrder": {
+          "type": "number",
+          "description": "1-based display order of the lesson within the unit."
+        },
+        "lessonTitle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 160,
+          "description": "Display title of the lesson."
+        },
+        "questions": {
+          "type": "array",
+          "description": "Bounded list (1 to 50) of multiple-choice question objects."
+        },
+        "questionCount": {
+          "type": "number",
+          "description": "Number of questions in this lesson."
+        },
+        "isPublished": {
+          "type": "boolean",
+          "description": "Whether the lesson quiz is visible to students."
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "UID of the admin who uploaded the quiz lesson."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": [
+        "semester",
+        "stage",
+        "grade",
+        "subject",
+        "unitOrder",
+        "unitTitle",
+        "lessonOrder",
+        "lessonTitle",
+        "questions",
+        "questionCount",
+        "isPublished",
+        "ownerUid",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -735,6 +828,10 @@
     "/bundles/{bundleId}": {
       "schema": { "$ref": "#/entities/Bundle" },
       "description": "Admin-managed custom note bundles displayed on the storefront."
+    },
+    "/quizLessons/{lessonId}": {
+      "schema": { "$ref": "#/entities/QuizLesson" },
+      "description": "Admin-indexed electronic quiz lessons grouped by semester, grade, subject, and unit."
     }
   }
 }

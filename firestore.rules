@@ -577,5 +577,63 @@ service cloud.firestore {
         ]);
       allow delete: if isValidId(bundleId) && isAdmin();
     }
+
+    match /quizLessons/{lessonId} {
+      function isValidQuizLesson(data) {
+        return data.keys().hasAll([
+            'semester', 'stage', 'grade', 'subject',
+            'unitOrder', 'unitTitle', 'lessonOrder', 'lessonTitle',
+            'questions', 'questionCount', 'isPublished',
+            'ownerUid', 'createdAt', 'updatedAt'
+          ])
+          && data.keys().hasOnly([
+            'semester', 'stage', 'grade', 'subject',
+            'unitOrder', 'unitTitle', 'lessonOrder', 'lessonTitle',
+            'questions', 'questionCount', 'isPublished',
+            'ownerUid', 'createdAt', 'updatedAt'
+          ])
+          && data.semester is string && data.semester in ['first', 'second']
+          && data.stage is string && data.stage in ['primary', 'prep', 'secondary']
+          && data.grade is string && data.grade.size() >= 2 && data.grade.size() <= 60
+          && data.subject is string && data.subject.size() >= 2 && data.subject.size() <= 60
+          && data.unitOrder is number && data.unitOrder >= 1 && data.unitOrder <= 100
+          && data.unitTitle is string && data.unitTitle.size() >= 2 && data.unitTitle.size() <= 140
+          && data.lessonOrder is number && data.lessonOrder >= 1 && data.lessonOrder <= 200
+          && data.lessonTitle is string && data.lessonTitle.size() >= 2 && data.lessonTitle.size() <= 160
+          && data.questions is list && data.questions.size() >= 1 && data.questions.size() <= 50
+          && data.questions[0] is map
+          && data.questions[0].keys().hasAll(['prompt', 'options', 'correctIndex'])
+          && data.questions[0].keys().hasOnly(['prompt', 'options', 'correctIndex', 'explanation'])
+          && data.questions[0].prompt is string && data.questions[0].prompt.size() >= 2 && data.questions[0].prompt.size() <= 600
+          && data.questions[0].options is list && data.questions[0].options.size() >= 2 && data.questions[0].options.size() <= 6
+          && data.questions[0].options[0] is string
+          && data.questions[0].correctIndex is number && data.questions[0].correctIndex >= 0 && data.questions[0].correctIndex < data.questions[0].options.size()
+          && (!('explanation' in data.questions[0]) || (data.questions[0].explanation is string && data.questions[0].explanation.size() <= 600))
+          && data.questionCount is number && data.questionCount == data.questions.size()
+          && data.isPublished is bool
+          && data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+          && data.createdAt is timestamp
+          && data.updatedAt == request.time;
+      }
+
+      allow get: if isValidId(lessonId) && (resource.data.isPublished == true || isAdmin());
+      allow list: if resource.data.isPublished == true || isAdmin();
+      allow create: if isValidId(lessonId)
+        && isValidQuizLesson(request.resource.data)
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && isAdmin();
+      allow update: if isValidId(lessonId)
+        && isValidQuizLesson(request.resource.data)
+        && isAdmin()
+        && request.resource.data.ownerUid == resource.data.ownerUid
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'semester', 'stage', 'grade', 'subject',
+          'unitOrder', 'unitTitle', 'lessonOrder', 'lessonTitle',
+          'questions', 'questionCount', 'isPublished', 'updatedAt'
+        ]);
+      allow delete: if isValidId(lessonId) && isAdmin();
+    }
   }
 }
