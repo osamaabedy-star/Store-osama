@@ -22,48 +22,16 @@ export default defineConfig(() => {
           'sounds/page-flip-2.mp3',
           'sounds/page-flip-3.mp3',
         ],
-        manifest: {
-          id: '/',
-          name: 'مكتبة أسامة إبراهيم',
-          short_name: 'مكتبة أسامة إبراهيم',
-          description:
-            'مذكرات وملخصات تعليمية شاملة PDF لجميع المراحل الدراسية وملفات نافس مع معاينة تفاعلية وتحميل مباشر.',
-          theme_color: '#0F5C4D',
-          background_color: '#FAF9F6',
-          display: 'standalone',
-          dir: 'rtl',
-          lang: 'ar',
-          start_url: '/',
-          scope: '/',
-          icons: [
-            {
-              src: '/pwa-192x192.png',
-              sizes: '192x192',
-              type: 'image/png',
-              purpose: 'any',
-            },
-            {
-              src: '/pwa-512x512.png',
-              sizes: '512x512',
-              type: 'image/png',
-              purpose: 'any',
-            },
-            {
-              src: '/pwa-maskable-512x512.png',
-              sizes: '512x512',
-              type: 'image/png',
-              purpose: 'maskable',
-            },
-          ],
-        },
+        manifest: false,
         workbox: {
           skipWaiting: true,
           clientsClaim: true,
           cleanupOutdatedCaches: true,
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,jpeg,webp,mp3,woff,woff2}'],
+          globIgnores: ['manifest.webmanifest', '**/manifest.webmanifest', 'assets/aistudio/**'],
           navigateFallback: '/index.html',
-          navigateFallbackDenylist: [/^\/api\//, /^\/sitemap\.xml$/, /^\/manifest\.webmanifest$/],
+          navigateFallbackDenylist: [/^\/api\//, /^\/sitemap\.xml$/, /^\/manifest\.webmanifest(\?|$)/],
           ignoreURLParametersMatching: [/^stage$/, /^grade$/, /^subject$/, /^featured$/, /^nafis$/, /^free$/, /^note$/],
           runtimeCaching: [
             {

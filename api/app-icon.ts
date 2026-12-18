@@ -42,10 +42,53 @@ function parseImageDataUrl(dataUrl: string): Buffer | null {
   if (!match) return null;
   try {
     const buf = Buffer.from(match[1], 'base64');
-    return buf.length > 0 && buf.length <= 120000 ? buf : null;
+    return buf.length > 0 && buf.length <= 250000 ? buf : null;
   } catch {
     return null;
   }
+}
+
+async function detectCornerBackground(rawBuffer: Buffer): Promise<{ r: number; g: number; b: number; alpha: number }> {
+  try {
+    const { data, info } = await sharp(rawBuffer)
+      .ensureAlpha()
+      .resize(16, 16, { fit: 'cover' })
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+
+    const coords: Array<[number, number]> = [
+      [0, 0],
+      [info.width - 1, 0],
+      [0, info.height - 1],
+      [info.width - 1, info.height - 1],
+    ];
+
+    let r = 0;
+    let g = 0;
+    let b = 0;
+    let count = 0;
+    for (const [x, y] of coords) {
+      const idx = (y * info.width + x) * info.channels;
+      if (data[idx + 3] >= 128) {
+        r += data[idx];
+        g += data[idx + 1];
+        b += data[idx + 2];
+        count += 1;
+      }
+    }
+
+    if (count > 0) {
+      return {
+        r: Math.round(r / count),
+        g: Math.round(g / count),
+        b: Math.round(b / count),
+        alpha: 1,
+      };
+    }
+  } catch {
+    // Fall back to app background color
+  }
+  return { r: 250, g: 249, b: 246, alpha: 1 };
 }
 
 export default async function handler(req: IncomingMessage, res: ServerResponse) {
@@ -68,9 +111,10 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     try {
       let outBuffer: Buffer;
       if (maskable) {
-        const innerSize = Math.round(size * 0.72);
+        const background = await detectCornerBackground(rawBuffer);
+        const innerSize = Math.round(size * 0.8);
         const innerPng = await sharp(rawBuffer)
-          .resize(innerSize, innerSize, { fit: 'cover' })
+          .resize(innerSize, innerSize, { fit: 'contain', background })
           .png()
           .toBuffer();
         outBuffer = await sharp({
@@ -78,7 +122,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
             width: size,
             height: size,
             channels: 4,
-            background: '#0F5C4D',
+            background,
           },
         })
           .composite([{ input: innerPng, gravity: 'center' }])
@@ -129,7 +173,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
         const fileBuf = fs.readFileSync(candidate);
         res.statusCode = 200;
         res.setHeader('Content-Type', 'image/png');
-        res.setHeader('Cache-Control', 'public, max-age=300');
+        res.setHeader('Cache-Control', 'no-cache, must-revalidate');
         if (req.method === 'HEAD') {
           res.end();
           return;
