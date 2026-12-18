@@ -136,6 +136,12 @@
           "type": "array",
           "description": "Grade labels whose automatic grade bundle is hidden or deleted from the storefront."
         },
+        "appIconUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120000,
+          "description": "Optional custom square app/store icon data URL or asset path."
+        },
         "updatedAt": {
           "type": "string",
           "format": "date-time",

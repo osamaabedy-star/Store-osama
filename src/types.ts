@@ -23,6 +23,7 @@ export const FIELD_LIMITS = {
   bundleSubtitleMax: 240,
   maxBundleNotes: 20,
   maxHiddenBundleGrades: 30,
+  appIconMax: 120000,
 } as const;
 
 export const WHATSAPP_PATTERN = /^[0-9]{8,20}$/;
@@ -147,6 +148,7 @@ export interface StoreSettings {
   promoBannerText?: string;
   promoBannerStyle?: PromoBannerStyle;
   hiddenAutoBundleGrades?: string[];
+  appIconUrl?: string;
 }
 
 export function isGradeOpen(grade: string, settings: StoreSettings): boolean {
@@ -292,6 +294,7 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
     'عروض الباقات: خصم يصل إلى 40% عند طلب أكثر من مذكرة\nخصم خاص عند شراء باقة الصف الكامل\nتمت إضافة ملخصات ومراجعات جديدة — تصفحها الآن',
   promoBannerStyle: 'emerald',
   hiddenAutoBundleGrades: [],
+  appIconUrl: '',
 };
 
 export const COVER_PRESETS = [

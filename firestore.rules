@@ -27,7 +27,7 @@ service cloud.firestore {
             'bundlePromoMode', 'tier2Percent', 'tier3Percent', 'tier4Percent',
             'flatBundlePercent', 'fullGradeBundlePercent',
             'promoBannerEnabled', 'promoBannerText', 'promoBannerStyle',
-            'hiddenAutoBundleGrades',
+            'hiddenAutoBundleGrades', 'appIconUrl',
             'updatedAt'
           ])
           && data.storeName is string && data.storeName.size() >= 2 && data.storeName.size() <= 80
@@ -56,6 +56,7 @@ service cloud.firestore {
           && (!('promoBannerText' in data) || (data.promoBannerText is string && data.promoBannerText.size() <= 800))
           && (!('promoBannerStyle' in data) || (data.promoBannerStyle is string && data.promoBannerStyle in ['emerald', 'dark', 'warm']))
           && (!('hiddenAutoBundleGrades' in data) || (data.hiddenAutoBundleGrades is list && data.hiddenAutoBundleGrades.size() <= 30 && (data.hiddenAutoBundleGrades.size() == 0 || data.hiddenAutoBundleGrades[0] is string)))
+          && (!('appIconUrl' in data) || (data.appIconUrl is string && data.appIconUrl.size() <= 120000))
           && data.updatedAt == request.time;
       }
 
@@ -72,7 +73,7 @@ service cloud.firestore {
           'bundlePromoMode', 'tier2Percent', 'tier3Percent', 'tier4Percent',
           'flatBundlePercent', 'fullGradeBundlePercent',
           'promoBannerEnabled', 'promoBannerText', 'promoBannerStyle',
-          'hiddenAutoBundleGrades',
+          'hiddenAutoBundleGrades', 'appIconUrl',
           'updatedAt'
         ]);
       allow delete: if false;

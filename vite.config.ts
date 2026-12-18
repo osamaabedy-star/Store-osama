@@ -21,8 +21,8 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: '/',
-          name: 'متجر أستاذ أسامة إبراهيم – مذكرات وملخصات',
-          short_name: 'أستاذ أسامة',
+          name: 'مكتبة أسامة إبراهيم',
+          short_name: 'مكتبة أسامة',
           description:
             'مذكرات وملخصات تعليمية شاملة PDF لجميع المراحل الدراسية وملفات نافس مع معاينة تفاعلية وتحميل مباشر.',
           theme_color: '#0F5C4D',
@@ -54,9 +54,14 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
+          skipWaiting: true,
+          clientsClaim: true,
+          cleanupOutdatedCaches: true,
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
-          navigateFallbackDenylist: [/^\/api\//, /^\/sitemap\.xml$/],
+          navigateFallback: '/index.html',
+          navigateFallbackDenylist: [/^\/api\//, /^\/sitemap\.xml$/, /^\/manifest\.webmanifest$/],
+          ignoreURLParametersMatching: [/^stage$/, /^grade$/, /^subject$/, /^featured$/, /^nafis$/, /^free$/, /^note$/, /^v$/],
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,

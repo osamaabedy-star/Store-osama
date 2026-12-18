@@ -163,6 +163,46 @@ async function compressImageSourceToCover(src: string): Promise<string> {
   });
 }
 
+async function compressImageSourceToAppIcon(src: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      const targetSize = 256;
+      const side = Math.min(img.width, img.height);
+      const sx = Math.max(0, Math.round((img.width - side) / 2));
+      const sy = Math.max(0, Math.round((img.height - side) / 2));
+
+      const canvas = document.createElement('canvas');
+      canvas.width = targetSize;
+      canvas.height = targetSize;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        reject(new Error('Canvas context unavailable'));
+        return;
+      }
+      ctx.drawImage(img, sx, sy, side, side, 0, 0, targetSize, targetSize);
+
+      let out = canvas.toDataURL('image/png');
+      if (out.length > 115_000) {
+        const ctxBg = canvas.getContext('2d');
+        if (ctxBg) {
+          ctxBg.fillStyle = '#FFFFFF';
+          ctxBg.fillRect(0, 0, targetSize, targetSize);
+          ctxBg.drawImage(img, sx, sy, side, side, 0, 0, targetSize, targetSize);
+        }
+        out = canvas.toDataURL('image/jpeg', 0.88);
+      }
+      if (out.length > 115_000) {
+        out = canvas.toDataURL('image/jpeg', 0.72);
+      }
+      resolve(out.slice(0, FIELD_LIMITS.appIconMax));
+    };
+    img.onerror = () => reject(new Error('تعذر قراءة صورة التطبيق.'));
+    img.src = src;
+  });
+}
+
 function getNoteStoreVisibilityIssue(
   note: StudyNote,
   storeSettings: StoreSettings
@@ -1681,6 +1721,7 @@ export function SellerDashboard({
       hiddenAutoBundleGrades: Array.from(
         new Set((nextSettings.hiddenAutoBundleGrades || []).map((g) => g.trim()).filter(Boolean))
       ).slice(0, FIELD_LIMITS.maxHiddenBundleGrades),
+      appIconUrl: (nextSettings.appIconUrl || '').trim().slice(0, FIELD_LIMITS.appIconMax),
     };
 
     setSavingSettings(true);
@@ -4937,6 +4978,71 @@ export function SellerDashboard({
                     className="w-full px-3 py-2 border border-[#E5E3DC] rounded-lg text-sm focus:outline-none focus:border-[#0F5C4D]"
                   />
                 </label>
+
+                <div className="bg-[#FAF9F6] border border-[#E5E3DC] rounded-lg p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-14 h-14 rounded-2xl bg-[#0F5C4D] border border-[#E5E3DC] overflow-hidden shrink-0 flex items-center justify-center shadow-xs">
+                      <img
+                        src={settingsForm.appIconUrl || '/pwa-192x192.png'}
+                        alt="أيقونة تطبيق مكتبة أسامة إبراهيم"
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-[#141413]">
+                        صورة وأيقونة التطبيق (مكتبة أسامة إبراهيم)
+                      </div>
+                      <p className="text-[11px] text-[#5C5A54] mt-0.5 leading-relaxed">
+                        تظهر في مربع التثبيت وعلى الشاشة الرئيسية عند تثبيت التطبيق
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                    <label className="inline-flex items-center gap-1.5 px-3 py-2 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-semibold rounded-lg cursor-pointer transition-colors">
+                      <ImagePlus className="w-3.5 h-3.5 shrink-0" />
+                      <span>{settingsForm.appIconUrl ? 'تغيير الصورة' : 'إضافة صورة للتطبيق'}</span>
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        className="hidden"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = '';
+                          if (!file) return;
+                          try {
+                            const dataUrl = await new Promise<string>((resolve, reject) => {
+                              const reader = new FileReader();
+                              reader.onload = () => resolve(String(reader.result || ''));
+                              reader.onerror = () => reject(new Error('تعذر قراءة الملف'));
+                              reader.readAsDataURL(file);
+                            });
+                            const compressed = await compressImageSourceToAppIcon(dataUrl);
+                            setSettingsForm((prev) => ({ ...prev, appIconUrl: compressed }));
+                            setSettingsStatusMsg('تم تجهيز صورة التطبيق — اضغط «حفظ الإعدادات» لتطبيقها.');
+                          } catch (err) {
+                            setSettingsStatusMsg(
+                              err instanceof Error ? err.message : 'تعذر تحميل الصورة المختارة.'
+                            );
+                          }
+                        }}
+                      />
+                    </label>
+                    {settingsForm.appIconUrl && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSettingsForm((prev) => ({ ...prev, appIconUrl: '' }));
+                          setSettingsStatusMsg('تمت استعادة الأيقونة الافتراضية — اضغط «حفظ الإعدادات» للتأكيد.');
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-2 bg-white border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#5C5A54] text-xs font-semibold rounded-lg transition-colors"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                        <span>افتراضي</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <label className="block">

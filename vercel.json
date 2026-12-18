@@ -14,6 +14,12 @@
     },
     "api/sitemap.ts": {
       "maxDuration": 15
+    },
+    "api/manifest.ts": {
+      "maxDuration": 10
+    },
+    "api/app-icon.ts": {
+      "maxDuration": 10
     }
   },
   "rewrites": [
@@ -22,7 +28,11 @@
       "destination": "/api/sitemap"
     },
     {
-      "source": "/((?!api/|robots\\.txt|sitemap\\.xml|google[a-z0-9]+\\.html).*)",
+      "source": "/manifest.webmanifest",
+      "destination": "/api/manifest"
+    },
+    {
+      "source": "/((?!api/|robots\\.txt|sitemap\\.xml|manifest\\.webmanifest|sw\\.js|workbox-[a-zA-Z0-9_-]+\\.js|pwa-[a-z0-9-]+\\.png|apple-touch-icon\\.png|icon\\.svg|google[a-z0-9]+\\.html).*)",
       "destination": "/index.html"
     }
   ]

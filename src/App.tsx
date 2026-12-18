@@ -24,6 +24,7 @@ import {
   getDoc,
   getDocs,
   limit,
+  onSnapshot,
   query,
   where,
 } from 'firebase/firestore';
@@ -74,7 +75,7 @@ import {
 type NoteSortOption = 'featured' | 'newest' | 'priceAsc' | 'priceDesc' | 'freeFirst';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FlipbookViewerModal } from './components/FlipbookViewerModal';
-import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
+import { OfflineIndicator, PWAInstallBottomBox } from './components/PWAInstallButton';
 import { PromoMarqueeBanner } from './components/PromoMarqueeBanner';
 import { SellerDashboard } from './components/SellerDashboard';
 
@@ -422,6 +423,23 @@ function StorefrontApp() {
   }, [settings.storeName, previewNote, onlyFeatured, onlyNafis, onlyFree, selectedStage, selectedGrade]);
 
   useEffect(() => {
+    const customIcon = settings.appIconUrl?.trim();
+    const appleHref = customIcon ? '/api/app-icon?size=180' : '/apple-touch-icon.png';
+    const pngHref = customIcon ? '/api/app-icon?size=192' : '/pwa-192x192.png';
+
+    const appleLink = document.querySelector('link[rel="apple-touch-icon"]');
+    if (appleLink) appleLink.setAttribute('href', appleHref);
+
+    const pngIconLink = document.querySelector('link[rel="icon"][type="image/png"]');
+    if (pngIconLink) pngIconLink.setAttribute('href', pngHref);
+
+    if (customIcon) {
+      const svgIconLink = document.querySelector('link[rel="icon"][type="image/svg+xml"]');
+      if (svgIconLink) svgIconLink.setAttribute('href', pngHref);
+    }
+  }, [settings.appIconUrl]);
+
+  useEffect(() => {
     const appliedNotrack = checkAndApplyNotrackParam();
     commitStoreNav(latestSnapshotRef.current, 'replace');
     if (appliedNotrack) {
@@ -655,6 +673,83 @@ function StorefrontApp() {
   useEffect(() => {
     fetchStoreData();
   }, [fetchStoreData]);
+
+  // Live Firestore sync so edits made by the admin reflect simultaneously on website and installed app
+  useEffect(() => {
+    if (viewMode !== 'store') return;
+
+    const unsubSettings = onSnapshot(
+      doc(db, 'storeSettings', 'main'),
+      (settingsSnap) => {
+        if (settingsSnap.exists()) {
+          setSettings({
+            ...DEFAULT_STORE_SETTINGS,
+            ...(settingsSnap.data() as Partial<StoreSettings>),
+          });
+        }
+      },
+      () => {
+        // Keep initial fetch fallback on transient network issues
+      }
+    );
+
+    const notesQuery = query(
+      collection(db, 'notes'),
+      where('isPublished', '==', true),
+      limit(500)
+    );
+    const unsubNotes = onSnapshot(
+      notesQuery,
+      (snap) => {
+        const loaded: StudyNote[] = snap.docs.map((d) => {
+          const raw = d.data() as Omit<StudyNote, 'id'> & {
+            updatedAt?: { toMillis?: () => number };
+            createdAt?: { toMillis?: () => number };
+          };
+          const updatedAtMs =
+            typeof raw.updatedAt?.toMillis === 'function' ? raw.updatedAt.toMillis() : undefined;
+          const createdAtMs =
+            typeof raw.createdAt?.toMillis === 'function' ? raw.createdAt.toMillis() : undefined;
+          return {
+            id: d.id,
+            ...raw,
+            updatedAtMs,
+            createdAtMs,
+          };
+        });
+        setLiveNotes(loaded);
+        setLoadingCatalog(false);
+      },
+      () => {
+        // Keep fetched catalog if real-time listener is offline
+      }
+    );
+
+    const bundlesQuery = query(
+      collection(db, 'bundles'),
+      where('isActive', '==', true),
+      limit(200)
+    );
+    const unsubBundles = onSnapshot(
+      bundlesQuery,
+      (bSnap) => {
+        const loadedBundles = bSnap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<StoreBundle, 'id'>),
+        }));
+        setLiveBundles(loadedBundles);
+      },
+      () => {
+        // Keep fetched bundles on offline/fallback
+      }
+    );
+
+    return () => {
+      unsubSettings();
+      unsubNotes();
+      unsubBundles();
+    };
+  }, [viewMode]);
 
   // Automatically resolve the note's real Page 1 cover for any live note still storing a legacy preset cover
   useEffect(() => {
@@ -1452,7 +1547,6 @@ function StorefrontApp() {
                       </span>
                     </a>
                   )}
-                  <PWAInstallButton />
                 </div>
 
                 <div className="flex items-center gap-1.5 shrink-0">
@@ -2470,19 +2564,7 @@ function StorefrontApp() {
       )}
 
       {/* Store Mission Note */}
-      <footer
-        className={`border-t border-[#E5E3DC]/80 ${
-          viewMode === 'store' &&
-          !settings.isStoreClosed &&
-          cartNotes.length > 0 &&
-          !showCartModal &&
-          !previewNote &&
-          !showCodeModal &&
-          !freeDownloadModal
-            ? 'pb-14 md:pb-0'
-            : ''
-        }`}
-      >
+      <footer className="border-t border-[#E5E3DC]/80">
         <div className="max-w-6xl mx-auto px-3 sm:px-6 py-3.5 text-center">
           <p
             onClick={handleSecretFooterTap}
@@ -2492,6 +2574,22 @@ function StorefrontApp() {
           </p>
         </div>
       </footer>
+
+      {/* Dedicated Bottom App Install Box */}
+      {viewMode === 'store' && (
+        <PWAInstallBottomBox
+          appIconUrl={settings.appIconUrl}
+          officialOrigin={CANONICAL_STORE_ORIGIN}
+          extraBottomPadding={
+            !settings.isStoreClosed &&
+            cartNotes.length > 0 &&
+            !showCartModal &&
+            !previewNote &&
+            !showCodeModal &&
+            !freeDownloadModal
+          }
+        />
+      )}
 
       {/* Slim Floating Mobile Bottom Cart Bar */}
       {viewMode === 'store' &&
