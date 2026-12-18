@@ -231,7 +231,6 @@ export function FlipbookViewerModal({
   const soundEnabledRef = useRef(soundEnabled);
   soundEnabledRef.current = soundEnabled;
 
-  const modalShellRef = useRef<HTMLDivElement | null>(null);
   const zoomViewportRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const rafRef = useRef<number | null>(null);
@@ -272,17 +271,6 @@ export function FlipbookViewerModal({
     window.addEventListener('resize', updateDims);
     return () => window.removeEventListener('resize', updateDims);
   }, [isExpanded]);
-
-  // Keep expanded state in sync if native fullscreen is exited via browser UI / Esc
-  useEffect(() => {
-    const onFullscreenChange = () => {
-      if (!document.fullscreenElement) {
-        setIsExpanded(false);
-      }
-    };
-    document.addEventListener('fullscreenchange', onFullscreenChange);
-    return () => document.removeEventListener('fullscreenchange', onFullscreenChange);
-  }, []);
 
   // Preload real book page-flip audio clips on viewer open
   useEffect(() => {
@@ -656,29 +644,9 @@ export function FlipbookViewerModal({
     applyZoom(prev ?? 1);
   }, [applyZoom]);
 
-  const handleToggleFullscreen = useCallback(async () => {
-    if (isExpanded) {
-      if (typeof document !== 'undefined' && document.fullscreenElement) {
-        try {
-          await document.exitFullscreen();
-        } catch {
-          // Ignore exit errors
-        }
-      }
-      setIsExpanded(false);
-      return;
-    }
-
-    setIsExpanded(true);
-    const el = modalShellRef.current;
-    if (el && typeof el.requestFullscreen === 'function') {
-      try {
-        await el.requestFullscreen();
-      } catch {
-        // Fallback to expanded viewport layout when fullscreen is blocked
-      }
-    }
-  }, [isExpanded]);
+  const handleToggleFullscreen = useCallback(() => {
+    setIsExpanded((prev) => !prev);
+  }, []);
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
@@ -1041,10 +1009,9 @@ export function FlipbookViewerModal({
       aria-label={`معاينة ${note.title}`}
     >
       <div
-        ref={modalShellRef}
         className={`bg-[#FAF9F6] flex flex-col overflow-hidden shadow-2xl transition-all ${
           isExpanded
-            ? 'w-screen h-screen max-w-none max-h-none rounded-none border-0'
+            ? 'w-screen h-[100dvh] max-w-none max-h-none rounded-none border-0'
             : 'border border-[#E5E3DC] rounded-xl w-full max-w-4xl max-h-[96vh]'
         }`}
       >
