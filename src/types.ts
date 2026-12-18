@@ -11,6 +11,7 @@ export const FIELD_LIMITS = {
   transferAccountNameMax: 100,
   closedStageMessageMax: 300,
   closedStoreMessageMax: 300,
+  closedQuizMessageMax: 300,
   promoBannerMax: 800,
   titleMax: 120,
   gradeMax: 60,
@@ -149,6 +150,8 @@ export interface StoreSettings {
   promoBannerStyle?: PromoBannerStyle;
   hiddenAutoBundleGrades?: string[];
   appIconUrl?: string;
+  isQuizClosed?: boolean;
+  closedQuizMessage?: string;
 }
 
 export function isGradeOpen(grade: string, settings: StoreSettings): boolean {
@@ -295,6 +298,8 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   promoBannerStyle: 'emerald',
   hiddenAutoBundleGrades: [],
   appIconUrl: '',
+  isQuizClosed: false,
+  closedQuizMessage: 'قسم الأسئلة الإلكترونية مغلق حالياً للتجهيز، نعود قريباً.',
 };
 
 export const COVER_PRESETS = [

@@ -1744,6 +1744,12 @@ export function SellerDashboard({
         new Set((nextSettings.hiddenAutoBundleGrades || []).map((g) => g.trim()).filter(Boolean))
       ).slice(0, FIELD_LIMITS.maxHiddenBundleGrades),
       appIconUrl: (nextSettings.appIconUrl || '').trim().slice(0, FIELD_LIMITS.appIconMax),
+      isQuizClosed: Boolean(nextSettings.isQuizClosed),
+      closedQuizMessage:
+        (nextSettings.closedQuizMessage || '')
+          .trim()
+          .slice(0, FIELD_LIMITS.closedQuizMessageMax) ||
+        'قسم الأسئلة الإلكترونية مغلق حالياً للتجهيز، نعود قريباً.',
     };
 
     setSavingSettings(true);
@@ -1788,6 +1794,16 @@ export function SellerDashboard({
       {
         ...settingsForm,
         isStoreClosed: !settingsForm.isStoreClosed,
+      },
+      'settings'
+    );
+  };
+
+  const handleToggleQuizClosed = async () => {
+    await persistStoreSettings(
+      {
+        ...settingsForm,
+        isQuizClosed: !settingsForm.isQuizClosed,
       },
       'settings'
     );
@@ -4983,6 +4999,67 @@ export function SellerDashboard({
                       setSettingsForm({ ...settingsForm, closedStoreMessage: e.target.value })
                     }
                     placeholder="مغلق مؤقتاً"
+                    className="w-full px-3 py-2 bg-white border border-[#E5E3DC] rounded-lg text-sm focus:outline-none focus:border-[#0F5C4D]"
+                  />
+                </label>
+              </div>
+
+              {/* Electronic Quiz Section Lock / Unlock Card */}
+              <div
+                className={`border rounded-xl p-5 space-y-3.5 ${
+                  settingsForm.isQuizClosed
+                    ? 'bg-amber-50/70 border-amber-200'
+                    : 'bg-white border-[#E5E3DC]'
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-sm font-bold text-[#141413]">
+                      قفل أو فتح قسم الأسئلة الإلكترونية
+                    </h2>
+                    <p className="text-xs text-[#5C5A54] mt-0.5">
+                      {settingsForm.isQuizClosed
+                        ? 'قسم الأسئلة مغلق حالياً للتجهيز وتظهر رسالة الإغلاق للزوار.'
+                        : 'قسم الأسئلة الإلكترونية مفتوح حالياً للزوار.'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={savingSettings}
+                    onClick={handleToggleQuizClosed}
+                    className={`inline-flex items-center gap-1.5 px-4 py-2 text-white text-xs font-semibold rounded-lg transition-colors disabled:opacity-60 whitespace-nowrap ${
+                      settingsForm.isQuizClosed
+                        ? 'bg-[#0F5C4D] hover:bg-[#0A4237]'
+                        : 'bg-[#141413] hover:bg-[#2A2926]'
+                    }`}
+                  >
+                    {savingSettings ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : settingsForm.isQuizClosed ? (
+                      <LockOpen className="w-3.5 h-3.5" />
+                    ) : (
+                      <Lock className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {settingsForm.isQuizClosed
+                        ? 'فتح قسم الأسئلة'
+                        : 'قفل الأسئلة مؤقتاً'}
+                    </span>
+                  </button>
+                </div>
+
+                <label className="block">
+                  <span className="block text-xs font-semibold text-[#141413] mb-1">
+                    رسالة إغلاق الأسئلة الإلكترونية للزوار
+                  </span>
+                  <input
+                    type="text"
+                    maxLength={FIELD_LIMITS.closedQuizMessageMax}
+                    value={settingsForm.closedQuizMessage || ''}
+                    onChange={(e) =>
+                      setSettingsForm({ ...settingsForm, closedQuizMessage: e.target.value })
+                    }
+                    placeholder="قسم الأسئلة الإلكترونية مغلق حالياً للتجهيز، نعود قريباً."
                     className="w-full px-3 py-2 bg-white border border-[#E5E3DC] rounded-lg text-sm focus:outline-none focus:border-[#0F5C4D]"
                   />
                 </label>

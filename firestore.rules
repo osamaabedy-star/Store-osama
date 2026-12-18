@@ -28,6 +28,7 @@ service cloud.firestore {
             'flatBundlePercent', 'fullGradeBundlePercent',
             'promoBannerEnabled', 'promoBannerText', 'promoBannerStyle',
             'hiddenAutoBundleGrades', 'appIconUrl',
+            'isQuizClosed', 'closedQuizMessage',
             'updatedAt'
           ])
           && data.storeName is string && data.storeName.size() >= 2 && data.storeName.size() <= 80
@@ -57,6 +58,8 @@ service cloud.firestore {
           && (!('promoBannerStyle' in data) || (data.promoBannerStyle is string && data.promoBannerStyle in ['emerald', 'dark', 'warm']))
           && (!('hiddenAutoBundleGrades' in data) || (data.hiddenAutoBundleGrades is list && data.hiddenAutoBundleGrades.size() <= 30 && (data.hiddenAutoBundleGrades.size() == 0 || data.hiddenAutoBundleGrades[0] is string)))
           && (!('appIconUrl' in data) || (data.appIconUrl is string && data.appIconUrl.size() <= 120000))
+          && (!('isQuizClosed' in data) || data.isQuizClosed is bool)
+          && (!('closedQuizMessage' in data) || (data.closedQuizMessage is string && data.closedQuizMessage.size() <= 300))
           && data.updatedAt == request.time;
       }
 
@@ -74,6 +77,7 @@ service cloud.firestore {
           'flatBundlePercent', 'fullGradeBundlePercent',
           'promoBannerEnabled', 'promoBannerText', 'promoBannerStyle',
           'hiddenAutoBundleGrades', 'appIconUrl',
+          'isQuizClosed', 'closedQuizMessage',
           'updatedAt'
         ]);
       allow delete: if false;

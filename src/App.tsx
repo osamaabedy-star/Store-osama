@@ -5,6 +5,7 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
+  ClipboardCheck,
   Download,
   Eye,
   KeyRound,
@@ -73,6 +74,8 @@ import {
 } from './types';
 
 type NoteSortOption = 'featured' | 'newest' | 'priceAsc' | 'priceDesc' | 'freeFirst';
+import { ElectronicQuizSection } from './components/ElectronicQuizSection';
+import { ElegantSelect } from './components/ElegantSelect';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FlipbookViewerModal } from './components/FlipbookViewerModal';
 import { OfflineIndicator, PWAInstallBottomBox } from './components/PWAInstallButton';
@@ -275,6 +278,7 @@ function StorefrontApp() {
   const [viewMode, setViewMode] = useState<'store' | 'admin'>(() =>
     isAdminRouteRequested() ? 'admin' : 'store'
   );
+  const [storeSection, setStoreSection] = useState<'notes' | 'quiz'>('notes');
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
 
@@ -1680,15 +1684,76 @@ function StorefrontApp() {
               </div>
             </section>
           ) : (
-            <section id="catalog" className="max-w-6xl mx-auto px-3 sm:px-6 pb-10">
-              {/* One-Tap Quick Stage & Spotlight Tabs + Cascading Filters */}
-              <div className="mb-4 space-y-2">
-                {/* 1-Row One-Tap Quick Stage Tabs */}
-                <div
-                  role="tablist"
-                  aria-label="تصفية سريعة للمراحل والأقسام"
-                  className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"
-                >
+            <div className="space-y-4">
+              {/* Compact Store Section Switcher: Study Notes vs Electronic Questions */}
+              <div className="max-w-6xl mx-auto px-3 sm:px-6">
+                <div className="inline-flex items-center gap-1 p-1 bg-[#F2EFE9] border border-[#E5E3DC] rounded-xl">
+                  <button
+                    type="button"
+                    onClick={() => setStoreSection('notes')}
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold rounded-lg transition-colors whitespace-nowrap ${
+                      storeSection === 'notes'
+                        ? 'bg-white text-[#141413] shadow-sm'
+                        : 'text-[#5C5A54] hover:text-[#141413]'
+                    }`}
+                  >
+                    <BookOpen className="w-3.5 h-3.5 text-[#0F5C4D]" />
+                    <span>المذكرات الدراسية</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setStoreSection('quiz')}
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold rounded-lg transition-colors whitespace-nowrap ${
+                      storeSection === 'quiz'
+                        ? 'bg-white text-[#141413] shadow-sm'
+                        : 'text-[#5C5A54] hover:text-[#141413]'
+                    }`}
+                  >
+                    {settings.isQuizClosed ? (
+                      <Lock className="w-3.5 h-3.5 text-[#8E8B82]" />
+                    ) : (
+                      <ClipboardCheck className="w-3.5 h-3.5 text-[#0F5C4D]" />
+                    )}
+                    <span>الأسئلة الإلكترونية</span>
+                  </button>
+                </div>
+              </div>
+
+              {storeSection === 'quiz' ? (
+                settings.isQuizClosed ? (
+                  <section className="max-w-xl mx-auto px-3 sm:px-6 pb-10">
+                    <div className="bg-white border border-[#E5E3DC] rounded-2xl p-8 text-center space-y-3.5">
+                      <div className="w-11 h-11 rounded-full bg-[#F2EFE9] text-[#141413] flex items-center justify-center mx-auto">
+                        <Lock className="w-5 h-5" />
+                      </div>
+                      <h2 className="text-base font-extrabold text-[#141413]">
+                        قسم الأسئلة الإلكترونية مغلق مؤقتاً
+                      </h2>
+                      <p className="text-xs sm:text-sm text-[#5C5A54] leading-relaxed">
+                        {settings.closedQuizMessage || DEFAULT_STORE_SETTINGS.closedQuizMessage}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setStoreSection('notes')}
+                        className="px-4 py-2 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-semibold rounded-lg transition-colors"
+                      >
+                        العودة إلى المذكرات الدراسية
+                      </button>
+                    </div>
+                  </section>
+                ) : (
+                  <ElectronicQuizSection onBackToNotes={() => setStoreSection('notes')} />
+                )
+              ) : (
+                <section id="catalog" className="max-w-6xl mx-auto px-3 sm:px-6 pb-10">
+                  {/* One-Tap Quick Stage & Spotlight Tabs + Cascading Filters */}
+                  <div className="mb-4 space-y-2">
+                    {/* 1-Row One-Tap Quick Stage Tabs */}
+                    <div
+                      role="tablist"
+                      aria-label="تصفية سريعة للمراحل والأقسام"
+                      className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"
+                    >
                   <button
                     type="button"
                     role="tab"
@@ -1797,101 +1862,88 @@ function StorefrontApp() {
                 <div className="bg-white/90 border border-[#E5E3DC]/80 rounded-xl p-1.5 sm:p-2 flex flex-col lg:flex-row lg:items-center gap-1.5 sm:gap-2">
                   {/* Single Row Cascading Dropdowns: Semester -> Stage -> Grade -> Subject */}
                   <div className="grid grid-cols-4 lg:flex lg:items-center gap-1.5 sm:gap-2 flex-1 min-w-0">
-                    <div className="relative min-w-0 lg:w-36">
-                      <select
-                        aria-label="اختيار الفصل"
+                    <div className="min-w-0 lg:w-36">
+                      <ElegantSelect
+                        ariaLabel="اختيار الفصل"
+                        align="right"
                         value={selectedSemester}
-                        onChange={(e) =>
-                          handleSemesterSelect(e.target.value as 'all' | 'first' | 'second')
+                        isActiveFilter={selectedSemester !== 'all'}
+                        onChange={(val) =>
+                          handleSemesterSelect(val as 'all' | 'first' | 'second')
                         }
-                        className="w-full appearance-none pr-2 pl-5 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC]/70 hover:border-[#D5D2C8] rounded-lg text-[11px] sm:text-xs font-semibold text-[#141413] truncate focus:outline-none focus:border-[#0F5C4D]"
-                      >
-                        <option value="all">كل الفصول</option>
-                        {SEMESTERS.map((sem) => {
-                          const open = isSemesterOpen(sem.id, settings);
-                          const shortSem = sem.id === 'first' ? 'الفصل الأول' : 'الفصل الثاني';
-                          return (
-                            <option key={sem.id} value={sem.id}>
-                              {shortSem}
-                              {!open ? ' (مغلق)' : ''}
-                            </option>
-                          );
-                        })}
-                      </select>
-                      <ChevronDown className="w-3 h-3 text-[#5C5A54] absolute left-1.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        options={[
+                          { value: 'all', label: 'كل الفصول' },
+                          ...SEMESTERS.map((sem) => ({
+                            value: sem.id,
+                            label: sem.id === 'first' ? 'الفصل الأول' : 'الفصل الثاني',
+                            badge: !isSemesterOpen(sem.id, settings) ? 'مغلق' : undefined,
+                          })),
+                        ]}
+                      />
                     </div>
 
-                    <div className="relative min-w-0 lg:w-36">
-                      <select
-                        aria-label="اختيار المرحلة"
+                    <div className="min-w-0 lg:w-36">
+                      <ElegantSelect
+                        ariaLabel="اختيار المرحلة"
+                        align="right"
                         value={selectedStage}
-                        onChange={(e) => handleStageSelect(e.target.value as 'all' | StageId)}
-                        className="w-full appearance-none pr-2 pl-5 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC]/70 hover:border-[#D5D2C8] rounded-lg text-[11px] sm:text-xs font-semibold text-[#141413] truncate focus:outline-none focus:border-[#0F5C4D]"
-                      >
-                        <option value="all">كل المراحل</option>
-                        {EDUCATION_STAGES.map((stage) => {
-                          const open = isStageOpen(stage.id, settings);
-                          const shortLabel =
-                            stage.id === 'primary'
-                              ? 'الابتدائية'
-                              : stage.id === 'prep'
-                              ? 'المتوسطة'
-                              : stage.id === 'secondary'
-                              ? 'الثانوية'
-                              : stage.label;
-                          return (
-                            <option key={stage.id} value={stage.id}>
-                              {shortLabel}
-                              {!open ? ' (مغلق)' : ''}
-                            </option>
-                          );
-                        })}
-                      </select>
-                      <ChevronDown className="w-3 h-3 text-[#5C5A54] absolute left-1.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        isActiveFilter={selectedStage !== 'all'}
+                        onChange={(val) => handleStageSelect(val as 'all' | StageId)}
+                        options={[
+                          { value: 'all', label: 'كل المراحل' },
+                          ...EDUCATION_STAGES.map((stage) => ({
+                            value: stage.id,
+                            label:
+                              stage.id === 'primary'
+                                ? 'الابتدائية'
+                                : stage.id === 'prep'
+                                ? 'المتوسطة'
+                                : stage.id === 'secondary'
+                                ? 'الثانوية'
+                                : stage.label,
+                            badge: !isStageOpen(stage.id, settings) ? 'مغلق' : undefined,
+                          })),
+                        ]}
+                      />
                     </div>
 
-                    <div className="relative min-w-0 lg:w-40">
-                      <select
-                        aria-label="اختيار الصف"
+                    <div className="min-w-0 lg:w-40">
+                      <ElegantSelect
+                        ariaLabel="اختيار الصف"
+                        align="left"
                         value={selectedGrade}
-                        onChange={(e) => handleGradeSelect(e.target.value)}
-                        className="w-full appearance-none pr-2 pl-5 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC]/70 hover:border-[#D5D2C8] rounded-lg text-[11px] sm:text-xs font-semibold text-[#141413] truncate focus:outline-none focus:border-[#0F5C4D]"
-                      >
-                        <option value="الكل">
-                          {selectedStage === 'staff' ? 'ملفات الكادر' : 'كل الصفوف'}
-                        </option>
-                        {visibleGrades.map((gradeItem) => {
-                          const open = isGradeOpen(gradeItem, settings);
-                          return (
-                            <option key={gradeItem} value={gradeItem}>
-                              {gradeItem}
-                              {!open ? ' (مغلق)' : ''}
-                            </option>
-                          );
-                        })}
-                      </select>
-                      <ChevronDown className="w-3 h-3 text-[#5C5A54] absolute left-1.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        isActiveFilter={selectedGrade !== 'الكل'}
+                        onChange={(val) => handleGradeSelect(val)}
+                        options={[
+                          {
+                            value: 'الكل',
+                            label: selectedStage === 'staff' ? 'ملفات الكادر' : 'كل الصفوف',
+                          },
+                          ...visibleGrades.map((gradeItem) => ({
+                            value: gradeItem,
+                            label: gradeItem,
+                            badge: !isGradeOpen(gradeItem, settings) ? 'مغلق' : undefined,
+                          })),
+                        ]}
+                      />
                     </div>
 
-                    <div className="relative min-w-0 lg:w-36">
-                      <select
-                        aria-label="اختيار المادة"
+                    <div className="min-w-0 lg:w-36">
+                      <ElegantSelect
+                        ariaLabel="اختيار المادة"
+                        align="left"
                         value={selectedSubject}
-                        onChange={(e) => handleSubjectSelect(e.target.value)}
-                        className="w-full appearance-none pr-2 pl-5 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC]/70 hover:border-[#D5D2C8] rounded-lg text-[11px] sm:text-xs font-semibold text-[#141413] truncate focus:outline-none focus:border-[#0F5C4D]"
-                      >
-                        <option value="الكل">كل المواد</option>
-                        {availableSubjects.map((subj) => {
-                          const open = isSubjectOpen(subj, settings);
-                          return (
-                            <option key={subj} value={subj}>
-                              {subj}
-                              {!open ? ' (مغلق)' : ''}
-                            </option>
-                          );
-                        })}
-                      </select>
-                      <ChevronDown className="w-3 h-3 text-[#5C5A54] absolute left-1.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        isActiveFilter={selectedSubject !== 'الكل'}
+                        onChange={(val) => handleSubjectSelect(val)}
+                        options={[
+                          { value: 'الكل', label: 'كل المواد' },
+                          ...availableSubjects.map((subj) => ({
+                            value: subj,
+                            label: subj,
+                            badge: !isSubjectOpen(subj, settings) ? 'مغلق' : undefined,
+                          })),
+                        ]}
+                      />
                     </div>
                   </div>
 
@@ -1985,41 +2037,7 @@ function StorefrontApp() {
                 })()}
               </div>
 
-              {/* Single-Line Concise Purchase Method */}
-              {!isCurrentSelectionClosed && (
-                <div className="mb-2 bg-white/95 border border-[#E5E3DC] rounded-lg px-3 py-1.5 flex items-center justify-between gap-2 overflow-x-auto no-scrollbar text-[11px] text-[#5C5A54] whitespace-nowrap">
-                  <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-                    <span className="font-bold text-[#141413]">طريقة الشراء:</span>
-                    <span>١. أضف للسلة</span>
-                    <span aria-hidden="true">←</span>
-                    <span>٢. أكّد واتساب</span>
-                    <span aria-hidden="true">←</span>
-                    <button
-                      type="button"
-                      onClick={() => openCodeModal()}
-                      className="font-bold text-[#0F5C4D] hover:underline whitespace-nowrap"
-                    >
-                      ٣. أدخل الكود وحمّل PDF
-                    </button>
-                  </div>
-                  {readyBundles.length > 0 && !searchTerm.trim() && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        document
-                          .getElementById('ready-bundles')
-                          ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                      }}
-                      className="inline-flex items-center gap-1 font-bold text-[#0F5C4D] hover:underline whitespace-nowrap shrink-0"
-                    >
-                      <span>الباقات المخفضة ({readyBundles.length})</span>
-                      <ChevronDown className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-              )}
-
-              {/* Slim Single-Row Free Trial Bar */}
+              {/* Simple Single-Action Free Trial Strip */}
               {!isCurrentSelectionClosed &&
                 !loadingCatalog &&
                 openFreeNotes.length > 0 &&
@@ -2037,58 +2055,43 @@ function StorefrontApp() {
                   );
 
                   return (
-                    <div className="mb-3 bg-[#0F5C4D]/[0.05] border border-[#0F5C4D]/20 rounded-lg px-3 py-1.5 flex items-center justify-between gap-2 text-xs">
-                      <div className="flex items-center gap-2 min-w-0">
+                    <div className="mb-3 bg-white border border-[#E5E3DC] rounded-lg px-3 py-1.5 flex items-center justify-between gap-2 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => handleOpenPreviewNote(trialNote)}
+                        className="flex items-center gap-1.5 min-w-0 text-right group"
+                      >
                         <span className="text-[11px] font-extrabold text-[#0F5C4D] whitespace-nowrap shrink-0">
                           تجربة مجانية:
                         </span>
-                        <button
-                          type="button"
-                          onClick={() => handleOpenPreviewNote(trialNote)}
-                          className="text-[11px] sm:text-xs font-semibold text-[#141413] hover:text-[#0F5C4D] hover:underline truncate text-right"
-                        >
+                        <span className="text-[11px] sm:text-xs font-semibold text-[#141413] group-hover:text-[#0F5C4D] truncate">
                           {trialNote.title}
-                        </button>
-                      </div>
+                        </span>
+                      </button>
 
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => handleOpenPreviewNote(trialNote)}
-                          className="inline-flex items-center gap-1 px-2 py-1 bg-white border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap shrink-0"
-                        >
-                          <Eye className="w-3 h-3 shrink-0" />
-                          <span>تصفّح</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            canTrialDirectDownload
-                              ? handleFreeDownload(trialNote)
-                              : handleOpenPreviewNote(trialNote)
-                          }
-                          disabled={downloadingNoteId === trialNote.id}
-                          className="inline-flex items-center gap-1 px-2 py-1 bg-[#0F5C4D] hover:bg-[#0A4237] disabled:opacity-60 text-white text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap shrink-0"
-                        >
-                          {downloadingNoteId === trialNote.id ? (
-                            <Loader2 className="w-3 h-3 animate-spin shrink-0" />
-                          ) : (
-                            <Download className="w-3 h-3 shrink-0" />
-                          )}
-                          <span>
-                            {downloadingNoteId === trialNote.id ? 'جارٍ...' : 'تحميل مجاني'}
-                          </span>
-                        </button>
-                        {openFreeNotes.length > 1 && (
-                          <button
-                            type="button"
-                            onClick={handleShowFreeOnly}
-                            className="hidden sm:inline-block text-[11px] font-bold text-[#0F5C4D] hover:underline whitespace-nowrap shrink-0 pr-1"
-                          >
-                            الكل ({openFreeNotes.length})
-                          </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          canTrialDirectDownload
+                            ? handleFreeDownload(trialNote)
+                            : handleOpenPreviewNote(trialNote)
+                        }
+                        disabled={downloadingNoteId === trialNote.id}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#0F5C4D] hover:bg-[#0A4237] disabled:opacity-60 text-white text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap shrink-0"
+                      >
+                        {downloadingNoteId === trialNote.id ? (
+                          <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                        ) : (
+                          <Download className="w-3 h-3 shrink-0" />
                         )}
-                      </div>
+                        <span>
+                          {downloadingNoteId === trialNote.id
+                            ? 'جارٍ...'
+                            : canTrialDirectDownload
+                            ? 'تحميل مجاني'
+                            : 'تصفّح'}
+                        </span>
+                      </button>
                     </div>
                   );
                 })()}
@@ -2200,31 +2203,46 @@ function StorefrontApp() {
                     </button>
                   </div>
                 )}
-              {/* Slim Results Counter & Sort Strip */}
+              {/* Slim Results Counter, Bundles Jump & Sort Strip */}
               <div className="mb-3 flex items-center justify-between gap-2 px-0.5 text-[11px] sm:text-xs text-[#5C5A54]">
-                <span className="font-mono-num">
-                  عرض <strong className="text-[#141413]">{filteredNotes.length}</strong>{' '}
-                  {filteredNotes.length === 1
-                    ? 'مذكرة'
-                    : filteredNotes.length <= 10
-                    ? 'مذكرات'
-                    : 'مذكرة'}
-                </span>
-                <div className="relative">
-                  <select
-                    aria-label="ترتيب المذكرات"
-                    value={sortBy}
-                    onChange={(e) => setSortBy(e.target.value as NoteSortOption)}
-                    className="appearance-none bg-white border border-[#E5E3DC] hover:border-[#D5D2C8] rounded-lg pr-2.5 pl-6 py-1 text-[11px] sm:text-xs font-semibold text-[#141413] focus:outline-none focus:border-[#0F5C4D]"
-                  >
-                    <option value="featured">ترتيب: الأكثر طلباً</option>
-                    <option value="newest">ترتيب: الأحدث وتحديثاً</option>
-                    <option value="freeFirst">ترتيب: المجاني أولاً</option>
-                    <option value="priceAsc">ترتيب: الأقل سعراً</option>
-                    <option value="priceDesc">ترتيب: الأعلى سعراً</option>
-                  </select>
-                  <ChevronDown className="w-3 h-3 text-[#5C5A54] absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="font-mono-num whitespace-nowrap">
+                    عرض <strong className="text-[#141413]">{filteredNotes.length}</strong>{' '}
+                    {filteredNotes.length === 1
+                      ? 'مذكرة'
+                      : filteredNotes.length <= 10
+                      ? 'مذكرات'
+                      : 'مذكرة'}
+                  </span>
+                  {readyBundles.length > 0 && !searchTerm.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        document
+                          .getElementById('ready-bundles')
+                          ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                      }}
+                      className="inline-flex items-center gap-1 font-bold text-[#0F5C4D] hover:underline whitespace-nowrap shrink-0"
+                    >
+                      <span>الباقات ({readyBundles.length})</span>
+                      <ChevronDown className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
+                <ElegantSelect
+                  ariaLabel="ترتيب المذكرات"
+                  variant="sort"
+                  align="left"
+                  value={sortBy}
+                  onChange={(val) => setSortBy(val as NoteSortOption)}
+                  options={[
+                    { value: 'featured', label: 'ترتيب: الأكثر طلباً' },
+                    { value: 'newest', label: 'ترتيب: الأحدث وتحديثاً' },
+                    { value: 'freeFirst', label: 'ترتيب: المجاني أولاً' },
+                    { value: 'priceAsc', label: 'ترتيب: الأقل سعراً' },
+                    { value: 'priceDesc', label: 'ترتيب: الأعلى سعراً' },
+                  ]}
+                />
               </div>
 
               {/* Compact Mini Note Cards Grid */}
@@ -2641,7 +2659,9 @@ function StorefrontApp() {
                     </div>
                   </div>
                 )}
-            </section>
+                </section>
+              )}
+            </div>
           )}
         </main>
       )}
@@ -3005,6 +3025,22 @@ function StorefrontApp() {
                 className="p-1.5 text-[#5C5A54] hover:text-[#141413] hover:bg-[#F2EFE9] rounded-lg"
               >
                 <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Simple Purchase Method Inside Cart */}
+            <div className="mt-2.5 bg-[#FAF9F6] border border-[#E5E3DC] rounded-lg px-3 py-2 text-[11px] text-[#5C5A54] flex items-center justify-center flex-wrap gap-x-1.5 gap-y-1 text-center">
+              <span className="font-bold text-[#141413]">طريقة الشراء:</span>
+              <span>١. أضف المذكرات</span>
+              <span aria-hidden="true">←</span>
+              <span>٢. أرسل الطلب واتساب</span>
+              <span aria-hidden="true">←</span>
+              <button
+                type="button"
+                onClick={() => openCodeModal({ replaceCurrentModal: true })}
+                className="font-bold text-[#0F5C4D] hover:underline"
+              >
+                ٣. أدخل الكود وحمّل PDF
               </button>
             </div>
 

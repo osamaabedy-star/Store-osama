@@ -142,6 +142,16 @@
           "maxLength": 120000,
           "description": "Optional custom square app/store icon data URL or asset path."
         },
+        "isQuizClosed": {
+          "type": "boolean",
+          "description": "Whether the electronic questions section is closed while being prepared."
+        },
+        "closedQuizMessage": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300,
+          "description": "Message displayed to visitors when the electronic questions section is closed."
+        },
         "updatedAt": {
           "type": "string",
           "format": "date-time",
