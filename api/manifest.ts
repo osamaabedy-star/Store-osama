@@ -80,7 +80,8 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
 
   res.statusCode = 200;
   res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
-  res.setHeader('Cache-Control', 'public, max-age=60, must-revalidate');
+  res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+  res.setHeader('Pragma', 'no-cache');
   if (req.method === 'HEAD') {
     res.end();
     return;

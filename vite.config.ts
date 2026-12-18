@@ -64,16 +64,16 @@ export default defineConfig(() => {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,jpeg,webp,mp3,woff,woff2}'],
           navigateFallback: '/index.html',
           navigateFallbackDenylist: [/^\/api\//, /^\/sitemap\.xml$/, /^\/manifest\.webmanifest$/],
-          ignoreURLParametersMatching: [/^stage$/, /^grade$/, /^subject$/, /^featured$/, /^nafis$/, /^free$/, /^note$/, /^v$/],
+          ignoreURLParametersMatching: [/^stage$/, /^grade$/, /^subject$/, /^featured$/, /^nafis$/, /^free$/, /^note$/],
           runtimeCaching: [
             {
-              urlPattern: /\/(manifest\.webmanifest|api\/manifest)$/i,
+              urlPattern: /\/(manifest\.webmanifest|api\/manifest)(\?.*)?$/i,
               handler: 'NetworkFirst',
               options: {
                 cacheName: 'pwa-manifest-cache',
                 networkTimeoutSeconds: 3,
                 expiration: {
-                  maxEntries: 4,
+                  maxEntries: 6,
                   maxAgeSeconds: 60 * 60 * 24 * 30,
                 },
                 cacheableResponse: {
@@ -83,11 +83,12 @@ export default defineConfig(() => {
             },
             {
               urlPattern: /\/api\/app-icon(\?.*)?$/i,
-              handler: 'StaleWhileRevalidate',
+              handler: 'NetworkFirst',
               options: {
                 cacheName: 'pwa-app-icon-cache',
+                networkTimeoutSeconds: 3,
                 expiration: {
-                  maxEntries: 12,
+                  maxEntries: 16,
                   maxAgeSeconds: 60 * 60 * 24 * 30,
                 },
                 cacheableResponse: {

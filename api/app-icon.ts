@@ -91,9 +91,13 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
           .toBuffer();
       }
 
+      const hasVersion = Boolean(parsedUrl.searchParams.get('v'));
       res.statusCode = 200;
       res.setHeader('Content-Type', 'image/png');
-      res.setHeader('Cache-Control', 'public, max-age=60, must-revalidate');
+      res.setHeader(
+        'Cache-Control',
+        hasVersion ? 'public, max-age=31536000, immutable' : 'no-cache, must-revalidate'
+      );
       if (req.method === 'HEAD') {
         res.end();
         return;

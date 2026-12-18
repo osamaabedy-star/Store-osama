@@ -171,35 +171,40 @@ async function compressImageSourceToAppIcon(src: string): Promise<string> {
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onload = () => {
-      const targetSize = 256;
       const side = Math.min(img.width, img.height);
       const sx = Math.max(0, Math.round((img.width - side) / 2));
       const sy = Math.max(0, Math.round((img.height - side) / 2));
 
-      const canvas = document.createElement('canvas');
-      canvas.width = targetSize;
-      canvas.height = targetSize;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) {
-        reject(new Error('Canvas context unavailable'));
+      const tryRender = (size: number, format: 'image/png' | 'image/jpeg', quality?: number) => {
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return '';
+        if (format === 'image/jpeg') {
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(0, 0, size, size);
+        }
+        ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
+        return quality !== undefined ? canvas.toDataURL(format, quality) : canvas.toDataURL(format);
+      };
+
+      const maxLen = FIELD_LIMITS.appIconMax - 512;
+      const candidates = [
+        tryRender(256, 'image/png'),
+        tryRender(256, 'image/jpeg', 0.9),
+        tryRender(256, 'image/jpeg', 0.78),
+        tryRender(256, 'image/jpeg', 0.64),
+        tryRender(192, 'image/jpeg', 0.78),
+        tryRender(192, 'image/jpeg', 0.6),
+      ];
+
+      const valid = candidates.find((data) => data.startsWith('data:image/') && data.length <= maxLen);
+      if (!valid) {
+        reject(new Error('حجم الصورة كبير جداً، اختر صورة أصغر أو أبسط.'));
         return;
       }
-      ctx.drawImage(img, sx, sy, side, side, 0, 0, targetSize, targetSize);
-
-      let out = canvas.toDataURL('image/png');
-      if (out.length > 115_000) {
-        const ctxBg = canvas.getContext('2d');
-        if (ctxBg) {
-          ctxBg.fillStyle = '#FFFFFF';
-          ctxBg.fillRect(0, 0, targetSize, targetSize);
-          ctxBg.drawImage(img, sx, sy, side, side, 0, 0, targetSize, targetSize);
-        }
-        out = canvas.toDataURL('image/jpeg', 0.88);
-      }
-      if (out.length > 115_000) {
-        out = canvas.toDataURL('image/jpeg', 0.72);
-      }
-      resolve(out.slice(0, FIELD_LIMITS.appIconMax));
+      resolve(valid);
     };
     img.onerror = () => reject(new Error('تعذر قراءة صورة التطبيق.'));
     img.src = src;
@@ -366,6 +371,10 @@ export function SellerDashboard({
   const [settingsForm, setSettingsForm] = useState<StoreSettings>(settings);
   const [savingSettings, setSavingSettings] = useState(false);
   const [settingsStatusMsg, setSettingsStatusMsg] = useState('');
+  const [appIconFeedback, setAppIconFeedback] = useState<{
+    type: 'idle' | 'saving' | 'ok' | 'error';
+    text: string;
+  }>({ type: 'idle', text: '' });
   const [stagesStatusMsg, setStagesStatusMsg] = useState('');
   const [promoStatusMsg, setPromoStatusMsg] = useState('');
   const [newClosedSubject, setNewClosedSubject] = useState('');
@@ -5123,69 +5132,118 @@ export function SellerDashboard({
                   />
                 </label>
 
-                <div className="bg-[#FAF9F6] border border-[#E5E3DC] rounded-lg p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-14 h-14 rounded-2xl bg-[#0F5C4D] border border-[#E5E3DC] overflow-hidden shrink-0 flex items-center justify-center shadow-xs">
-                      <img
-                        src={settingsForm.appIconUrl || '/pwa-192x192.png'}
-                        alt="أيقونة تطبيق مكتبة أسامة إبراهيم"
-                        className="w-full h-full object-cover"
-                      />
-                    </div>
-                    <div className="min-w-0">
-                      <div className="text-xs font-bold text-[#141413]">
-                        صورة وأيقونة التطبيق (مكتبة أسامة إبراهيم)
+                <div className="bg-[#FAF9F6] border border-[#E5E3DC] rounded-lg p-3.5 space-y-2.5">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-14 h-14 rounded-2xl bg-[#0F5C4D] border border-[#E5E3DC] overflow-hidden shrink-0 flex items-center justify-center shadow-xs">
+                        <img
+                          src={settingsForm.appIconUrl || '/pwa-192x192.png'}
+                          alt="أيقونة تطبيق مكتبة أسامة إبراهيم"
+                          className="w-full h-full object-cover"
+                        />
                       </div>
-                      <p className="text-[11px] text-[#5C5A54] mt-0.5 leading-relaxed">
-                        تظهر في مربع التثبيت وعلى الشاشة الرئيسية عند تثبيت التطبيق
-                      </p>
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-[#141413]">
+                          صورة وأيقونة الموقع والتطبيق (مكتبة أسامة إبراهيم)
+                        </div>
+                        <p className="text-[11px] text-[#5C5A54] mt-0.5 leading-relaxed">
+                          تُحفظ تلقائياً وتظهر في أعلى الموقع ومربع التثبيت وأيقونة التطبيق
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                      <label className="inline-flex items-center gap-1.5 px-3 py-2 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-semibold rounded-lg cursor-pointer transition-colors">
+                        {appIconFeedback.type === 'saving' ? (
+                          <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin" />
+                        ) : (
+                          <ImagePlus className="w-3.5 h-3.5 shrink-0" />
+                        )}
+                        <span>
+                          {appIconFeedback.type === 'saving'
+                            ? 'جارٍ الحفظ...'
+                            : settingsForm.appIconUrl
+                            ? 'تغيير الصورة'
+                            : 'إضافة صورة للتطبيق'}
+                        </span>
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          disabled={savingSettings || appIconFeedback.type === 'saving'}
+                          className="hidden"
+                          onChange={async (e) => {
+                            const file = e.target.files?.[0];
+                            e.target.value = '';
+                            if (!file) return;
+                            setAppIconFeedback({ type: 'saving', text: 'جارٍ تجهيز وحفظ الصورة...' });
+                            try {
+                              const dataUrl = await new Promise<string>((resolve, reject) => {
+                                const reader = new FileReader();
+                                reader.onload = () => resolve(String(reader.result || ''));
+                                reader.onerror = () => reject(new Error('تعذر قراءة الملف'));
+                                reader.readAsDataURL(file);
+                              });
+                              const compressed = await compressImageSourceToAppIcon(dataUrl);
+                              const nextSettings = { ...settingsForm, appIconUrl: compressed };
+                              setSettingsForm(nextSettings);
+                              await persistStoreSettings(nextSettings, 'settings');
+                              setAppIconFeedback({
+                                type: 'ok',
+                                text: 'تم حفظ الصورة وتحديث الموقع فوراً. لتحديث أيقونة التطبيق المثبت على شاشة الجوال مباشرة، احذف الاختصار وأعد تثبيته من الرابط المنشور.',
+                              });
+                            } catch (err) {
+                              setAppIconFeedback({
+                                type: 'error',
+                                text:
+                                  err instanceof Error ? err.message : 'تعذر تحميل أو حفظ الصورة المختارة.',
+                              });
+                            }
+                          }}
+                        />
+                      </label>
+                      {settingsForm.appIconUrl && (
+                        <button
+                          type="button"
+                          disabled={savingSettings || appIconFeedback.type === 'saving'}
+                          onClick={async () => {
+                            setAppIconFeedback({ type: 'saving', text: 'جارٍ استعادة الأيقونة الافتراضية...' });
+                            try {
+                              const nextSettings = { ...settingsForm, appIconUrl: '' };
+                              setSettingsForm(nextSettings);
+                              await persistStoreSettings(nextSettings, 'settings');
+                              setAppIconFeedback({
+                                type: 'ok',
+                                text: 'تمت استعادة الأيقونة الافتراضية وحفظها بنجاح.',
+                              });
+                            } catch (err) {
+                              setAppIconFeedback({
+                                type: 'error',
+                                text: err instanceof Error ? err.message : 'تعذر استعادة الأيقونة الافتراضية.',
+                              });
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-2 bg-white border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#5C5A54] text-xs font-semibold rounded-lg transition-colors disabled:opacity-50"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                          <span>افتراضي</span>
+                        </button>
+                      )}
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0 flex-wrap">
-                    <label className="inline-flex items-center gap-1.5 px-3 py-2 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-semibold rounded-lg cursor-pointer transition-colors">
-                      <ImagePlus className="w-3.5 h-3.5 shrink-0" />
-                      <span>{settingsForm.appIconUrl ? 'تغيير الصورة' : 'إضافة صورة للتطبيق'}</span>
-                      <input
-                        type="file"
-                        accept="image/png,image/jpeg,image/webp"
-                        className="hidden"
-                        onChange={async (e) => {
-                          const file = e.target.files?.[0];
-                          e.target.value = '';
-                          if (!file) return;
-                          try {
-                            const dataUrl = await new Promise<string>((resolve, reject) => {
-                              const reader = new FileReader();
-                              reader.onload = () => resolve(String(reader.result || ''));
-                              reader.onerror = () => reject(new Error('تعذر قراءة الملف'));
-                              reader.readAsDataURL(file);
-                            });
-                            const compressed = await compressImageSourceToAppIcon(dataUrl);
-                            setSettingsForm((prev) => ({ ...prev, appIconUrl: compressed }));
-                            setSettingsStatusMsg('تم تجهيز صورة التطبيق — اضغط «حفظ الإعدادات» لتطبيقها.');
-                          } catch (err) {
-                            setSettingsStatusMsg(
-                              err instanceof Error ? err.message : 'تعذر تحميل الصورة المختارة.'
-                            );
-                          }
-                        }}
-                      />
-                    </label>
-                    {settingsForm.appIconUrl && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSettingsForm((prev) => ({ ...prev, appIconUrl: '' }));
-                          setSettingsStatusMsg('تمت استعادة الأيقونة الافتراضية — اضغط «حفظ الإعدادات» للتأكيد.');
-                        }}
-                        className="inline-flex items-center gap-1 px-2.5 py-2 bg-white border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#5C5A54] text-xs font-semibold rounded-lg transition-colors"
-                      >
-                        <RotateCcw className="w-3.5 h-3.5 shrink-0" />
-                        <span>افتراضي</span>
-                      </button>
-                    )}
-                  </div>
+                  {appIconFeedback.text && (
+                    <p
+                      className={`text-[11px] font-medium rounded-lg px-3 py-2 ${
+                        appIconFeedback.type === 'error'
+                          ? 'bg-red-50 text-red-700 border border-red-200'
+                          : appIconFeedback.type === 'ok'
+                          ? 'bg-[#0F5C4D]/10 text-[#0F5C4D]'
+                          : 'bg-white text-[#5C5A54] border border-[#E5E3DC]'
+                      }`}
+                    >
+                      {appIconFeedback.text}
+                    </p>
+                  )}
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">

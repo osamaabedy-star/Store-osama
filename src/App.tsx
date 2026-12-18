@@ -300,6 +300,7 @@ function StorefrontApp() {
     !(initialOfflineSnapshot?.quizLessons?.length)
   );
   const [resolvedCovers, setResolvedCovers] = useState<Record<string, string>>({});
+  const [headerIconError, setHeaderIconError] = useState(false);
   const [loadingCatalog, setLoadingCatalog] = useState(!initialOfflineSnapshot?.notes.length);
 
   const [selectedSemester, setSelectedSemester] = useState<'all' | 'first' | 'second'>('all');
@@ -496,9 +497,20 @@ function StorefrontApp() {
   }, [settings.storeName, previewNote, onlyFeatured, onlyNafis, onlyFree, selectedStage, selectedGrade]);
 
   useEffect(() => {
-    const customIcon = settings.appIconUrl?.trim();
-    const appleHref = customIcon ? '/api/app-icon?size=180' : '/apple-touch-icon.png';
-    const pngHref = customIcon ? '/api/app-icon?size=192' : '/pwa-192x192.png';
+    setHeaderIconError(false);
+    const customIcon = settings.appIconUrl?.trim() || '';
+
+    const computeShortHash = (str: string) => {
+      let h = 5381;
+      for (let i = 0; i < str.length; i += 1) {
+        h = ((h << 5) + h + str.charCodeAt(i)) >>> 0;
+      }
+      return h.toString(16).slice(0, 8);
+    };
+
+    const version = customIcon ? computeShortHash(customIcon) : '';
+    const appleHref = customIcon ? `/api/app-icon?size=180&v=${version}` : '/apple-touch-icon.png';
+    const pngHref = customIcon ? `/api/app-icon?size=192&v=${version}` : '/pwa-192x192.png';
 
     const appleLink = document.querySelector('link[rel="apple-touch-icon"]');
     if (appleLink) appleLink.setAttribute('href', appleHref);
@@ -506,9 +518,17 @@ function StorefrontApp() {
     const pngIconLink = document.querySelector('link[rel="icon"][type="image/png"]');
     if (pngIconLink) pngIconLink.setAttribute('href', pngHref);
 
-    if (customIcon) {
-      const svgIconLink = document.querySelector('link[rel="icon"][type="image/svg+xml"]');
-      if (svgIconLink) svgIconLink.setAttribute('href', pngHref);
+    const svgIconLink = document.querySelector('link[rel="icon"][type="image/svg+xml"]');
+    if (svgIconLink) {
+      svgIconLink.setAttribute('href', customIcon ? pngHref : '/icon.svg');
+    }
+
+    const manifestLink = document.querySelector('link[rel="manifest"]');
+    if (manifestLink) {
+      manifestLink.setAttribute(
+        'href',
+        version ? `/manifest.webmanifest?v=${version}` : '/manifest.webmanifest'
+      );
     }
   }, [settings.appIconUrl]);
 
@@ -1608,11 +1628,17 @@ function StorefrontApp() {
               {/* Row 1 on mobile: Brand (with emerald emblem) on right + Cart at far left */}
               <div className="flex items-center justify-between gap-2.5 min-w-0">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <div
-                    aria-hidden="true"
-                    className="w-9 h-9 rounded-lg bg-[#0F5C4D] text-white flex items-center justify-center shrink-0"
-                  >
-                    <BookOpen className="w-4 h-4" />
+                  <div className="w-9 h-9 rounded-lg bg-[#0F5C4D] text-white flex items-center justify-center shrink-0 overflow-hidden border border-[#E5E3DC]/70">
+                    {settings.appIconUrl?.trim() && !headerIconError ? (
+                      <img
+                        src={settings.appIconUrl.trim()}
+                        alt={settings.storeName}
+                        onError={() => setHeaderIconError(true)}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <BookOpen className="w-4 h-4" aria-hidden="true" />
+                    )}
                   </div>
                   <div className="min-w-0">
                     <h1 className="text-base sm:text-xl font-extrabold text-[#141413] leading-tight truncate">
