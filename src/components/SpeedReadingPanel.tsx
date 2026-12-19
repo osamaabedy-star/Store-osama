@@ -2,10 +2,12 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Award,
   BookOpen,
+  Check,
   CheckCircle2,
   Clock,
   Gauge,
   Layers,
+  Link2,
   Lock,
   Pause,
   Play,
@@ -17,6 +19,7 @@ import {
 import {
   normalizeGradeLabel,
   type SpeedReadingLesson,
+  type StudyNote,
 } from '../types';
 import {
   formatDurationArabic,
@@ -25,6 +28,8 @@ import {
   type SpeedReadingProgressRecord,
 } from '../lib/studentProgress';
 import { countArabicWords } from '../lib/speedReadingParser';
+import { MasteryCertificateCard } from './MasteryCertificateCard';
+import { RelatedNoteCard } from './RelatedNoteCard';
 import { ShareReportBox } from './ShareReportBox';
 
 const SAMPLE_PASSAGE_TEXT =
@@ -96,6 +101,12 @@ interface SpeedReadingPanelProps {
   semester: 'first' | 'second';
   grade: string;
   subject: string;
+  notes?: StudyNote[];
+  currency?: string;
+  initialReadingLessonId?: string;
+  onOpenNotePreview?: (note: StudyNote) => void;
+  onBrowseSubjectNotes?: (grade: string, subject: string) => void;
+  onProgressUpdated?: () => void;
   onJumpToShortcut: (item: {
     semester: 'first' | 'second';
     stage: 'primary' | 'prep' | 'secondary';
@@ -130,6 +141,12 @@ export function SpeedReadingPanel({
   semester,
   grade,
   subject,
+  notes = [],
+  currency = 'ر.س',
+  initialReadingLessonId = '',
+  onOpenNotePreview,
+  onBrowseSubjectNotes,
+  onProgressUpdated,
   onJumpToShortcut,
 }: SpeedReadingPanelProps) {
   const isUsingDemo = !loading && lessons.length === 0;
@@ -144,6 +161,8 @@ export function SpeedReadingPanel({
   const [mode, setMode] = useState<ReadingMode>('timed');
   const [fontScale, setFontScale] = useState<FontScale>('md');
   const [guidedPace, setGuidedPace] = useState<GuidedPace>('medium');
+  const [copiedId, setCopiedId] = useState<string>('');
+  const deepLinkHandledRef = useRef(false);
 
   // Timed reading state
   const [timerRunning, setTimerRunning] = useState(false);
@@ -161,6 +180,18 @@ export function SpeedReadingPanel({
     null
   );
   const lastSavedKeyRef = useRef<string>('');
+
+  const handleCopyReadingLink = async (lessonId: string) => {
+    if (typeof window === 'undefined') return;
+    const shareUrl = `${window.location.origin}/?reading=${encodeURIComponent(lessonId)}`;
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setCopiedId(lessonId);
+      window.setTimeout(() => setCopiedId((prev) => (prev === lessonId ? '' : prev)), 2200);
+    } catch {
+      // Ignore clipboard failures
+    }
+  };
 
   const matchingLessons = useMemo(() => {
     return activeCatalog
@@ -275,6 +306,22 @@ export function SpeedReadingPanel({
     setStep('read');
   };
 
+  useEffect(() => {
+    if (deepLinkHandledRef.current || !initialReadingLessonId || loading) return;
+    const match = activeCatalog.find((l) => l.id === initialReadingLessonId);
+    if (match) {
+      deepLinkHandledRef.current = true;
+      onJumpToShortcut({
+        semester: match.semester,
+        stage: match.stage,
+        grade: normalizeGradeLabel(match.grade),
+        subject: match.subject,
+      });
+      startReading(match, 'timed');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeCatalog, initialReadingLessonId, loading]);
+
   const finishReadingAndStartQuiz = () => {
     const finalSecs =
       mode === 'timed'
@@ -360,7 +407,8 @@ export function SpeedReadingPanel({
       summary.comprehensionPct
     );
     setProgressMap(updated);
-  }, [activeLesson, measuredSeconds, step, summary.comprehensionPct, summary.wpm]);
+    onProgressUpdated?.();
+  }, [activeLesson, measuredSeconds, onProgressUpdated, step, summary.comprehensionPct, summary.wpm]);
 
   if (isClosed) {
     return (
@@ -471,6 +519,25 @@ export function SpeedReadingPanel({
                           </div>
 
                           <div className="flex items-center gap-1.5 shrink-0">
+                            {!isUsingDemo && (
+                              <button
+                                type="button"
+                                onClick={() => handleCopyReadingLink(lesson.id)}
+                                title="نسخ رابط نص القراءة"
+                                aria-label="نسخ رابط نص القراءة"
+                                className={`p-1.5 rounded-lg border transition-colors ${
+                                  copiedId === lesson.id
+                                    ? 'bg-[#0F5C4D]/10 border-[#0F5C4D]/30 text-[#0F5C4D]'
+                                    : 'bg-white border-[#E5E3DC] text-[#5C5A54] hover:text-[#141413]'
+                                }`}
+                              >
+                                {copiedId === lesson.id ? (
+                                  <Check className="w-3.5 h-3.5" />
+                                ) : (
+                                  <Link2 className="w-3.5 h-3.5" />
+                                )}
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => startReading(lesson, 'timed')}
@@ -807,7 +874,39 @@ export function SpeedReadingPanel({
             <p className="text-xs text-[#5C5A54] max-w-md mx-auto leading-relaxed">
               {summary.advice}
             </p>
+
+            {!isUsingDemo && (
+              <button
+                type="button"
+                onClick={() => handleCopyReadingLink(activeLesson.id)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-[#E5E3DC] hover:border-[#0F5C4D] text-[#141413] text-[11px] font-bold rounded-lg transition-colors"
+              >
+                {copiedId === activeLesson.id ? (
+                  <>
+                    <Check className="w-3.5 h-3.5 text-[#0F5C4D]" />
+                    <span>تم نسخ رابط النص</span>
+                  </>
+                ) : (
+                  <>
+                    <Link2 className="w-3.5 h-3.5 text-[#0F5C4D]" />
+                    <span>نسخ رابط هذا النص للمشاركة</span>
+                  </>
+                )}
+              </button>
+            )}
           </div>
+
+          {summary.comprehensionPct >= 85 && (
+            <MasteryCertificateCard
+              storeName={storeName}
+              lessonTitle={activeLesson.lessonTitle}
+              grade={activeLesson.grade}
+              subject={activeLesson.subject}
+              scorePct={summary.comprehensionPct}
+              kindLabel="تدريب القراءة السريعة"
+              extraMetricLabel={`${summary.wpm} كلمة/دقيقة`}
+            />
+          )}
 
           <ShareReportBox
             buildReportText={(studentName) => {
@@ -823,6 +922,15 @@ export function SpeedReadingPanel({
               ];
               return lines.join('\n');
             }}
+          />
+
+          <RelatedNoteCard
+            notes={notes}
+            grade={activeLesson.grade}
+            subject={activeLesson.subject}
+            currency={currency}
+            onOpenNotePreview={onOpenNotePreview}
+            onBrowseSubjectNotes={onBrowseSubjectNotes}
           />
 
           <div className="space-y-2">

@@ -215,6 +215,8 @@ function getInitialStoreUrlFilters(): {
   onlyNafis: boolean;
   onlyFree: boolean;
   noteId: string;
+  quizId: string;
+  readingId: string;
 } {
   if (typeof window === 'undefined') {
     return {
@@ -225,6 +227,8 @@ function getInitialStoreUrlFilters(): {
       onlyNafis: false,
       onlyFree: false,
       noteId: '',
+      quizId: '',
+      readingId: '',
     };
   }
   const params = new URLSearchParams(window.location.search);
@@ -241,6 +245,8 @@ function getInitialStoreUrlFilters(): {
   const featuredParam = params.get('featured');
   const onlyFeatured = !onlyNafis && !onlyFree && (featuredParam === '1' || featuredParam === 'true');
   const noteId = params.get('note')?.trim() || '';
+  const quizId = params.get('quiz')?.trim() || '';
+  const readingId = params.get('reading')?.trim() || '';
   const lockCascading = onlyNafis || onlyFree || onlyFeatured;
   return {
     stage: lockCascading ? 'all' : validStage,
@@ -250,6 +256,8 @@ function getInitialStoreUrlFilters(): {
     onlyNafis,
     onlyFree,
     noteId,
+    quizId,
+    readingId,
   };
 }
 
@@ -288,7 +296,9 @@ function StorefrontApp() {
   const [viewMode, setViewMode] = useState<'store' | 'admin'>(() =>
     isAdminRouteRequested() ? 'admin' : 'store'
   );
-  const [storeSection, setStoreSection] = useState<'notes' | 'quiz'>('notes');
+  const [storeSection, setStoreSection] = useState<'notes' | 'quiz'>(() =>
+    initialUrlFilters.quizId || initialUrlFilters.readingId ? 'quiz' : 'notes'
+  );
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
 
@@ -1886,11 +1896,39 @@ function StorefrontApp() {
                   <ElectronicQuizSection
                     lessons={liveQuizLessons}
                     speedReadingLessons={liveSpeedReadingLessons}
+                    notes={liveNotes}
+                    currency={settings.currency}
                     loading={loadingQuizLessons && liveQuizLessons.length === 0}
                     speedReadingLoading={loadingSpeedReading && liveSpeedReadingLessons.length === 0}
                     isSpeedReadingClosed={Boolean(settings.isSpeedReadingClosed)}
                     closedSpeedReadingMessage={settings.closedSpeedReadingMessage}
                     storeName={settings.storeName}
+                    initialQuizLessonId={initialUrlFilters.quizId}
+                    initialReadingLessonId={initialUrlFilters.readingId}
+                    onOpenNotePreview={handleOpenPreviewNote}
+                    onBrowseSubjectNotes={(targetGrade, targetSubject) => {
+                      const stageMatch = getStageForGrade(targetGrade);
+                      setOnlyFeatured(false);
+                      setOnlyNafis(false);
+                      setOnlyFree(false);
+                      setSelectedSemester('all');
+                      setSelectedStage(stageMatch ? stageMatch.id : 'all');
+                      setSelectedGrade(normalizeGradeLabel(targetGrade));
+                      setSelectedSubject(targetSubject || 'الكل');
+                      setStoreSection('notes');
+                      if (typeof window !== 'undefined') {
+                        const params = new URLSearchParams(window.location.search);
+                        params.delete('quiz');
+                        params.delete('reading');
+                        const nextSearch = params.toString();
+                        window.history.replaceState(
+                          null,
+                          '',
+                          `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}`
+                        );
+                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                      }
+                    }}
                     onBackToNotes={() => setStoreSection('notes')}
                   />
                 )

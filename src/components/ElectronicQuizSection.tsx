@@ -4,14 +4,17 @@ import {
   ArrowRight,
   Award,
   BookOpen,
+  Check,
   CheckCircle2,
   ClipboardCheck,
   Clock,
   Gauge,
   Layers,
+  Link2,
   Lock,
   Play,
   RotateCcw,
+  Sparkles,
   Timer,
   XCircle,
   Zap,
@@ -25,14 +28,19 @@ import {
   type QuizQuestion,
   type SpeedReadingLesson,
   type StageId,
+  type StudyNote,
 } from '../types';
 import {
   formatDurationArabic,
   loadAllQuizProgress,
+  loadAllSpeedReadingProgress,
   saveQuizAttempt,
   type QuizProgressRecord,
+  type SpeedReadingProgressRecord,
 } from '../lib/studentProgress';
 import { ElegantSelect } from './ElegantSelect';
+import { MasteryCertificateCard } from './MasteryCertificateCard';
+import { RelatedNoteCard } from './RelatedNoteCard';
 import { ShareReportBox } from './ShareReportBox';
 import { SpeedReadingPanel } from './SpeedReadingPanel';
 
@@ -91,22 +99,34 @@ interface ActiveQuizSession {
 interface ElectronicQuizSectionProps {
   lessons: QuizLesson[];
   speedReadingLessons?: SpeedReadingLesson[];
+  notes?: StudyNote[];
+  currency?: string;
   loading?: boolean;
   speedReadingLoading?: boolean;
   isSpeedReadingClosed?: boolean;
   closedSpeedReadingMessage?: string;
   storeName?: string;
+  initialQuizLessonId?: string;
+  initialReadingLessonId?: string;
+  onOpenNotePreview?: (note: StudyNote) => void;
+  onBrowseSubjectNotes?: (grade: string, subject: string) => void;
   onBackToNotes: () => void;
 }
 
 export function ElectronicQuizSection({
   lessons,
   speedReadingLessons = [],
+  notes = [],
+  currency = 'ر.س',
   loading = false,
   speedReadingLoading = false,
   isSpeedReadingClosed = false,
   closedSpeedReadingMessage,
   storeName = 'مكتبة أسامة إبراهيم',
+  initialQuizLessonId = '',
+  initialReadingLessonId = '',
+  onOpenNotePreview,
+  onBrowseSubjectNotes,
   onBackToNotes,
 }: ElectronicQuizSectionProps) {
   const isUsingDemo = !loading && lessons.length === 0;
@@ -118,7 +138,9 @@ export function ElectronicQuizSection({
   );
 
   const initialLesson = activeCatalog[0] || speedReadingLessons[0];
-  const [subTab, setSubTab] = useState<'quiz' | 'speed'>('quiz');
+  const [subTab, setSubTab] = useState<'quiz' | 'speed'>(
+    initialReadingLessonId ? 'speed' : 'quiz'
+  );
   const [semester, setSemester] = useState<'first' | 'second'>(
     initialLesson?.semester || 'first'
   );
@@ -146,6 +168,11 @@ export function ElectronicQuizSection({
   const [progressMap, setProgressMap] = useState<Record<string, QuizProgressRecord>>(() =>
     loadAllQuizProgress()
   );
+  const [readingProgressMap, setReadingProgressMap] = useState<
+    Record<string, SpeedReadingProgressRecord>
+  >(() => loadAllSpeedReadingProgress());
+  const [copiedQuizId, setCopiedQuizId] = useState('');
+  const deepLinkQuizHandledRef = useRef(false);
 
   const [activeSession, setActiveSession] = useState<ActiveQuizSession | null>(null);
   const [step, setStep] = useState<'index' | 'quiz' | 'report'>('index');
@@ -154,6 +181,18 @@ export function ElectronicQuizSection({
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [finalSeconds, setFinalSeconds] = useState(0);
   const lastSavedKeyRef = useRef<string>('');
+
+  const handleCopyQuizLink = async (lessonId: string) => {
+    if (typeof window === 'undefined') return;
+    const shareUrl = `${window.location.origin}/?quiz=${encodeURIComponent(lessonId)}`;
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setCopiedQuizId(lessonId);
+      window.setTimeout(() => setCopiedQuizId((prev) => (prev === lessonId ? '' : prev)), 2200);
+    } catch {
+      // Ignore clipboard failures
+    }
+  };
 
   const stageGrades = useMemo(() => {
     return studentStages.find((s) => s.id === stage)?.grades || studentStages[0].grades;
@@ -245,6 +284,50 @@ export function ElectronicQuizSection({
     return null;
   }, [activeSession, matchingLessons]);
 
+  const nafisQuestionsForCurrent = useMemo(() => {
+    return matchingLessons
+      .flatMap((l) => l.questions.filter((q) => Boolean(q.isNafis)))
+      .slice(0, 40);
+  }, [matchingLessons]);
+
+  const nafisOtherShortcut = useMemo(() => {
+    if (nafisQuestionsForCurrent.length > 0) return null;
+    for (const l of activeCatalog) {
+      if (l.questions.some((q) => Boolean(q.isNafis))) {
+        return {
+          semester: l.semester,
+          stage: l.stage,
+          grade: normalizeGradeLabel(l.grade),
+          subject: l.subject,
+        };
+      }
+    }
+    return null;
+  }, [activeCatalog, nafisQuestionsForCurrent.length]);
+
+  const studentSummary = useMemo(() => {
+    const scopeLessons = matchingLessons.length > 0 ? matchingLessons : activeCatalog;
+    const completedInScope = scopeLessons.filter((l) => Boolean(progressMap[l.id]));
+    const allCompletedQuiz = Object.values(progressMap);
+    const avgPct =
+      allCompletedQuiz.length > 0
+        ? Math.round(
+            allCompletedQuiz.reduce((sum, r) => sum + r.bestPct, 0) / allCompletedQuiz.length
+          )
+        : null;
+    const readingRecords = Object.values(readingProgressMap);
+    const bestWpm =
+      readingRecords.length > 0
+        ? Math.max(...readingRecords.map((r) => r.bestWpm || 0))
+        : null;
+    return {
+      completedCount: completedInScope.length,
+      totalCount: scopeLessons.length,
+      avgPct,
+      bestWpm: bestWpm && bestWpm > 0 ? bestWpm : null,
+    };
+  }, [activeCatalog, matchingLessons, progressMap, readingProgressMap]);
+
   // Quiz elapsed timer
   useEffect(() => {
     if (step !== 'quiz' || !activeSession) return;
@@ -297,6 +380,34 @@ export function ElectronicQuizSection({
       isUnitExam: true,
     });
   };
+
+  const startNafisChallenge = () => {
+    if (nafisQuestionsForCurrent.length === 0) return;
+    startSession({
+      id: `nafis_${semester}_${grade}_${subject}`,
+      title: `تحدّي نافس والمركزي — ${subject}`,
+      unitTitle: `أسئلة نافس المجمّعة (${grade})`,
+      subject,
+      grade,
+      questions: nafisQuestionsForCurrent,
+      isUnitExam: true,
+    });
+  };
+
+  useEffect(() => {
+    if (deepLinkQuizHandledRef.current || !initialQuizLessonId || loading) return;
+    const match = activeCatalog.find((l) => l.id === initialQuizLessonId);
+    if (match) {
+      deepLinkQuizHandledRef.current = true;
+      setSubTab('quiz');
+      setSemester(match.semester);
+      setStage(match.stage);
+      setGrade(normalizeGradeLabel(match.grade));
+      setSubject(match.subject);
+      startLessonQuiz(match);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeCatalog, initialQuizLessonId, loading]);
 
   const questions = activeSession?.questions || [];
   const currentQuestion = questions[currentIdx];
@@ -492,6 +603,30 @@ export function ElectronicQuizSection({
           </div>
         )}
 
+        {/* Student Achievement Summary Strip */}
+        {(subTab === 'speed' || step === 'index') && (
+          <div className="grid grid-cols-3 gap-2">
+            <div className="bg-[#FAF9F6] border border-[#E5E3DC] rounded-xl px-3 py-2 text-center">
+              <div className="text-[10px] sm:text-[11px] font-bold text-[#5C5A54]">الدروس المنجزة</div>
+              <div className="text-sm sm:text-base font-extrabold font-mono-num text-[#141413] mt-0.5">
+                {studentSummary.completedCount} / {studentSummary.totalCount}
+              </div>
+            </div>
+            <div className="bg-[#FAF9F6] border border-[#E5E3DC] rounded-xl px-3 py-2 text-center">
+              <div className="text-[10px] sm:text-[11px] font-bold text-[#5C5A54]">متوسط درجاتك</div>
+              <div className="text-sm sm:text-base font-extrabold font-mono-num text-[#0F5C4D] mt-0.5">
+                {studentSummary.avgPct !== null ? `${studentSummary.avgPct}%` : '—'}
+              </div>
+            </div>
+            <div className="bg-[#FAF9F6] border border-[#E5E3DC] rounded-xl px-3 py-2 text-center">
+              <div className="text-[10px] sm:text-[11px] font-bold text-[#5C5A54]">أفضل سرعة قراءة</div>
+              <div className="text-sm sm:text-base font-extrabold font-mono-num text-[#0F5C4D] mt-0.5">
+                {studentSummary.bestWpm !== null ? `${studentSummary.bestWpm} ك/د` : '—'}
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Speed Reading Sub-section */}
         {subTab === 'speed' ? (
           <SpeedReadingPanel
@@ -503,6 +638,12 @@ export function ElectronicQuizSection({
             semester={semester}
             grade={grade}
             subject={subject}
+            notes={notes}
+            currency={currency}
+            initialReadingLessonId={initialReadingLessonId}
+            onOpenNotePreview={onOpenNotePreview}
+            onBrowseSubjectNotes={onBrowseSubjectNotes}
+            onProgressUpdated={() => setReadingProgressMap(loadAllSpeedReadingProgress())}
             onJumpToShortcut={(item) => {
               setSemester(item.semester);
               setStage(item.stage);
@@ -550,6 +691,52 @@ export function ElectronicQuizSection({
                   <div className="text-[11px] text-[#5C5A54] bg-[#FAF9F6] border border-[#E5E3DC] rounded-lg px-3 py-2">
                     يظهر حالياً درس تجريبي للمعاينة حتى ترفع أسئلة الوحدات والدروس من لوحة الإدارة.
                   </div>
+                )}
+
+                {/* Ready-made Nafis & Central Exams Challenge Card */}
+                {nafisQuestionsForCurrent.length > 0 ? (
+                  <div className="bg-[#0F5C4D] text-white rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+                    <div className="space-y-0.5 min-w-0">
+                      <div className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-extrabold">
+                        <Sparkles className="w-4 h-4 text-amber-300 shrink-0" />
+                        <span>تحدّي نافس والاختبارات المركزية</span>
+                      </div>
+                      <p className="text-[11px] text-white/85">
+                        يجمع لك {nafisQuestionsForCurrent.length} سؤال من أسئلة نافس الموزّعة على جميع وحدات {subject}.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={startNafisChallenge}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 bg-white hover:bg-[#FAF9F6] text-[#0F5C4D] text-xs font-extrabold rounded-lg transition-colors whitespace-nowrap shrink-0"
+                    >
+                      <Play className="w-3.5 h-3.5 fill-current" />
+                      <span>ابدأ التحدّي الآن</span>
+                    </button>
+                  </div>
+                ) : (
+                  nafisOtherShortcut && (
+                    <div className="bg-[#FAF9F6] border border-[#E5E3DC] rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="inline-flex items-center gap-1.5 font-bold text-[#141413]">
+                        <Sparkles className="w-3.5 h-3.5 text-[#0F5C4D]" />
+                        <span>
+                          تتوفر أسئلة تحدّي نافس في {nafisOtherShortcut.subject} ({nafisOtherShortcut.grade.replace('الصف ', '')})
+                        </span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSemester(nafisOtherShortcut.semester);
+                          setStage(nafisOtherShortcut.stage);
+                          setGrade(nafisOtherShortcut.grade);
+                          setSubject(nafisOtherShortcut.subject);
+                        }}
+                        className="text-[#0F5C4D] font-bold hover:underline whitespace-nowrap"
+                      >
+                        الانتقال إليها
+                      </button>
+                    </div>
+                  )
                 )}
 
                 {loading ? (
@@ -664,14 +851,35 @@ export function ElectronicQuizSection({
                                   </div>
                                 </div>
 
-                                <button
-                                  type="button"
-                                  onClick={() => startLessonQuiz(lesson)}
-                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-[11px] sm:text-xs font-bold rounded-lg transition-colors whitespace-nowrap shrink-0"
-                                >
-                                  <Play className="w-3 h-3 fill-current" />
-                                  <span>ابدأ الاختبار</span>
-                                </button>
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  {!isUsingDemo && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleCopyQuizLink(lesson.id)}
+                                      title="نسخ رابط هذا الاختبار"
+                                      aria-label="نسخ رابط هذا الاختبار"
+                                      className={`p-1.5 rounded-lg border transition-colors ${
+                                        copiedQuizId === lesson.id
+                                          ? 'bg-[#0F5C4D]/10 border-[#0F5C4D]/30 text-[#0F5C4D]'
+                                          : 'bg-white border-[#E5E3DC] text-[#5C5A54] hover:text-[#141413]'
+                                      }`}
+                                    >
+                                      {copiedQuizId === lesson.id ? (
+                                        <Check className="w-3.5 h-3.5" />
+                                      ) : (
+                                        <Link2 className="w-3.5 h-3.5" />
+                                      )}
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => startLessonQuiz(lesson)}
+                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-[11px] sm:text-xs font-bold rounded-lg transition-colors whitespace-nowrap shrink-0"
+                                  >
+                                    <Play className="w-3 h-3 fill-current" />
+                                    <span>ابدأ الاختبار</span>
+                                  </button>
+                                </div>
                               </div>
                             );
                           })}
@@ -872,7 +1080,40 @@ export function ElectronicQuizSection({
                       ))}
                     </div>
                   )}
+
+                  {!isUsingDemo && activeSession.sourceLesson && (
+                    <div className="pt-2">
+                      <button
+                        type="button"
+                        onClick={() => handleCopyQuizLink(activeSession.sourceLesson!.id)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-[#E5E3DC] hover:border-[#0F5C4D] text-[#141413] text-[11px] font-bold rounded-lg transition-colors"
+                      >
+                        {copiedQuizId === activeSession.sourceLesson.id ? (
+                          <>
+                            <Check className="w-3.5 h-3.5 text-[#0F5C4D]" />
+                            <span>تم نسخ رابط الاختبار</span>
+                          </>
+                        ) : (
+                          <>
+                            <Link2 className="w-3.5 h-3.5 text-[#0F5C4D]" />
+                            <span>نسخ رابط هذا الاختبار للمشاركة</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  )}
                 </div>
+
+                {scoreSummary.pct >= 85 && (
+                  <MasteryCertificateCard
+                    storeName={storeName}
+                    lessonTitle={activeSession.title}
+                    grade={activeSession.grade}
+                    subject={activeSession.subject}
+                    scorePct={scoreSummary.pct}
+                    kindLabel={activeSession.isUnitExam ? 'اختبار شامل' : 'اختبار إلكتروني'}
+                  />
+                )}
 
                 {/* Ready-made WhatsApp Report Sender to any phone number */}
                 <ShareReportBox
@@ -895,6 +1136,15 @@ export function ElectronicQuizSection({
                     ];
                     return lines.join('\n');
                   }}
+                />
+
+                <RelatedNoteCard
+                  notes={notes}
+                  grade={activeSession.grade}
+                  subject={activeSession.subject}
+                  currency={currency}
+                  onOpenNotePreview={onOpenNotePreview}
+                  onBrowseSubjectNotes={onBrowseSubjectNotes}
                 />
 
                 <div className="space-y-2">
