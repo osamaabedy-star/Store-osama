@@ -30,6 +30,7 @@ import {
   parseSpeedReadingJsonInput,
   SPEED_READING_JSON_TEMPLATE_STRING,
 } from '../lib/speedReadingParser';
+import { SAMPLE_SPEED_READING_JSON_STRING } from '../lib/sampleQuizContent';
 import { normalizeGradeLabel, type SpeedReadingLesson } from '../types';
 
 interface SpeedReadingAdminPanelProps {
@@ -172,6 +173,55 @@ export function SpeedReadingAdminPanel({
         `تم حفظ وفهرسة ${parsedPreview.lessons.length} نص قرائي (${parsedPreview.unitCount} وحدة · ${parsedPreview.totalQuestions} سؤال فهم) بنجاح.`
       );
       setJsonInput('');
+      await loadLessons();
+      onLessonsChanged?.();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'speedReadingLessons');
+    } finally {
+      setSavingBatch(false);
+    }
+  };
+
+  const handleSeedTrialLesson = async () => {
+    setErrorMsg('');
+    setStatusMsg('');
+    const parsed = parseSpeedReadingJsonInput(SAMPLE_SPEED_READING_JSON_STRING);
+    if (parsed.lessons.length === 0) {
+      setErrorMsg('تعذر تجهيز درس القراءة التجريبي.');
+      return;
+    }
+
+    setSavingBatch(true);
+    try {
+      const batch = writeBatch(db);
+      for (const item of parsed.lessons) {
+        const ref = doc(db, 'speedReadingLessons', item.id);
+        const { id: _id, ...docFields } = item;
+        const safeWordCount = Math.max(1, Math.min(5000, docFields.wordCount));
+        if (existingIds.has(item.id)) {
+          batch.update(ref, {
+            ...docFields,
+            wordCount: safeWordCount,
+            questionCount: docFields.questions.length,
+            isPublished: true,
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          batch.set(ref, {
+            ...docFields,
+            wordCount: safeWordCount,
+            questionCount: docFields.questions.length,
+            isPublished: true,
+            ownerUid: user.uid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+      await batch.commit();
+      setStatusMsg(
+        `تمت إضافة درس القراءة السريعة التجريبي بنجاح (الصف السادس الابتدائي · لغتي · ${parsed.totalQuestions} أسئلة فهم).`
+      );
       await loadLessons();
       onLessonsChanged?.();
     } catch (err) {
@@ -382,6 +432,20 @@ export function SpeedReadingAdminPanel({
               className="px-3 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#5C5A54] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
             >
               {showTemplate ? 'إخفاء الصيغة' : 'عرض الصيغة'}
+            </button>
+
+            <button
+              type="button"
+              disabled={savingBatch}
+              onClick={handleSeedTrialLesson}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#B8860B]/10 border border-[#B8860B]/30 hover:bg-[#B8860B]/20 text-[#7A5900] text-xs font-bold rounded-lg transition-colors whitespace-nowrap disabled:opacity-50"
+            >
+              {savingBatch ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Sparkles className="w-3.5 h-3.5" />
+              )}
+              <span>إدراج درس قراءة تجريبي</span>
             </button>
           </div>
         </div>
@@ -608,8 +672,19 @@ export function SpeedReadingAdminPanel({
             جارٍ تحميل فهرس نصوص القراءة السريعة...
           </div>
         ) : groupedTree.length === 0 ? (
-          <div className="py-8 text-center text-xs text-[#5C5A54]">
-            لا توجد نصوص قراءة سريعة مرفوعة بعد. انسخ صيغة JSON أعلاه ثم ألصق النصوص لرفعها دفعة واحدة.
+          <div className="py-8 text-center space-y-3">
+            <p className="text-xs text-[#5C5A54]">
+              لا توجد نصوص قراءة سريعة مرفوعة بعد. يمكنك إدراج درس تجريبي جاهز للتجربة الفورية أو لصق صيغة JSON أعلاه.
+            </p>
+            <button
+              type="button"
+              disabled={savingBatch}
+              onClick={handleSeedTrialLesson}
+              className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-bold rounded-lg transition-colors disabled:opacity-50"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>إدراج درس القراءة السريعة التجريبي الآن</span>
+            </button>
           </div>
         ) : (
           <div className="space-y-4">

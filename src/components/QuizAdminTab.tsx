@@ -4,6 +4,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
   getDocs,
   limit,
   query,
@@ -30,6 +31,11 @@ import {
   parseQuizJsonInput,
   QUIZ_JSON_TEMPLATE_STRING,
 } from '../lib/quizJsonParser';
+import { parseSpeedReadingJsonInput } from '../lib/speedReadingParser';
+import {
+  SAMPLE_QUIZ_JSON_STRING,
+  SAMPLE_SPEED_READING_JSON_STRING,
+} from '../lib/sampleQuizContent';
 import { normalizeGradeLabel, type QuizLesson } from '../types';
 import { SpeedReadingAdminPanel } from './SpeedReadingAdminPanel';
 
@@ -167,6 +173,78 @@ export function QuizAdminTab({ user, onQuizLessonsChanged }: QuizAdminTabProps) 
         `تمت فهرسة وحفظ ${parsedPreview.lessons.length} درس (${parsedPreview.unitCount} وحدة · ${parsedPreview.totalQuestions} سؤال) في أماكنها بنجاح.`
       );
       setJsonInput('');
+      await loadQuizLessons();
+      onQuizLessonsChanged?.();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'quizLessons');
+    } finally {
+      setSavingBatch(false);
+    }
+  };
+
+  const handleSeedTrialBundle = async () => {
+    setErrorMsg('');
+    setStatusMsg('');
+    const quizParsed = parseQuizJsonInput(SAMPLE_QUIZ_JSON_STRING);
+    const speedParsed = parseSpeedReadingJsonInput(SAMPLE_SPEED_READING_JSON_STRING);
+    if (quizParsed.lessons.length === 0 && speedParsed.lessons.length === 0) {
+      setErrorMsg('تعذر تجهيز المحتوى التجريبي.');
+      return;
+    }
+
+    setSavingBatch(true);
+    try {
+      const batch = writeBatch(db);
+      for (const item of quizParsed.lessons) {
+        const ref = doc(db, 'quizLessons', item.id);
+        const { id: _id, ...docFields } = item;
+        if (existingIds.has(item.id)) {
+          batch.update(ref, {
+            ...docFields,
+            isPublished: true,
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          batch.set(ref, {
+            ...docFields,
+            isPublished: true,
+            ownerUid: user.uid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+
+      for (const item of speedParsed.lessons) {
+        const ref = doc(db, 'speedReadingLessons', item.id);
+        const existingSnap = await getDoc(ref);
+        const { id: _id, ...docFields } = item;
+        const safeWordCount = Math.max(1, Math.min(5000, docFields.wordCount));
+        if (existingSnap.exists()) {
+          batch.update(ref, {
+            ...docFields,
+            wordCount: safeWordCount,
+            questionCount: docFields.questions.length,
+            isPublished: true,
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          batch.set(ref, {
+            ...docFields,
+            wordCount: safeWordCount,
+            questionCount: docFields.questions.length,
+            isPublished: true,
+            ownerUid: user.uid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+
+      await batch.commit();
+      setStatusMsg(
+        `تمت إضافة المحتوى التجريبي بنجاح (الصف السادس الابتدائي · لغتي): ${quizParsed.lessons.length} اختبار (${quizParsed.totalQuestions} سؤال) + ${speedParsed.lessons.length} درس قراءة سريعة (${speedParsed.totalQuestions} أسئلة فهم).`
+      );
       await loadQuizLessons();
       onQuizLessonsChanged?.();
     } catch (err) {
@@ -409,6 +487,20 @@ export function QuizAdminTab({ user, onQuizLessonsChanged }: QuizAdminTabProps) 
               className="px-3 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#5C5A54] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
             >
               {showTemplate ? 'إخفاء الصيغة' : 'عرض الصيغة'}
+            </button>
+
+            <button
+              type="button"
+              disabled={savingBatch}
+              onClick={handleSeedTrialBundle}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#B8860B]/10 border border-[#B8860B]/30 hover:bg-[#B8860B]/20 text-[#7A5900] text-xs font-bold rounded-lg transition-colors whitespace-nowrap disabled:opacity-50"
+            >
+              {savingBatch ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Sparkles className="w-3.5 h-3.5" />
+              )}
+              <span>إدراج أسئلة ودرس قراءة تجريبي</span>
             </button>
           </div>
         </div>
