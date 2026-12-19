@@ -68,6 +68,7 @@ import {
   normalizeGradeLabel,
   SEMESTERS,
   type QuizLesson,
+  type SpeedReadingLesson,
   type StageId,
   type StoreBundle,
   type StoreSettings,
@@ -115,6 +116,7 @@ interface OfflineCatalogSnapshot {
   notes: StudyNote[];
   bundles: StoreBundle[];
   quizLessons?: QuizLesson[];
+  speedReadingLessons?: SpeedReadingLesson[];
 }
 
 function readOfflineCatalogSnapshot(): OfflineCatalogSnapshot | null {
@@ -131,6 +133,9 @@ function readOfflineCatalogSnapshot(): OfflineCatalogSnapshot | null {
       notes: Array.isArray(parsed.notes) ? parsed.notes : [],
       bundles: Array.isArray(parsed.bundles) ? parsed.bundles : [],
       quizLessons: Array.isArray(parsed.quizLessons) ? parsed.quizLessons : [],
+      speedReadingLessons: Array.isArray(parsed.speedReadingLessons)
+        ? parsed.speedReadingLessons
+        : [],
     };
   } catch {
     return null;
@@ -152,6 +157,7 @@ function writeOfflineCatalogSnapshot(snapshot: OfflineCatalogSnapshot): void {
         notes: notesToStore,
         bundles: snapshot.bundles,
         quizLessons: snapshot.quizLessons || [],
+        speedReadingLessons: snapshot.speedReadingLessons || [],
       })
     );
   };
@@ -299,7 +305,14 @@ function StorefrontApp() {
   const [loadingQuizLessons, setLoadingQuizLessons] = useState(
     !(initialOfflineSnapshot?.quizLessons?.length)
   );
+  const [liveSpeedReadingLessons, setLiveSpeedReadingLessons] = useState<SpeedReadingLesson[]>(
+    initialOfflineSnapshot?.speedReadingLessons || []
+  );
+  const [loadingSpeedReading, setLoadingSpeedReading] = useState(
+    !(initialOfflineSnapshot?.speedReadingLessons?.length)
+  );
   const [resolvedCovers, setResolvedCovers] = useState<Record<string, string>>({});
+  const attemptedCoverIdsRef = useRef<Set<string>>(new Set());
   const [headerIconError, setHeaderIconError] = useState(false);
   const [loadingCatalog, setLoadingCatalog] = useState(!initialOfflineSnapshot?.notes.length);
 
@@ -779,6 +792,26 @@ function StorefrontApp() {
     } finally {
       setLoadingQuizLessons(false);
     }
+
+    try {
+      const srq = query(
+        collection(db, 'speedReadingLessons'),
+        where('isPublished', '==', true),
+        limit(500)
+      );
+      const srSnap = await getDocs(srq);
+      const loadedSpeed = srSnap.docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<SpeedReadingLesson, 'id'>),
+      }));
+      if (loadedSpeed.length > 0 || navigator.onLine !== false) {
+        setLiveSpeedReadingLessons(loadedSpeed);
+      }
+    } catch {
+      // Fallback gracefully when offline
+    } finally {
+      setLoadingSpeedReading(false);
+    }
   }, []);
 
   const returnToStorefront = useCallback(() => {
@@ -788,14 +821,10 @@ function StorefrontApp() {
       setViewMode('store');
       commitStoreNav({ viewMode: 'store', modal: 'none', noteId: '' }, 'replace');
     }
-    void fetchStoreData();
-  }, [canPopCurrentHistory, commitStoreNav, fetchStoreData]);
-
-  useEffect(() => {
-    fetchStoreData();
-  }, [fetchStoreData]);
+  }, [canPopCurrentHistory, commitStoreNav]);
 
   // Live Firestore sync so edits made by the admin reflect simultaneously on website and installed app
+  // (No separate getDocs() on mount — onSnapshot delivers initial cached/live data once without double-reading.)
   useEffect(() => {
     if (viewMode !== 'store') return;
 
@@ -865,6 +894,17 @@ function StorefrontApp() {
       }
     );
 
+    return () => {
+      unsubSettings();
+      unsubNotes();
+      unsubBundles();
+    };
+  }, [viewMode]);
+
+  // Only read quiz & speed reading collections when the user opens the quiz section (saves daily Firestore reads)
+  useEffect(() => {
+    if (viewMode !== 'store' || storeSection !== 'quiz') return;
+
     const quizQuery = query(
       collection(db, 'quizLessons'),
       where('isPublished', '==', true),
@@ -881,33 +921,62 @@ function StorefrontApp() {
         setLoadingQuizLessons(false);
       },
       () => {
-        // Keep fetched quiz lessons when offline
+        setLoadingQuizLessons(false);
+      }
+    );
+
+    const speedQuery = query(
+      collection(db, 'speedReadingLessons'),
+      where('isPublished', '==', true),
+      limit(500)
+    );
+    const unsubSpeed = onSnapshot(
+      speedQuery,
+      (srSnap) => {
+        const loadedSpeed = srSnap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<SpeedReadingLesson, 'id'>),
+        }));
+        setLiveSpeedReadingLessons(loadedSpeed);
+        setLoadingSpeedReading(false);
+      },
+      () => {
+        setLoadingSpeedReading(false);
       }
     );
 
     return () => {
-      unsubSettings();
-      unsubNotes();
-      unsubBundles();
       unsubQuiz();
+      unsubSpeed();
     };
-  }, [viewMode]);
+  }, [viewMode, storeSection]);
 
   useEffect(() => {
-    if (liveNotes.length === 0 && liveQuizLessons.length === 0) return;
+    if (
+      liveNotes.length === 0 &&
+      liveQuizLessons.length === 0 &&
+      liveSpeedReadingLessons.length === 0
+    ) {
+      return;
+    }
     writeOfflineCatalogSnapshot({
       settings,
       notes: liveNotes,
       bundles: liveBundles,
       quizLessons: liveQuizLessons,
+      speedReadingLessons: liveSpeedReadingLessons,
     });
-  }, [settings, liveNotes, liveBundles, liveQuizLessons]);
+  }, [settings, liveNotes, liveBundles, liveQuizLessons, liveSpeedReadingLessons]);
 
   // Automatically resolve the note's real Page 1 cover for any live note still storing a legacy preset cover
   useEffect(() => {
     let cancelled = false;
     const notesNeedingCover = liveNotes.filter(
-      (n) => !n.isSample && isLegacyPresetCover(n.coverUrl) && !resolvedCovers[n.id]
+      (n) =>
+        !n.isSample &&
+        isLegacyPresetCover(n.coverUrl) &&
+        !resolvedCovers[n.id] &&
+        !attemptedCoverIdsRef.current.has(n.id)
     );
     if (notesNeedingCover.length === 0) return;
 
@@ -915,6 +984,7 @@ function StorefrontApp() {
       const updates: Record<string, string> = {};
       await Promise.all(
         notesNeedingCover.map(async (note) => {
+          attemptedCoverIdsRef.current.add(note.id);
           try {
             const p1Snap = await getDoc(doc(db, 'notes', note.id, 'previewPages', 'page_1'));
             if (p1Snap.exists()) {
@@ -924,7 +994,7 @@ function StorefrontApp() {
               }
             }
           } catch {
-            // Keep graceful fallback
+            // Keep graceful fallback without retry loops
           }
         })
       );
@@ -1823,7 +1893,12 @@ function StorefrontApp() {
                 ) : (
                   <ElectronicQuizSection
                     lessons={liveQuizLessons}
+                    speedReadingLessons={liveSpeedReadingLessons}
                     loading={loadingQuizLessons && liveQuizLessons.length === 0}
+                    speedReadingLoading={loadingSpeedReading && liveSpeedReadingLessons.length === 0}
+                    isSpeedReadingClosed={Boolean(settings.isSpeedReadingClosed)}
+                    closedSpeedReadingMessage={settings.closedSpeedReadingMessage}
+                    storeName={settings.storeName}
                     onBackToNotes={() => setStoreSection('notes')}
                   />
                 )

@@ -1763,6 +1763,12 @@ export function SellerDashboard({
           .trim()
           .slice(0, FIELD_LIMITS.closedQuizMessageMax) ||
         'قسم الأسئلة الإلكترونية مغلق حالياً للتجهيز، نعود قريباً.',
+      isSpeedReadingClosed: Boolean(nextSettings.isSpeedReadingClosed),
+      closedSpeedReadingMessage:
+        (nextSettings.closedSpeedReadingMessage || '')
+          .trim()
+          .slice(0, FIELD_LIMITS.closedSpeedReadingMessageMax) ||
+        'قسم القراءة السريعة مغلق حالياً للتجهيز، نعود قريباً.',
     };
 
     setSavingSettings(true);
@@ -1817,6 +1823,16 @@ export function SellerDashboard({
       {
         ...settingsForm,
         isQuizClosed: !settingsForm.isQuizClosed,
+      },
+      'settings'
+    );
+  };
+
+  const handleToggleSpeedReadingClosed = async () => {
+    await persistStoreSettings(
+      {
+        ...settingsForm,
+        isSpeedReadingClosed: !settingsForm.isSpeedReadingClosed,
       },
       'settings'
     );
@@ -2291,7 +2307,11 @@ export function SellerDashboard({
     {
       id: 'quiz',
       label: 'الأسئلة',
-      meta: settingsForm.isQuizClosed ? 'مغلق' : undefined,
+      meta: settingsForm.isQuizClosed
+        ? 'مغلق'
+        : settingsForm.isSpeedReadingClosed
+          ? 'القراءة مغلقة'
+          : undefined,
       icon: ClipboardCheck,
     },
     {
@@ -5081,6 +5101,70 @@ export function SellerDashboard({
                       setSettingsForm({ ...settingsForm, closedQuizMessage: e.target.value })
                     }
                     placeholder="قسم الأسئلة الإلكترونية مغلق حالياً للتجهيز، نعود قريباً."
+                    className="w-full px-3 py-2 bg-white border border-[#E5E3DC] rounded-lg text-sm focus:outline-none focus:border-[#0F5C4D]"
+                  />
+                </label>
+              </div>
+
+              {/* Speed Reading Section Lock / Unlock Card */}
+              <div
+                className={`border rounded-xl p-5 space-y-3.5 ${
+                  settingsForm.isSpeedReadingClosed
+                    ? 'bg-amber-50/70 border-amber-200'
+                    : 'bg-white border-[#E5E3DC]'
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-sm font-bold text-[#141413]">
+                      قفل أو فتح قسم القراءة السريعة
+                    </h2>
+                    <p className="text-xs text-[#5C5A54] mt-0.5">
+                      {settingsForm.isSpeedReadingClosed
+                        ? 'قسم القراءة السريعة مغلق حالياً للتجهيز (مستقل عن الأسئلة الإلكترونية).'
+                        : 'قسم القراءة السريعة مفتوح حالياً للطلاب داخل قسم الأسئلة الإلكترونية.'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={savingSettings}
+                    onClick={handleToggleSpeedReadingClosed}
+                    className={`inline-flex items-center gap-1.5 px-4 py-2 text-white text-xs font-semibold rounded-lg transition-colors disabled:opacity-60 whitespace-nowrap ${
+                      settingsForm.isSpeedReadingClosed
+                        ? 'bg-[#0F5C4D] hover:bg-[#0A4237]'
+                        : 'bg-[#141413] hover:bg-[#2A2926]'
+                    }`}
+                  >
+                    {savingSettings ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : settingsForm.isSpeedReadingClosed ? (
+                      <LockOpen className="w-3.5 h-3.5" />
+                    ) : (
+                      <Lock className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {settingsForm.isSpeedReadingClosed
+                        ? 'فتح القراءة السريعة'
+                        : 'قفل القراءة السريعة مؤقتاً'}
+                    </span>
+                  </button>
+                </div>
+
+                <label className="block">
+                  <span className="block text-xs font-semibold text-[#141413] mb-1">
+                    رسالة إغلاق القراءة السريعة للزوار
+                  </span>
+                  <input
+                    type="text"
+                    maxLength={FIELD_LIMITS.closedSpeedReadingMessageMax}
+                    value={settingsForm.closedSpeedReadingMessage || ''}
+                    onChange={(e) =>
+                      setSettingsForm({
+                        ...settingsForm,
+                        closedSpeedReadingMessage: e.target.value,
+                      })
+                    }
+                    placeholder="قسم القراءة السريعة مغلق حالياً للتجهيز، نعود قريباً."
                     className="w-full px-3 py-2 bg-white border border-[#E5E3DC] rounded-lg text-sm focus:outline-none focus:border-[#0F5C4D]"
                   />
                 </label>

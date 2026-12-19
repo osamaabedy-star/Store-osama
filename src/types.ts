@@ -12,6 +12,7 @@ export const FIELD_LIMITS = {
   closedStageMessageMax: 300,
   closedStoreMessageMax: 300,
   closedQuizMessageMax: 300,
+  closedSpeedReadingMessageMax: 300,
   promoBannerMax: 800,
   titleMax: 120,
   gradeMax: 60,
@@ -29,7 +30,10 @@ export const FIELD_LIMITS = {
   quizLessonTitleMax: 160,
   quizPromptMax: 600,
   quizExplanationMax: 600,
+  quizSkillMax: 80,
   quizMaxQuestionsPerLesson: 50,
+  readingPassageMax: 12000,
+  readingMaxQuestionsPerLesson: 30,
 } as const;
 
 export const WHATSAPP_PATTERN = /^[0-9]{8,20}$/;
@@ -157,6 +161,8 @@ export interface StoreSettings {
   appIconUrl?: string;
   isQuizClosed?: boolean;
   closedQuizMessage?: string;
+  isSpeedReadingClosed?: boolean;
+  closedSpeedReadingMessage?: string;
 }
 
 export function isGradeOpen(grade: string, settings: StoreSettings): boolean {
@@ -274,11 +280,16 @@ export interface StoreBundle {
   ownerUid: string;
 }
 
+export type QuizDifficulty = 'easy' | 'medium' | 'hard';
+
 export interface QuizQuestion {
   prompt: string;
   options: string[];
   correctIndex: number;
   explanation?: string;
+  skill?: string;
+  difficulty?: QuizDifficulty;
+  isNafis?: boolean;
 }
 
 export interface QuizLesson {
@@ -291,6 +302,27 @@ export interface QuizLesson {
   unitTitle: string;
   lessonOrder: number;
   lessonTitle: string;
+  questions: QuizQuestion[];
+  questionCount: number;
+  isPublished: boolean;
+  ownerUid: string;
+  updatedAtMs?: number;
+  createdAtMs?: number;
+}
+
+export interface SpeedReadingLesson {
+  id: string;
+  semester: 'first' | 'second';
+  stage: 'primary' | 'prep' | 'secondary';
+  grade: string;
+  subject: string;
+  unitOrder: number;
+  unitTitle: string;
+  lessonOrder: number;
+  lessonTitle: string;
+  passage: string;
+  wordCount: number;
+  targetWpm: number;
   questions: QuizQuestion[];
   questionCount: number;
   isPublished: boolean;
@@ -330,6 +362,8 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   appIconUrl: '',
   isQuizClosed: false,
   closedQuizMessage: 'قسم الأسئلة الإلكترونية مغلق حالياً للتجهيز، نعود قريباً.',
+  isSpeedReadingClosed: false,
+  closedSpeedReadingMessage: 'قسم القراءة السريعة مغلق حالياً للتجهيز، نعود قريباً.',
 };
 
 export const COVER_PRESETS = [

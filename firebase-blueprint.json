@@ -152,6 +152,16 @@
           "maxLength": 300,
           "description": "Message displayed to visitors when the electronic questions section is closed."
         },
+        "isSpeedReadingClosed": {
+          "type": "boolean",
+          "description": "Whether the speed reading sub-section is closed while being prepared."
+        },
+        "closedSpeedReadingMessage": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300,
+          "description": "Message displayed to visitors when the speed reading sub-section is closed."
+        },
         "updatedAt": {
           "type": "string",
           "format": "date-time",
@@ -778,6 +788,116 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "SpeedReadingLesson": {
+      "title": "SpeedReadingLesson",
+      "description": "Indexed Arabic speed-reading passage with target WPM and comprehension questions organized by semester, stage, grade, subject, and unit.",
+      "type": "object",
+      "properties": {
+        "semester": {
+          "type": "string",
+          "enum": ["first", "second"],
+          "description": "Academic semester (first or second)."
+        },
+        "stage": {
+          "type": "string",
+          "enum": ["primary", "prep", "secondary"],
+          "description": "Academic stage identifier."
+        },
+        "grade": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60,
+          "description": "Academic grade label."
+        },
+        "subject": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60,
+          "description": "Academic subject name."
+        },
+        "unitOrder": {
+          "type": "number",
+          "description": "1-based display order of the unit."
+        },
+        "unitTitle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 140,
+          "description": "Display title of the curriculum unit."
+        },
+        "lessonOrder": {
+          "type": "number",
+          "description": "1-based display order of the passage within the unit."
+        },
+        "lessonTitle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 160,
+          "description": "Display title of the reading passage."
+        },
+        "passage": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 12000,
+          "description": "Full Arabic reading passage text."
+        },
+        "wordCount": {
+          "type": "number",
+          "description": "Total word count in the passage."
+        },
+        "targetWpm": {
+          "type": "number",
+          "description": "Target reading speed in words per minute for the grade."
+        },
+        "questions": {
+          "type": "array",
+          "description": "Bounded list (1 to 30) of comprehension questions."
+        },
+        "questionCount": {
+          "type": "number",
+          "description": "Number of comprehension questions."
+        },
+        "isPublished": {
+          "type": "boolean",
+          "description": "Whether the passage is visible to students."
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "UID of the admin who uploaded the passage."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": [
+        "semester",
+        "stage",
+        "grade",
+        "subject",
+        "unitOrder",
+        "unitTitle",
+        "lessonOrder",
+        "lessonTitle",
+        "passage",
+        "wordCount",
+        "targetWpm",
+        "questions",
+        "questionCount",
+        "isPublished",
+        "ownerUid",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -832,6 +952,10 @@
     "/quizLessons/{lessonId}": {
       "schema": { "$ref": "#/entities/QuizLesson" },
       "description": "Admin-indexed electronic quiz lessons grouped by semester, grade, subject, and unit."
+    },
+    "/speedReadingLessons/{lessonId}": {
+      "schema": { "$ref": "#/entities/SpeedReadingLesson" },
+      "description": "Admin-indexed speed reading passages with comprehension questions grouped by semester, grade, subject, and unit."
     }
   }
 }

@@ -27,6 +27,12 @@ async function startServer() {
   const app = express();
   const httpServer = http.createServer(app);
   app.set('trust proxy', 1);
+  app.use((_req: Request, res: Response, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    next();
+  });
   app.use(express.json({ limit: '2mb' }));
 
   const upload = multer({
@@ -155,13 +161,18 @@ async function startServer() {
     }
   });
 
-  app.post('/api/extract-upload-preview', upload.single('pdf'), async (req: Request, res: Response) => {
-    const authResult = await requireAdminBearerToken(req.headers.authorization);
-    if (!authResult.ok) {
-      res.status(authResult.status).json({ error: authResult.error });
-      return;
-    }
-
+  app.post(
+    '/api/extract-upload-preview',
+    async (req: Request, res: Response, next) => {
+      const authResult = await requireAdminBearerToken(req.headers.authorization);
+      if (!authResult.ok) {
+        res.status(authResult.status).json({ error: authResult.error });
+        return;
+      }
+      next();
+    },
+    upload.single('pdf'),
+    async (req: Request, res: Response) => {
     const file = req.file;
     if (!file || !file.buffer || file.buffer.subarray(0, 5).toString('ascii') !== '%PDF-') {
       res.status(400).json({ error: 'يرجى اختيار ملف PDF صالح.' });

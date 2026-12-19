@@ -19,6 +19,7 @@ import {
   Eye,
   EyeOff,
   FileUp,
+  Gauge,
   Layers,
   Loader2,
   Sparkles,
@@ -30,17 +31,19 @@ import {
   QUIZ_JSON_TEMPLATE_STRING,
 } from '../lib/quizJsonParser';
 import { normalizeGradeLabel, type QuizLesson } from '../types';
+import { SpeedReadingAdminPanel } from './SpeedReadingAdminPanel';
 
 interface QuizAdminTabProps {
   user: User;
   onQuizLessonsChanged?: () => void;
 }
 
-const AI_CONVERSION_PROMPT = `حوّل محتوى الوحدات والدروس التالي إلى صيغة JSON فقط بدون أي كلام إضافي أو علامات شرح، وفق نفس الهيكل التالي تماماً (حيث correctIndex يبدأ من 0 للخيار الأول، و semester إما "الفصل الأول" أو "الفصل الثاني"):
+const AI_CONVERSION_PROMPT = `حوّل محتوى الوحدات والدروس التالي إلى صيغة JSON فقط بدون أي كلام إضافي أو علامات شرح، وفق نفس الهيكل التالي تماماً (حيث correctIndex يبدأ من 0 للخيار الأول، و semester إما "الفصل الأول" أو "الفصل الثاني"، والحقول skill و difficulty ["easy" | "medium" | "hard"] و isNafis [true/false] اختيارية):
 
 ${QUIZ_JSON_TEMPLATE_STRING}`;
 
 export function QuizAdminTab({ user, onQuizLessonsChanged }: QuizAdminTabProps) {
+  const [adminSubTab, setAdminSubTab] = useState<'quiz' | 'speed'>('quiz');
   const [lessons, setLessons] = useState<QuizLesson[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -314,8 +317,40 @@ export function QuizAdminTab({ user, onQuizLessonsChanged }: QuizAdminTabProps) 
 
   return (
     <div className="space-y-4">
-      {/* JSON Bulk Uploader & Template Copy Card */}
-      <div className="bg-white border border-[#E5E3DC] rounded-xl p-5 space-y-4">
+      {/* Sub-tab Switcher: Electronic Quizzes vs Speed Reading */}
+      <div className="inline-flex items-center gap-1 p-1 bg-[#F2EFE9] border border-[#E5E3DC] rounded-xl">
+        <button
+          type="button"
+          onClick={() => setAdminSubTab('quiz')}
+          className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-lg transition-colors whitespace-nowrap ${
+            adminSubTab === 'quiz'
+              ? 'bg-white text-[#141413] shadow-sm'
+              : 'text-[#5C5A54] hover:text-[#141413]'
+          }`}
+        >
+          <ClipboardCheck className="w-3.5 h-3.5 text-[#0F5C4D]" />
+          <span>بنك الأسئلة الإلكترونية</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setAdminSubTab('speed')}
+          className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold rounded-lg transition-colors whitespace-nowrap ${
+            adminSubTab === 'speed'
+              ? 'bg-white text-[#141413] shadow-sm'
+              : 'text-[#5C5A54] hover:text-[#141413]'
+          }`}
+        >
+          <Gauge className="w-3.5 h-3.5 text-[#0F5C4D]" />
+          <span>نصوص القراءة السريعة</span>
+        </button>
+      </div>
+
+      {adminSubTab === 'speed' ? (
+        <SpeedReadingAdminPanel user={user} onLessonsChanged={onQuizLessonsChanged} />
+      ) : (
+        <>
+          {/* JSON Bulk Uploader & Template Copy Card */}
+          <div className="bg-white border border-[#E5E3DC] rounded-xl p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#E5E3DC]">
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-lg bg-[#0F5C4D]/10 text-[#0F5C4D] flex items-center justify-center shrink-0">
@@ -689,6 +724,8 @@ export function QuizAdminTab({ user, onQuizLessonsChanged }: QuizAdminTabProps) 
           </div>
         )}
       </div>
+        </>
+      )}
     </div>
   );
 }

@@ -114,9 +114,7 @@ export default async function handler(
       bytes: pdfBuffer.length,
       alreadyMigrated: false,
     });
-  } catch (error) {
-    const message =
-      error instanceof Error ? error.message : 'تعذر نقل الملف إلى التخزين الخاص المحمي.';
-    sendNodeJson(res, 500, { error: message });
+  } catch {
+    sendNodeJson(res, 500, { error: 'تعذر نقل الملف إلى التخزين الخاص المحمي.' });
   }
 }

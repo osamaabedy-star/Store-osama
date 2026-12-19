@@ -786,8 +786,7 @@ export default async function handler(
     }
 
     sendNodeJson(res, 405, { error: 'Method not allowed' });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : 'حدث خطأ غير متوقع في إدارة الأكواد.';
-    sendNodeJson(res, 500, { error: message });
+  } catch {
+    sendNodeJson(res, 500, { error: 'حدث خطأ غير متوقع في إدارة الأكواد.' });
   }
 }

@@ -308,8 +308,7 @@ export default async function handler(
     res.setHeader('X-Note-Id', targetItem.noteId);
     res.setHeader('X-Note-Title', encodedTitle);
     res.end(pdfBuffer);
-  } catch (error) {
-    const message = error instanceof Error ? error.message : 'تعذر التحقق من الكود حالياً.';
-    sendNodeJson(res, 500, { error: message });
+  } catch {
+    sendNodeJson(res, 500, { error: 'تعذر التحقق من الكود حالياً.' });
   }
 }

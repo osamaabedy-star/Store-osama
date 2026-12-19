@@ -44,7 +44,10 @@ export const QUIZ_JSON_TEMPLATE_STRING = `{
               "prompt": "ما جمع كلمة «كتاب» جمع تكسير؟",
               "options": ["كتّاب", "كتب", "كاتبون", "مكتبات"],
               "correctIndex": 1,
-              "explanation": "جمع التكسير تتغير فيه صورة المفرد مثل كتاب ← كتب."
+              "explanation": "جمع التكسير تتغير فيه صورة المفرد مثل كتاب ← كتب.",
+              "skill": "جمع التكسير",
+              "difficulty": "easy",
+              "isNafis": true
             }
           ]
         },
@@ -212,9 +215,27 @@ function sanitizeQuestions(
     }
 
     const explanationRaw = String(item.explanation ?? '').trim().slice(0, FIELD_LIMITS.quizExplanationMax);
-    const qObj: QuizQuestion = explanationRaw
-      ? { prompt, options, correctIndex, explanation: explanationRaw }
-      : { prompt, options, correctIndex };
+    const skillRaw = String(item.skill ?? '').trim().slice(0, FIELD_LIMITS.quizSkillMax);
+    const diffRaw = String(item.difficulty ?? '').trim().toLowerCase();
+    const difficulty =
+      diffRaw === 'easy' || diffRaw === 'سهل'
+        ? 'easy'
+        : diffRaw === 'hard' || diffRaw === 'صعب'
+        ? 'hard'
+        : diffRaw === 'medium' || diffRaw === 'متوسط'
+        ? 'medium'
+        : undefined;
+    const isNafis = item.isNafis === true || item.isNafis === 'true';
+
+    const qObj: QuizQuestion = {
+      prompt,
+      options,
+      correctIndex,
+      ...(explanationRaw ? { explanation: explanationRaw } : {}),
+      ...(skillRaw ? { skill: skillRaw } : {}),
+      ...(difficulty ? { difficulty } : {}),
+      ...(isNafis ? { isNafis: true } : {}),
+    };
 
     clean.push(qObj);
   }

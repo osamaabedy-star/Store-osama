@@ -57,8 +57,7 @@ export default async function handler(
     res.setHeader('X-Note-Id', check.noteId);
     res.setHeader('X-Note-Title', encodedTitle);
     res.end(pdfBuffer);
-  } catch (error) {
-    const message = error instanceof Error ? error.message : 'تعذر تحميل المذكرة حالياً.';
-    sendNodeJson(res, 500, { error: message });
+  } catch {
+    sendNodeJson(res, 500, { error: 'تعذر تحميل المذكرة حالياً.' });
   }
 }
