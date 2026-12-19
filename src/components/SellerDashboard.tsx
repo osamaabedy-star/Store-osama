@@ -80,6 +80,7 @@ import {
 import { calculateBundlePricing, calculateCartPricing } from '../lib/whatsapp';
 import { SAMPLE_NOTES } from '../data/sampleNotes';
 import { PromoMarqueeBanner, parsePromoAnnouncements } from './PromoMarqueeBanner';
+import { DatabaseQuotaCard } from './DatabaseQuotaCard';
 import { QuizAdminTab } from './QuizAdminTab';
 import {
   ALL_GRADES,
@@ -5169,6 +5170,12 @@ export function SellerDashboard({
                   />
                 </label>
               </div>
+
+              <DatabaseQuotaCard
+                todayVisits={dailyVisits[dailyVisits.length - 1]?.visitCount || 0}
+                publishedNotesCount={adminNotes.filter((n) => n.isPublished).length}
+                activeBundlesCount={adminBundles.filter((b) => b.isActive).length}
+              />
 
               <form
                 onSubmit={handleSaveSettings}

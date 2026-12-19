@@ -982,22 +982,14 @@ function StorefrontApp() {
 
     async function loadRealCovers() {
       const updates: Record<string, string> = {};
-      await Promise.all(
-        notesNeedingCover.map(async (note) => {
-          attemptedCoverIdsRef.current.add(note.id);
-          try {
-            const p1Snap = await getDoc(doc(db, 'notes', note.id, 'previewPages', 'page_1'));
-            if (p1Snap.exists()) {
-              const p1 = p1Snap.data() as { imageDataUrl?: string };
-              if (p1.imageDataUrl) {
-                updates[note.id] = p1.imageDataUrl;
-              }
-            }
-          } catch {
-            // Keep graceful fallback without retry loops
-          }
-        })
-      );
+      for (const note of notesNeedingCover) {
+        attemptedCoverIdsRef.current.add(note.id);
+        const version =
+          note.updatedAtMs && Number.isFinite(note.updatedAtMs)
+            ? String(Math.floor(note.updatedAtMs))
+            : '0';
+        updates[note.id] = `/api/preview-image?noteId=${encodeURIComponent(note.id)}&page=1&v=${encodeURIComponent(version)}`;
+      }
       if (!cancelled && Object.keys(updates).length > 0) {
         setResolvedCovers((prev) => ({ ...prev, ...updates }));
       }

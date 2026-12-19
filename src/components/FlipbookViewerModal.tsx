@@ -19,8 +19,6 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { collection, getDocs, limit, orderBy, query } from 'firebase/firestore';
-import { db } from '../lib/firebase';
 import {
   computeForwardCurlFrame,
   type CurlCorner,
@@ -37,7 +35,6 @@ import { buildWhatsAppUrl } from '../lib/whatsapp';
 import {
   FIELD_LIMITS,
   normalizeGradeLabel,
-  type PreviewPageItem,
   type StoreSettings,
   type StudyNote,
 } from '../types';
@@ -105,14 +102,21 @@ const ZOOM_STEPS = [1, 1.4, 1.85, 2.35] as const;
 
 const previewPagesSessionCache = new Map<string, string[]>();
 
+function buildPreviewImageUrl(noteId: string, pageNumber: number, updatedAtMs?: number): string {
+  const version = updatedAtMs && Number.isFinite(updatedAtMs) ? String(Math.floor(updatedAtMs)) : '0';
+  return `/api/preview-image?noteId=${encodeURIComponent(noteId)}&page=${pageNumber}&v=${encodeURIComponent(version)}`;
+}
+
 function BookSlotFace({
   slot,
   noteTitle,
   notePageCount,
+  onPageError,
 }: {
   slot: BookSlot;
   noteTitle: string;
   notePageCount: number;
+  onPageError?: (pageNumber: number) => void;
 }) {
   if (slot.kind === 'page') {
     return (
@@ -122,6 +126,7 @@ function BookSlotFace({
           alt={`صفحة ${slot.pageNumber} من ${noteTitle}`}
           referrerPolicy="no-referrer"
           draggable={false}
+          onError={() => onPageError?.(slot.pageNumber)}
           className="w-full h-full object-contain bg-[#FCFBF7] pointer-events-none select-none"
         />
         <span className="pointer-events-none select-none absolute bottom-1.5 inset-x-0 text-center text-[10px] font-mono-num text-[#8E8B82]/85">
@@ -307,6 +312,7 @@ export function FlipbookViewerModal({
     async function fetchPreviewPages() {
       if (note.samplePages && note.samplePages.length > 0) {
         setPages(note.samplePages.slice(0, maxVisiblePages));
+        setLoadError('');
         setLoading(false);
         return;
       }
@@ -323,45 +329,44 @@ export function FlipbookViewerModal({
 
       setLoading(true);
       setLoadError('');
+      const expectedCount = Math.max(
+        1,
+        Math.min(maxVisiblePages, Math.floor(note.previewCount || maxVisiblePages))
+      );
+      const urls = Array.from({ length: expectedCount }, (_, idx) =>
+        buildPreviewImageUrl(note.id, idx + 1, note.updatedAtMs)
+      );
+
       try {
-        const q = query(
-          collection(db, 'notes', note.id, 'previewPages'),
-          orderBy('pageNumber', 'asc'),
-          limit(maxVisiblePages)
-        );
-        const snap = await getDocs(q);
+        const probeRes = await fetch(urls[0], {
+          method: 'GET',
+          cache: retryCount > 0 ? 'reload' : 'default',
+        });
         if (!active) return;
-        const loaded = snap.docs
-          .map((d) => d.data() as PreviewPageItem)
-          .sort((a, b) => a.pageNumber - b.pageNumber)
-          .map((item) => item.imageDataUrl);
-        if (loaded.length === 0 && typeof navigator !== 'undefined' && navigator.onLine === false) {
-          setLoadError(
-            'أنت غير متصل بالإنترنت حالياً. المعاينات التي فتحتها مسبقاً تعمل بدون إنترنت، وهذه المذكرة تحتاج اتصالاً لأول مرة.'
-          );
-        } else {
-          if (loaded.length > 0) {
-            previewPagesSessionCache.set(cacheKey, loaded);
-          }
-          setPages(loaded.slice(0, maxVisiblePages));
+
+        if (probeRes.status === 404) {
+          setPages([]);
+          return;
         }
-      } catch (err) {
+        if (!probeRes.ok) {
+          setLoadError(
+            'تعذر تحميل صفحات المعاينة مؤقتاً بسبب أعمال صيانة. يرجى المحاولة بعد قليل، أو التواصل معنا عبر واتساب.'
+          );
+          return;
+        }
+
+        previewPagesSessionCache.set(cacheKey, urls);
+        setPages(urls);
+      } catch {
         if (!active) return;
-        const errCode = (err as { code?: string } | null)?.code || '';
-        const errMsg = err instanceof Error ? err.message : String(err || '');
-        const isQuotaExceeded =
-          errCode === 'resource-exhausted' ||
-          /quota|resource-exhausted|429|limit exceeded/i.test(errMsg);
         if (typeof navigator !== 'undefined' && navigator.onLine === false) {
           setLoadError(
             'أنت غير متصل بالإنترنت حالياً. المعاينات التي فتحتها مسبقاً تعمل بدون إنترنت.'
           );
-        } else if (isQuotaExceeded) {
+        } else {
           setLoadError(
             'تعذر تحميل صفحات المعاينة مؤقتاً بسبب أعمال صيانة. يرجى المحاولة بعد قليل، أو التواصل معنا عبر واتساب.'
           );
-        } else {
-          setLoadError('تعذر تحميل صفحات المعاينة حالياً.');
         }
       } finally {
         if (active) setLoading(false);
@@ -373,6 +378,27 @@ export function FlipbookViewerModal({
       active = false;
     };
   }, [note, maxVisiblePages, retryCount]);
+
+  const handlePageImageError = useCallback(
+    (pageNumber: number) => {
+      if (pageNumber <= 1) {
+        setLoadError(
+          'تعذر تحميل صفحات المعاينة مؤقتاً بسبب أعمال صيانة. يرجى المحاولة بعد قليل، أو التواصل معنا عبر واتساب.'
+        );
+        return;
+      }
+      setPages((prev) => {
+        if (pageNumber - 1 >= prev.length) return prev;
+        const trimmed = prev.slice(0, pageNumber - 1);
+        const cacheKey = `${note.id}:${note.updatedAtMs ?? 0}:${maxVisiblePages}`;
+        if (trimmed.length > 0) {
+          previewPagesSessionCache.set(cacheKey, trimmed);
+        }
+        return trimmed;
+      });
+    },
+    [maxVisiblePages, note.id, note.updatedAtMs]
+  );
 
   const bookSlots = useMemo<BookSlot[]>(() => {
     if (pages.length === 0) return [];
@@ -1312,6 +1338,7 @@ export function FlipbookViewerModal({
                           slot={baseSlot}
                           noteTitle={note.title}
                           notePageCount={note.pageCount}
+                          onPageError={handlePageImageError}
                         />
                       </div>
                     )}
@@ -1342,6 +1369,7 @@ export function FlipbookViewerModal({
                             slot={targetSlot}
                             noteTitle={note.title}
                             notePageCount={note.pageCount}
+                            onPageError={handlePageImageError}
                           />
                         </div>
                       </div>

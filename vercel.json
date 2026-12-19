@@ -20,6 +20,9 @@
     },
     "api/app-icon.ts": {
       "maxDuration": 10
+    },
+    "api/preview-image.ts": {
+      "maxDuration": 10
     }
   },
   "rewrites": [

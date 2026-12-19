@@ -65,6 +65,20 @@ export default defineConfig(() => {
               },
             },
             {
+              urlPattern: /\/api\/preview-image(\?.*)?$/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'preview-pages-cache',
+                expiration: {
+                  maxEntries: 120,
+                  maxAgeSeconds: 60 * 60 * 24 * 30,
+                },
+                cacheableResponse: {
+                  statuses: [200],
+                },
+              },
+            },
+            {
               urlPattern: /\/(src\/assets|sounds)\/.*/i,
               handler: 'CacheFirst',
               options: {

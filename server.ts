@@ -18,6 +18,7 @@ import adminDownloadCodesHandler from './api/admin/download-codes.js';
 import adminMigrateStorageHandler from './api/admin/migrate-storage.js';
 import appIconHandler from './api/app-icon.js';
 import manifestHandler from './api/manifest.js';
+import previewImageHandler from './api/preview-image.js';
 import sitemapHandler from './api/sitemap.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -62,6 +63,10 @@ async function startServer() {
 
   app.get('/api/app-icon', async (req: Request, res: Response) => {
     await appIconHandler(req, res);
+  });
+
+  app.get('/api/preview-image', async (req: Request, res: Response) => {
+    await previewImageHandler(req, res);
   });
 
   // Use the exact same hardened handlers as Vercel serverless functions
