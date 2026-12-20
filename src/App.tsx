@@ -473,7 +473,7 @@ function StorefrontApp() {
     const defaultDesc =
       'مذكرات وملخصات تعليمية شاملة PDF لجميع المراحل الدراسية الابتدائية والمتوسطة والثانوية والكادر التعليمي وملفات نافس مع معاينة مجانية وتحميل مباشر.';
 
-    let nextTitle = `${storeName} – مذكرات وملخصات دراسية PDF`;
+    let nextTitle = storeName;
     let nextDesc = defaultDesc;
     let canonicalPath = '/';
 
