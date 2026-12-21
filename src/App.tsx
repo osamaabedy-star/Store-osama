@@ -1919,6 +1919,9 @@ function StorefrontApp() {
                     isSpeedReadingClosed={Boolean(settings.isSpeedReadingClosed)}
                     closedSpeedReadingMessage={settings.closedSpeedReadingMessage}
                     storeName={settings.storeName}
+                    tiktokHandle={settings.tiktokHandle}
+                    whatsappNumber={settings.whatsappNumber}
+                    logoUrl={settings.appIconUrl}
                     initialQuizLessonId={initialUrlFilters.quizId}
                     initialReadingLessonId={initialUrlFilters.readingId}
                     onOpenNotePreview={handleOpenPreviewNote}

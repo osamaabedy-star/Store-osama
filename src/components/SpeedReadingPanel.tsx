@@ -102,6 +102,9 @@ interface SpeedReadingPanelProps {
   isClosed?: boolean;
   closedMessage?: string;
   storeName: string;
+  tiktokHandle?: string;
+  whatsappNumber?: string;
+  logoUrl?: string;
   semester: 'first' | 'second';
   grade: string;
   subject: string;
@@ -146,6 +149,9 @@ export function SpeedReadingPanel({
   isClosed = false,
   closedMessage,
   storeName,
+  tiktokHandle,
+  whatsappNumber,
+  logoUrl,
   semester,
   grade,
   subject,
@@ -957,6 +963,9 @@ export function SpeedReadingPanel({
                 {summary.comprehensionPct >= 85 && (
                   <MasteryCertificateCard
                     storeName={storeName}
+                    tiktokHandle={tiktokHandle}
+                    whatsappNumber={whatsappNumber}
+                    logoUrl={logoUrl}
                     lessonTitle={activeLesson.lessonTitle}
                     grade={activeLesson.grade}
                     subject={activeLesson.subject}

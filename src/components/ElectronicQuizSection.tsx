@@ -90,6 +90,9 @@ interface ElectronicQuizSectionProps {
   isSpeedReadingClosed?: boolean;
   closedSpeedReadingMessage?: string;
   storeName?: string;
+  tiktokHandle?: string;
+  whatsappNumber?: string;
+  logoUrl?: string;
   initialQuizLessonId?: string;
   initialReadingLessonId?: string;
   onOpenNotePreview?: (note: StudyNote) => void;
@@ -107,6 +110,9 @@ export function ElectronicQuizSection({
   isSpeedReadingClosed = false,
   closedSpeedReadingMessage,
   storeName = 'مكتبة أسامة إبراهيم',
+  tiktokHandle = '',
+  whatsappNumber = '',
+  logoUrl = '',
   initialQuizLessonId = '',
   initialReadingLessonId = '',
   onOpenNotePreview,
@@ -675,6 +681,9 @@ export function ElectronicQuizSection({
             isClosed={isSpeedReadingClosed}
             closedMessage={closedSpeedReadingMessage}
             storeName={storeName}
+            tiktokHandle={tiktokHandle}
+            whatsappNumber={whatsappNumber}
+            logoUrl={logoUrl}
             semester={semester}
             grade={grade}
             subject={subject}
@@ -999,6 +1008,9 @@ export function ElectronicQuizSection({
           session={modalSession}
           initialMode={quizMode}
           storeName={storeName}
+          tiktokHandle={tiktokHandle}
+          whatsappNumber={whatsappNumber}
+          logoUrl={logoUrl}
           isUsingDemo={isUsingDemo}
           notes={notes}
           currency={currency}

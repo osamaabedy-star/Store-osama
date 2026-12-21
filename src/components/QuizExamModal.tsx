@@ -62,6 +62,9 @@ interface QuizExamModalProps {
   session: QuizModalSession;
   initialMode: 'practice' | 'exam';
   storeName: string;
+  tiktokHandle?: string;
+  whatsappNumber?: string;
+  logoUrl?: string;
   isUsingDemo: boolean;
   notes: StudyNote[];
   currency: string;
@@ -83,6 +86,9 @@ export function QuizExamModal({
   session,
   initialMode,
   storeName,
+  tiktokHandle,
+  whatsappNumber,
+  logoUrl,
   isUsingDemo,
   notes,
   currency,
@@ -930,6 +936,9 @@ export function QuizExamModal({
                 (summary.pct >= PASS_THRESHOLD_PCT ? (
                   <MasteryCertificateCard
                     storeName={storeName}
+                    tiktokHandle={tiktokHandle}
+                    whatsappNumber={whatsappNumber}
+                    logoUrl={logoUrl}
                     lessonTitle={session.title}
                     grade={session.grade}
                     subject={session.subject}
