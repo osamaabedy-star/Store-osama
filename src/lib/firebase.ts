@@ -2,6 +2,7 @@ import { initializeApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
 import {
   doc,
+  enableNetwork,
   getDocFromServer,
   getFirestore,
   initializeFirestore,
@@ -19,6 +20,7 @@ function createFirestoreDb(): Firestore {
       return initializeFirestore(
         app,
         {
+          experimentalAutoDetectLongPolling: true,
           localCache: persistentLocalCache({
             tabManager: persistentMultipleTabManager(),
           }),
@@ -26,7 +28,15 @@ function createFirestoreDb(): Firestore {
         firebaseConfig.firestoreDatabaseId
       );
     } catch {
-      return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+      try {
+        return initializeFirestore(
+          app,
+          { experimentalAutoDetectLongPolling: true },
+          firebaseConfig.firestoreDatabaseId
+        );
+      } catch {
+        return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+      }
     }
   }
   return getFirestore(app, firebaseConfig.firestoreDatabaseId);
@@ -91,8 +101,17 @@ export function handleFirestoreError(
 }
 
 let connectionTested = false;
+let onlineListenerAttached = false;
 
 export async function testConnection(): Promise<void> {
+  if (typeof window !== 'undefined' && !onlineListenerAttached) {
+    onlineListenerAttached = true;
+    window.addEventListener('online', () => {
+      void enableNetwork(db).catch(() => {
+        // Ignore transient network re-enable errors
+      });
+    });
+  }
   if (connectionTested) return;
   connectionTested = true;
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
@@ -101,8 +120,10 @@ export async function testConnection(): Promise<void> {
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.warn('Running in offline cache mode.');
+    const code = (error as { code?: unknown } | null)?.code;
+    const message = error instanceof Error ? error.message : String(error);
+    if (code === 'unavailable' || message.includes('the client is offline')) {
+      console.warn('Firestore temporarily unavailable; using local cache until reconnected.');
     }
   }
 }

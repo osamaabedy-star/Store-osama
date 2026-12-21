@@ -76,6 +76,7 @@ import {
 } from './types';
 
 type NoteSortOption = 'featured' | 'newest' | 'priceAsc' | 'priceDesc' | 'freeFirst';
+import { CatalogFilterBar } from './components/CatalogFilterBar';
 import { ElectronicQuizSection } from './components/ElectronicQuizSection';
 import { ElegantSelect } from './components/ElegantSelect';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -881,6 +882,7 @@ function StorefrontApp() {
         setLoadingCatalog(false);
       },
       () => {
+        setLoadingCatalog(false);
         // Keep fetched catalog if real-time listener is offline
       }
     );
@@ -1455,8 +1457,22 @@ function StorefrontApp() {
     setOnlyFree(false);
     setSelectedGrade(gradeValue);
     setSelectedSubject('الكل');
+    const inferredStage =
+      gradeValue !== 'الكل' && selectedStage === 'all'
+        ? getStageForGrade(gradeValue)?.id
+        : undefined;
+    if (inferredStage) {
+      setSelectedStage(inferredStage);
+    }
     commitStoreNav(
-      { onlyFeatured: false, onlyNafis: false, onlyFree: false, grade: gradeValue, subject: 'الكل' },
+      {
+        onlyFeatured: false,
+        onlyNafis: false,
+        onlyFree: false,
+        ...(inferredStage ? { stage: inferredStage } : {}),
+        grade: gradeValue,
+        subject: 'الكل',
+      },
       'push'
     );
   };
@@ -1934,251 +1950,52 @@ function StorefrontApp() {
                 )
               ) : (
                 <section id="catalog" className="max-w-6xl mx-auto px-3 sm:px-6 pb-10">
-                  {/* One-Tap Quick Stage & Spotlight Tabs + Cascading Filters */}
-                  <div className="mb-4 space-y-2">
-                    {/* 1-Row One-Tap Quick Stage Tabs */}
-                    <div
-                      role="tablist"
-                      aria-label="تصفية سريعة للمراحل والأقسام"
-                      className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5"
-                    >
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={
-                      selectedStage === 'all' && !onlyFeatured && !onlyNafis && !onlyFree
-                    }
-                    onClick={resetAllFilters}
-                    className={`px-3 py-1.5 text-xs font-bold rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
-                      selectedStage === 'all' && !onlyFeatured && !onlyNafis && !onlyFree
-                        ? 'bg-[#141413] border-[#141413] text-white'
-                        : 'bg-white border-[#E5E3DC] hover:border-[#141413] text-[#141413]'
-                    }`}
-                  >
-                    الكل
-                  </button>
+                  {/* Parent-friendly Grade & Subject Filter Card */}
+                  <div className="mb-4 space-y-2.5">
+                    <CatalogFilterBar
+                      settings={settings}
+                      selectedSemester={selectedSemester}
+                      selectedStage={selectedStage}
+                      selectedGrade={selectedGrade}
+                      selectedSubject={selectedSubject}
+                      onlyFeatured={onlyFeatured}
+                      onlyNafis={onlyNafis}
+                      onlyFree={onlyFree}
+                      hasFeaturedNotes={openFeaturedNotes.length > 0}
+                      freeNotesCount={openFreeNotes.length}
+                      visibleGrades={visibleGrades}
+                      availableSubjects={availableSubjects}
+                      onResetAll={resetAllFilters}
+                      onSelectSemester={handleSemesterSelect}
+                      onSelectStage={handleStageSelect}
+                      onSelectGrade={handleGradeSelect}
+                      onSelectSubject={handleSubjectSelect}
+                      onToggleFeatured={handleToggleFeatured}
+                      onToggleNafis={handleToggleNafis}
+                      onToggleFree={handleShowFreeOnly}
+                    />
 
-                  {openFeaturedNotes.length > 0 && (
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={onlyFeatured}
-                      onClick={handleToggleFeatured}
-                      className={`inline-flex items-center gap-1 px-3 py-1.5 text-xs font-bold rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
-                        onlyFeatured
-                          ? 'bg-[#0F5C4D] border-[#0F5C4D] text-white'
-                          : 'bg-white border-[#E5E3DC] hover:border-amber-400 text-[#141413]'
-                      }`}
-                    >
-                      <Star
-                        className={`w-3.5 h-3.5 shrink-0 ${
-                          onlyFeatured
-                            ? 'fill-amber-300 text-amber-300'
-                            : 'fill-amber-500 text-amber-500'
-                        }`}
-                      />
-                      <span>الأكثر طلباً</span>
-                    </button>
-                  )}
-
-                  {EDUCATION_STAGES.filter((st) => isStageOpen(st.id, settings)).map((stage) => {
-                    const isActive =
-                      selectedStage === stage.id && !onlyFeatured && !onlyNafis && !onlyFree;
-                    const shortLabel =
-                      stage.id === 'primary'
-                        ? 'ابتدائي'
-                        : stage.id === 'prep'
-                        ? 'متوسط'
-                        : stage.id === 'secondary'
-                        ? 'ثانوي'
-                        : 'الكادر';
-                    return (
+                    {/* Clean Search + Download Code Strip */}
+                    <div className="flex items-center gap-2">
+                      <div className="relative flex-1 min-w-0">
+                        <Search className="w-3.5 h-3.5 text-[#5C5A54] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          type="search"
+                          value={searchTerm}
+                          onChange={(e) => setSearchTerm(e.target.value)}
+                          placeholder="ابحث باسم المذكرة أو الدرس..."
+                          className="w-full pr-9 pl-3 py-2 bg-white border border-[#E5E3DC] rounded-xl text-xs text-[#141413] placeholder:text-[#8E8B82] focus:outline-none focus:border-[#0F5C4D]"
+                        />
+                      </div>
                       <button
-                        key={stage.id}
                         type="button"
-                        role="tab"
-                        aria-selected={isActive}
-                        onClick={() => handleStageSelect(stage.id)}
-                        className={`px-3 py-1.5 text-xs font-bold rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
-                          isActive
-                            ? 'bg-[#0F5C4D] border-[#0F5C4D] text-white'
-                            : 'bg-white border-[#E5E3DC] hover:border-[#0F5C4D] text-[#141413]'
-                        }`}
+                        onClick={() => openCodeModal()}
+                        className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 bg-white border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-xs font-bold rounded-xl transition-colors whitespace-nowrap shrink-0"
                       >
-                        {shortLabel}
+                        <KeyRound className="w-3.5 h-3.5 text-[#0F5C4D]" />
+                        <span>لدي كود تحميل</span>
                       </button>
-                    );
-                  })}
-
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={onlyNafis}
-                    onClick={handleToggleNafis}
-                    className={`inline-flex items-center gap-1 px-3 py-1.5 text-xs font-bold rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
-                      onlyNafis
-                        ? 'bg-[#0F5C4D] border-[#0F5C4D] text-white'
-                        : 'bg-white border-[#E5E3DC] hover:border-[#0F5C4D] text-[#141413]'
-                    }`}
-                  >
-                    <Award
-                      className={`w-3.5 h-3.5 shrink-0 ${
-                        onlyNafis ? 'text-white' : 'text-[#0F5C4D]'
-                      }`}
-                    />
-                    <span>نافس</span>
-                  </button>
-
-                  {openFreeNotes.length > 0 && (
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={onlyFree}
-                      onClick={handleShowFreeOnly}
-                      className={`inline-flex items-center gap-1 px-3 py-1.5 text-xs font-bold rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
-                        onlyFree
-                          ? 'bg-[#0F5C4D] border-[#0F5C4D] text-white'
-                          : 'bg-white border-[#E5E3DC] hover:border-[#0F5C4D] text-[#0F5C4D]'
-                      }`}
-                    >
-                      <Download className="w-3.5 h-3.5 shrink-0" />
-                      <span>مجاني ({openFreeNotes.length})</span>
-                    </button>
-                  )}
-                </div>
-
-                <div className="bg-white/90 border border-[#E5E3DC]/80 rounded-xl p-1.5 sm:p-2 flex flex-col lg:flex-row lg:items-center gap-1.5 sm:gap-2">
-                  {/* Single Row Cascading Dropdowns: Semester -> Stage -> Grade -> Subject */}
-                  <div className="grid grid-cols-4 lg:flex lg:items-center gap-1.5 sm:gap-2 flex-1 min-w-0">
-                    <div className="min-w-0 lg:w-36">
-                      <ElegantSelect
-                        ariaLabel="اختيار الفصل"
-                        align="right"
-                        value={selectedSemester}
-                        isActiveFilter={selectedSemester !== 'all'}
-                        onChange={(val) =>
-                          handleSemesterSelect(val as 'all' | 'first' | 'second')
-                        }
-                        options={[
-                          { value: 'all', label: 'كل الفصول' },
-                          ...SEMESTERS.map((sem) => ({
-                            value: sem.id,
-                            label: sem.id === 'first' ? 'الفصل الأول' : 'الفصل الثاني',
-                            badge: !isSemesterOpen(sem.id, settings) ? 'مغلق' : undefined,
-                          })),
-                        ]}
-                      />
                     </div>
-
-                    <div className="min-w-0 lg:w-36">
-                      <ElegantSelect
-                        ariaLabel="اختيار المرحلة"
-                        align="right"
-                        value={selectedStage}
-                        isActiveFilter={selectedStage !== 'all'}
-                        onChange={(val) => handleStageSelect(val as 'all' | StageId)}
-                        options={[
-                          { value: 'all', label: 'كل المراحل' },
-                          ...EDUCATION_STAGES.map((stage) => ({
-                            value: stage.id,
-                            label:
-                              stage.id === 'primary'
-                                ? 'الابتدائية'
-                                : stage.id === 'prep'
-                                ? 'المتوسطة'
-                                : stage.id === 'secondary'
-                                ? 'الثانوية'
-                                : stage.label,
-                            badge: !isStageOpen(stage.id, settings) ? 'مغلق' : undefined,
-                          })),
-                        ]}
-                      />
-                    </div>
-
-                    <div className="min-w-0 lg:w-40">
-                      <ElegantSelect
-                        ariaLabel="اختيار الصف"
-                        align="left"
-                        value={selectedGrade}
-                        isActiveFilter={selectedGrade !== 'الكل'}
-                        onChange={(val) => handleGradeSelect(val)}
-                        options={[
-                          {
-                            value: 'الكل',
-                            label: selectedStage === 'staff' ? 'ملفات الكادر' : 'كل الصفوف',
-                          },
-                          ...visibleGrades.map((gradeItem) => ({
-                            value: gradeItem,
-                            label: gradeItem,
-                            badge: !isGradeOpen(gradeItem, settings) ? 'مغلق' : undefined,
-                          })),
-                        ]}
-                      />
-                    </div>
-
-                    <div className="min-w-0 lg:w-36">
-                      <ElegantSelect
-                        ariaLabel="اختيار المادة"
-                        align="left"
-                        value={selectedSubject}
-                        isActiveFilter={selectedSubject !== 'الكل'}
-                        onChange={(val) => handleSubjectSelect(val)}
-                        options={[
-                          { value: 'الكل', label: 'كل المواد' },
-                          ...availableSubjects.map((subj) => ({
-                            value: subj,
-                            label: subj,
-                            badge: !isSubjectOpen(subj, settings) ? 'مغلق' : undefined,
-                          })),
-                        ]}
-                      />
-                    </div>
-                  </div>
-
-                  {/* Desktop search + code */}
-                  <div className="hidden lg:flex items-center gap-2 shrink-0">
-                    <div className="relative w-52">
-                      <Search className="w-3.5 h-3.5 text-[#5C5A54] absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                      <input
-                        type="search"
-                        value={searchTerm}
-                        onChange={(e) => setSearchTerm(e.target.value)}
-                        placeholder="بحث عن مذكرة..."
-                        className="w-full pr-8 pl-2.5 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC]/70 rounded-lg text-xs text-[#141413] placeholder:text-[#8E8B82] focus:outline-none focus:border-[#0F5C4D]"
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => openCodeModal()}
-                      className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC]/70 hover:bg-[#F2EFE9] text-[#141413] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
-                    >
-                      <KeyRound className="w-3.5 h-3.5 text-[#0F5C4D]" />
-                      <span>لدي كود تحميل</span>
-                    </button>
-                  </div>
-                </div>
-
-                {/* Mobile & Tablet compact Search + Download Code strip */}
-                <div className="flex lg:hidden items-center gap-1.5">
-                  <div className="relative flex-1 min-w-0">
-                    <Search className="w-3.5 h-3.5 text-[#5C5A54] absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      type="search"
-                      value={searchTerm}
-                      onChange={(e) => setSearchTerm(e.target.value)}
-                      placeholder="بحث عن مذكرة..."
-                      className="w-full pr-8 pl-2.5 py-1.5 bg-white/95 border border-[#E5E3DC]/80 rounded-lg text-xs text-[#141413] placeholder:text-[#8E8B82] focus:outline-none focus:border-[#0F5C4D]"
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => openCodeModal()}
-                    className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 bg-white/95 border border-[#E5E3DC]/80 hover:bg-[#F2EFE9] text-[#141413] text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
-                  >
-                    <KeyRound className="w-3.5 h-3.5 text-[#0F5C4D]" />
-                    <span>لدي كود تحميل</span>
-                  </button>
-                </div>
 
                 {(() => {
                   const selectedGradePaidNotes =
