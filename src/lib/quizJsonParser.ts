@@ -34,31 +34,37 @@ export const QUIZ_JSON_TEMPLATE_STRING = `{
   "units": [
     {
       "unitOrder": 1,
-      "unitTitle": "الوحدة الأولى: أخلاق وفضائل",
+      "unitTitle": "الوحدة الأولى: (اكتب اسم الوحدة الأولى)",
       "lessons": [
         {
           "lessonOrder": 1,
-          "lessonTitle": "أخلاق المؤمن",
+          "lessonTitle": "(اكتب اسم الدرس الأول)",
           "questions": [
             {
-              "prompt": "ما جمع كلمة «كتاب» جمع تكسير؟",
-              "options": ["كتّاب", "كتب", "كاتبون", "مكتبات"],
+              "prompt": "اكتب نص السؤال هنا؟",
+              "options": ["الخيار الأول", "الخيار الثاني", "الخيار الثالث", "الخيار الرابع"],
               "correctIndex": 1,
-              "explanation": "جمع التكسير تتغير فيه صورة المفرد مثل كتاب ← كتب.",
-              "skill": "جمع التكسير",
+              "explanation": "شرح مختصر للإجابة الصحيحة (اختياري).",
+              "skill": "اسم المهارة (اختياري)",
               "difficulty": "easy",
               "isNafis": true
             }
           ]
-        },
+        }
+      ]
+    },
+    {
+      "unitOrder": 2,
+      "unitTitle": "الوحدة الثانية: (اكتب اسم الوحدة الثانية)",
+      "lessons": [
         {
-          "lessonOrder": 2,
-          "lessonTitle": "الهمزة المتوسطة",
+          "lessonOrder": 1,
+          "lessonTitle": "(اكتب اسم الدرس في الوحدة الثانية)",
           "questions": [
             {
-              "prompt": "تُكتب الهمزة المتوسطة على ألف إذا كانت مفتوحة وما قبلها:",
-              "options": ["مكسور", "مضموم", "مفتوح أو ساكن صحيح", "مد بالياء"],
-              "correctIndex": 2
+              "prompt": "اكتب نص السؤال الثاني هنا؟",
+              "options": ["الخيار الأول", "الخيار الثاني", "الخيار الثالث", "الخيار الرابع"],
+              "correctIndex": 0
             }
           ]
         }
@@ -329,37 +335,114 @@ export function parseQuizJsonInput(rawJsonText: string): QuizJsonParseResult {
     });
   };
 
+  const pickString = (obj: Record<string, unknown>, keys: string[]): string => {
+    for (const k of keys) {
+      const val = obj[k];
+      if (typeof val === 'string' && val.trim().length > 0) return val.trim();
+    }
+    return '';
+  };
+
+  const pickPositiveInt = (obj: Record<string, unknown>, keys: string[], fallback: number): number => {
+    for (const k of keys) {
+      const raw = obj[k];
+      if (raw !== undefined && raw !== null && raw !== '') {
+        const n = Number(raw);
+        if (Number.isFinite(n) && n >= 1) return Math.round(n);
+      }
+    }
+    return fallback;
+  };
+
+  const inferUnitOrderFromTitle = (title: string, fallback: number): number => {
+    const t = normalizeArabicLoose(title);
+    const digitMatch = t.match(/(\d+)/);
+    if (digitMatch) {
+      const n = Number(digitMatch[1]);
+      if (n >= 1 && n <= 100) return n;
+    }
+    if (t.includes('تهيئه') || t.includes('تمهيد') || t.includes('مراجعه المكتسبات')) return 1;
+    if (t.includes('الاولي') || t.includes('الاول')) return 1;
+    if (t.includes('الثانيه') || t.includes('الثاني')) return 2;
+    if (t.includes('الثالثه') || t.includes('الثالث')) return 3;
+    if (t.includes('الرابعه') || t.includes('الرابع')) return 4;
+    if (t.includes('الخامسه') || t.includes('الخامس')) return 5;
+    if (t.includes('السادسه') || t.includes('السادس')) return 6;
+    if (t.includes('السابعه') || t.includes('السابع')) return 7;
+    if (t.includes('الثامنه') || t.includes('الثامن')) return 8;
+    return fallback;
+  };
+
   const processPackage = (pkg: Record<string, unknown>, defaultIndex: number) => {
-    const pkgSemester = normalizeSemester(pkg.semester);
-    const pkgGrade = String(pkg.grade ?? '');
-    const pkgStage = pkg.stage;
-    const pkgSubject = String(pkg.subject ?? '');
+    const pkgSemester = normalizeSemester(pkg.semester ?? pkg.term ?? pkg['الفصل']);
+    const pkgGrade = pickString(pkg, ['grade', 'gradeLevel', 'class', 'الصف']);
+    const pkgStage = pkg.stage ?? pkg['المرحلة'];
+    const pkgSubject = pickString(pkg, ['subject', 'course', 'material', 'المادة']);
 
     // Case A: Package has `units: [...]`
     if (Array.isArray(pkg.units)) {
       pkg.units.forEach((unitRaw, uIdx) => {
         if (!unitRaw || typeof unitRaw !== 'object') return;
         const unit = unitRaw as Record<string, unknown>;
-        const unitSemester = unit.semester !== undefined ? normalizeSemester(unit.semester) : pkgSemester;
-        const unitGrade = String(unit.grade ?? pkgGrade);
+        const unitSemester =
+          unit.semester !== undefined ? normalizeSemester(unit.semester) : pkgSemester;
+        const unitGrade = pickString(unit, ['grade', 'gradeLevel', 'class', 'الصف']) || pkgGrade;
         const unitStage = unit.stage ?? pkgStage;
-        const unitSubject = String(unit.subject ?? pkgSubject);
-        const unitOrder = Number(unit.unitOrder ?? unit.unitNumber ?? unit.order ?? uIdx + 1);
-        const unitTitle = String(unit.unitTitle ?? unit.title ?? `الوحدة ${unitOrder}`);
+        const unitSubject = pickString(unit, ['subject', 'course', 'المادة']) || pkgSubject;
+        const rawUnitTitle = pickString(unit, [
+          'unitTitle',
+          'unit_title',
+          'unitName',
+          'unit_name',
+          'unit',
+          'chapterTitle',
+          'chapter',
+          'section',
+          'title',
+          'الوحدة',
+        ]);
+        const unitOrder = pickPositiveInt(
+          unit,
+          ['unitOrder', 'unit_order', 'unitNumber', 'unit_number', 'order', 'رقم_الوحدة'],
+          rawUnitTitle ? inferUnitOrderFromTitle(rawUnitTitle, uIdx + 1) : uIdx + 1
+        );
+        const unitTitle = rawUnitTitle || `الوحدة ${unitOrder}`;
 
         if (Array.isArray(unit.lessons)) {
           unit.lessons.forEach((lessonRaw, lIdx) => {
             if (!lessonRaw || typeof lessonRaw !== 'object') return;
             const lesson = lessonRaw as Record<string, unknown>;
-            const lessonOrder = Number(lesson.lessonOrder ?? lesson.lessonNumber ?? lesson.order ?? lIdx + 1);
-            const lessonTitle = String(lesson.lessonTitle ?? lesson.title ?? `الدرس ${lessonOrder}`);
+            const lessonUnitTitle = pickString(lesson, [
+              'unitTitle',
+              'unit_title',
+              'unitName',
+              'unit_name',
+              'unit',
+              'chapter',
+              'الوحدة',
+            ]);
+            const resolvedUnitTitle = lessonUnitTitle || unitTitle;
+            const resolvedUnitOrder = pickPositiveInt(
+              lesson,
+              ['unitOrder', 'unit_order', 'unitNumber', 'unit_number'],
+              lessonUnitTitle ? inferUnitOrderFromTitle(lessonUnitTitle, unitOrder) : unitOrder
+            );
+            const lessonOrder = pickPositiveInt(
+              lesson,
+              ['lessonOrder', 'lesson_order', 'lessonNumber', 'lesson_number', 'order', 'رقم_الدرس'],
+              lIdx + 1
+            );
+            const lessonTitle =
+              pickString(lesson, ['lessonTitle', 'lesson_title', 'lessonName', 'lesson_name', 'title', 'lesson', 'الدرس']) ||
+              `الدرس ${lessonOrder}`;
             pushLesson({
-              semester: lesson.semester !== undefined ? normalizeSemester(lesson.semester) : unitSemester,
+              semester:
+                lesson.semester !== undefined ? normalizeSemester(lesson.semester) : unitSemester,
               stage: lesson.stage ?? unitStage,
-              grade: String(lesson.grade ?? unitGrade),
-              subject: String(lesson.subject ?? unitSubject),
-              unitOrder,
-              unitTitle,
+              grade: pickString(lesson, ['grade', 'الصف']) || unitGrade,
+              subject: pickString(lesson, ['subject', 'المادة']) || unitSubject,
+              unitOrder: resolvedUnitOrder,
+              unitTitle: resolvedUnitTitle,
               lessonOrder,
               lessonTitle,
               rawQuestions: lesson.questions,
@@ -370,22 +453,60 @@ export function parseQuizJsonInput(rawJsonText: string): QuizJsonParseResult {
       return;
     }
 
-    // Case B: Package directly has `lessons: [...]` with `unitTitle`
+    // Case B: Package directly has `lessons: [...]` (supports per-lesson unitTitle)
     if (Array.isArray(pkg.lessons)) {
-      const unitOrder = Number(pkg.unitOrder ?? pkg.unitNumber ?? pkg.order ?? defaultIndex + 1);
-      const unitTitle = String(pkg.unitTitle ?? pkg.title ?? `الوحدة ${unitOrder}`);
+      const pkgRawUnitTitle = pickString(pkg, [
+        'unitTitle',
+        'unit_title',
+        'unitName',
+        'unit_name',
+        'unit',
+        'chapterTitle',
+        'chapter',
+        'title',
+        'الوحدة',
+      ]);
+      const pkgUnitOrder = pickPositiveInt(
+        pkg,
+        ['unitOrder', 'unit_order', 'unitNumber', 'unit_number', 'order', 'رقم_الوحدة'],
+        pkgRawUnitTitle ? inferUnitOrderFromTitle(pkgRawUnitTitle, defaultIndex + 1) : defaultIndex + 1
+      );
+      const pkgUnitTitle = pkgRawUnitTitle || 'دروس عامة';
+
       pkg.lessons.forEach((lessonRaw, lIdx) => {
         if (!lessonRaw || typeof lessonRaw !== 'object') return;
         const lesson = lessonRaw as Record<string, unknown>;
-        const lessonOrder = Number(lesson.lessonOrder ?? lesson.lessonNumber ?? lesson.order ?? lIdx + 1);
-        const lessonTitle = String(lesson.lessonTitle ?? lesson.title ?? `الدرس ${lessonOrder}`);
+        const lessonUnitTitle = pickString(lesson, [
+          'unitTitle',
+          'unit_title',
+          'unitName',
+          'unit_name',
+          'unit',
+          'chapter',
+          'الوحدة',
+        ]);
+        const resolvedUnitTitle = lessonUnitTitle || pkgUnitTitle;
+        const resolvedUnitOrder = pickPositiveInt(
+          lesson,
+          ['unitOrder', 'unit_order', 'unitNumber', 'unit_number'],
+          lessonUnitTitle ? inferUnitOrderFromTitle(lessonUnitTitle, pkgUnitOrder) : pkgUnitOrder
+        );
+        const lessonOrder = pickPositiveInt(
+          lesson,
+          ['lessonOrder', 'lesson_order', 'lessonNumber', 'lesson_number', 'order', 'رقم_الدرس'],
+          lIdx + 1
+        );
+        const lessonTitle =
+          pickString(lesson, ['lessonTitle', 'lesson_title', 'lessonName', 'lesson_name', 'title', 'lesson', 'الدرس']) ||
+          `الدرس ${lessonOrder}`;
         pushLesson({
-          semester: lesson.semester !== undefined ? normalizeSemester(lesson.semester) : pkgSemester,
+          semester:
+            lesson.semester !== undefined ? normalizeSemester(lesson.semester) : pkgSemester,
           stage: lesson.stage ?? pkgStage,
-          grade: String(lesson.grade ?? pkgGrade),
-          subject: String(lesson.subject ?? pkgSubject),
-          unitOrder: Number(lesson.unitOrder ?? lesson.unitNumber ?? unitOrder),
-          unitTitle: String(lesson.unitTitle ?? unitTitle),
+          grade: pickString(lesson, ['grade', 'الصف']) || pkgGrade,
+          subject: pickString(lesson, ['subject', 'المادة']) || pkgSubject,
+          unitOrder: resolvedUnitOrder,
+          unitTitle: resolvedUnitTitle,
           lessonOrder,
           lessonTitle,
           rawQuestions: lesson.questions,
@@ -396,15 +517,36 @@ export function parseQuizJsonInput(rawJsonText: string): QuizJsonParseResult {
 
     // Case C: Single flat lesson object
     if (Array.isArray(pkg.questions)) {
+      const flatUnitTitle = pickString(pkg, [
+        'unitTitle',
+        'unit_title',
+        'unitName',
+        'unit_name',
+        'unit',
+        'chapterTitle',
+        'chapter',
+        'الوحدة',
+      ]);
+      const flatUnitOrder = pickPositiveInt(
+        pkg,
+        ['unitOrder', 'unit_order', 'unitNumber', 'unit_number', 'رقم_الوحدة'],
+        flatUnitTitle ? inferUnitOrderFromTitle(flatUnitTitle, 1) : 1
+      );
       pushLesson({
         semester: pkgSemester,
         stage: pkgStage,
         grade: pkgGrade,
         subject: pkgSubject,
-        unitOrder: Number(pkg.unitOrder ?? pkg.unitNumber ?? 1),
-        unitTitle: String(pkg.unitTitle ?? 'الوحدة الأولى'),
-        lessonOrder: Number(pkg.lessonOrder ?? pkg.lessonNumber ?? pkg.order ?? defaultIndex + 1),
-        lessonTitle: String(pkg.lessonTitle ?? pkg.title ?? `الدرس ${defaultIndex + 1}`),
+        unitOrder: flatUnitOrder,
+        unitTitle: flatUnitTitle || 'دروس عامة',
+        lessonOrder: pickPositiveInt(
+          pkg,
+          ['lessonOrder', 'lesson_order', 'lessonNumber', 'lesson_number', 'order', 'رقم_الدرس'],
+          defaultIndex + 1
+        ),
+        lessonTitle:
+          pickString(pkg, ['lessonTitle', 'lesson_title', 'lessonName', 'lesson_name', 'title', 'lesson', 'الدرس']) ||
+          `الدرس ${defaultIndex + 1}`,
         rawQuestions: pkg.questions,
       });
       return;

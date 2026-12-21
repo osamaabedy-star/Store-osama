@@ -506,17 +506,12 @@ export function QuizExamModal({
 
           <main className="flex-1 overflow-y-auto px-4 sm:px-6 py-6 sm:py-10">
             <div className="max-w-2xl mx-auto space-y-5">
-              {(currentQuestion.skill || currentQuestion.isNafis || cleanedStudentName) && (
+              {(currentQuestion.skill || cleanedStudentName) && (
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
                     {currentQuestion.skill && (
                       <span className="px-2.5 py-0.5 rounded-md bg-white border border-[#E5E3DC] text-[#5C5A54]">
                         {currentQuestion.skill}
-                      </span>
-                    )}
-                    {currentQuestion.isNafis && (
-                      <span className="px-2.5 py-0.5 rounded-md bg-[#0F5C4D]/10 text-[#0F5C4D]">
-                        نافس
                       </span>
                     )}
                   </div>
@@ -745,7 +740,9 @@ export function QuizExamModal({
                           <div className="text-xs sm:text-sm font-extrabold text-[#141413]">
                             {row.lessonTitle}
                           </div>
-                          <div className="text-[11px] text-[#5C5A54]">{row.unitTitle}</div>
+                          {new Set(summary.lessonRows.map((r) => r.unitTitle)).size > 1 && (
+                            <div className="text-[11px] text-[#5C5A54]">{row.unitTitle}</div>
+                          )}
                         </div>
 
                         <div className="flex items-center gap-2 shrink-0">

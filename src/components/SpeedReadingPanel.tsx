@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeft,
+  ArrowRight,
   Award,
   BookOpen,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
-  Gauge,
   Layers,
   Link2,
   Lock,
@@ -13,7 +16,7 @@ import {
   Play,
   RotateCcw,
   Sparkles,
-  Type,
+  X,
   XCircle,
 } from 'lucide-react';
 import {
@@ -60,7 +63,8 @@ const DEMO_SPEED_READING_LESSONS: SpeedReadingLesson[] = [
         ],
         correctIndex: 1,
         skill: 'الفكرة الرئيسة',
-        explanation: 'ذكر النص أن القراءة السريعة تساعد الطالب على فهم الدروس في وقت أقل مع التركيز والاستيعاب.',
+        explanation:
+          'ذكر النص أن القراءة السريعة تساعد الطالب على فهم الدروس في وقت أقل مع التركيز والاستيعاب.',
       },
       {
         prompt: 'بماذا نصح النص الطالب لتطوير سرعة قراءته؟',
@@ -117,20 +121,24 @@ interface SpeedReadingPanelProps {
 
 type ReadingMode = 'timed' | 'guided';
 type ReadingStep = 'index' | 'read' | 'quiz' | 'report';
-type FontScale = 'sm' | 'md' | 'lg';
+type FontScale = 'md' | 'lg' | 'xl';
 type GuidedPace = 'slow' | 'medium' | 'fast';
 
+const OPTION_LETTERS = ['أ', 'ب', 'ج', 'د', 'هـ', 'و'];
+
 const PACE_WPM_MAP: Record<GuidedPace, { label: string; wpm: number }> = {
-  slow: { label: 'بطيء (70 ك/د)', wpm: 70 },
-  medium: { label: 'متوسط (115 ك/د)', wpm: 115 },
-  fast: { label: 'سريع (165 ك/د)', wpm: 165 },
+  slow: { label: 'بطيء', wpm: 70 },
+  medium: { label: 'متوسط', wpm: 115 },
+  fast: { label: 'سريع', wpm: 165 },
 };
 
 const FONT_CLASS_MAP: Record<FontScale, string> = {
-  sm: 'text-sm sm:text-base leading-8',
-  md: 'text-base sm:text-lg leading-9',
-  lg: 'text-lg sm:text-xl leading-10',
+  md: 'text-lg sm:text-xl leading-[2.1]',
+  lg: 'text-xl sm:text-2xl leading-[2.15]',
+  xl: 'text-2xl sm:text-[28px] leading-[2.2]',
 };
+
+const FONT_ORDER: FontScale[] = ['md', 'lg', 'xl'];
 
 export function SpeedReadingPanel({
   lessons,
@@ -162,6 +170,8 @@ export function SpeedReadingPanel({
   const [fontScale, setFontScale] = useState<FontScale>('md');
   const [guidedPace, setGuidedPace] = useState<GuidedPace>('medium');
   const [copiedId, setCopiedId] = useState<string>('');
+  const [confirmExit, setConfirmExit] = useState(false);
+  const [showReview, setShowReview] = useState(false);
   const deepLinkHandledRef = useRef(false);
 
   // Timed reading state
@@ -176,10 +186,33 @@ export function SpeedReadingPanel({
   // Comprehension quiz state
   const [currentQIdx, setCurrentQIdx] = useState(0);
   const [answers, setAnswers] = useState<Record<number, number>>({});
-  const [previousBestSnapshot, setPreviousBestSnapshot] = useState<SpeedReadingProgressRecord | null>(
-    null
-  );
+  const [previousBestSnapshot, setPreviousBestSnapshot] =
+    useState<SpeedReadingProgressRecord | null>(null);
   const lastSavedKeyRef = useRef<string>('');
+
+  const isModalOpen = step !== 'index' && activeLessonId !== null;
+
+  // Lock page scroll and allow safe Escape when full-screen reading popup is open
+  useEffect(() => {
+    if (!isModalOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (step === 'report') {
+          closeModal();
+        } else {
+          setConfirmExit(true);
+        }
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isModalOpen, step]);
 
   const handleCopyReadingLink = async (lessonId: string) => {
     if (typeof window === 'undefined') return;
@@ -248,7 +281,13 @@ export function SpeedReadingPanel({
             normalizeGradeLabel(item.grade) === normGrade &&
             item.subject === l.subject
         ).length;
-        list.push({ semester: l.semester, stage: l.stage, grade: normGrade, subject: l.subject, count });
+        list.push({
+          semester: l.semester,
+          stage: l.stage,
+          grade: normGrade,
+          subject: l.subject,
+          count,
+        });
       }
     }
     return list.slice(0, 6);
@@ -291,7 +330,16 @@ export function SpeedReadingPanel({
     return () => window.clearInterval(id);
   }, [guidedPace, guidedRunning, mode, passageWords.length, step]);
 
-  const startReading = (lesson: SpeedReadingLesson, nextMode: ReadingMode) => {
+  const closeModal = () => {
+    setTimerRunning(false);
+    setGuidedRunning(false);
+    setConfirmExit(false);
+    setShowReview(false);
+    setStep('index');
+    setActiveLessonId(null);
+  };
+
+  const startReading = (lesson: SpeedReadingLesson, nextMode: ReadingMode = 'timed') => {
     setActiveLessonId(lesson.id);
     setMode(nextMode);
     setAnswers({});
@@ -302,8 +350,30 @@ export function SpeedReadingPanel({
     setGuidedWordIdx(0);
     setGuidedRunning(nextMode === 'guided');
     setPreviousBestSnapshot(progressMap[lesson.id] || null);
+    setConfirmExit(false);
+    setShowReview(false);
     lastSavedKeyRef.current = '';
     setStep('read');
+  };
+
+  const toggleGuidedMode = () => {
+    if (mode === 'timed') {
+      setTimerRunning(false);
+      setMode('guided');
+      setGuidedWordIdx(0);
+      setGuidedRunning(true);
+    } else {
+      setGuidedRunning(false);
+      setMode('timed');
+      setElapsedSeconds(0);
+      setTimerRunning(true);
+    }
+  };
+
+  const cycleFontSize = (dir: 1 | -1) => {
+    const idx = FONT_ORDER.indexOf(fontScale);
+    const nextIdx = Math.max(0, Math.min(FONT_ORDER.length - 1, idx + dir));
+    setFontScale(FONT_ORDER[nextIdx]);
   };
 
   useEffect(() => {
@@ -330,9 +400,14 @@ export function SpeedReadingPanel({
     setMeasuredSeconds(finalSecs);
     setTimerRunning(false);
     setGuidedRunning(false);
-    setCurrentQIdx(0);
-    setAnswers({});
-    setStep('quiz');
+    setConfirmExit(false);
+    if (questions.length === 0) {
+      setStep('report');
+    } else {
+      setCurrentQIdx(0);
+      setAnswers({});
+      setStep('quiz');
+    }
   };
 
   const questions = activeLesson?.questions || [];
@@ -359,28 +434,32 @@ export function SpeedReadingPanel({
     const targetWpm = activeLesson.targetWpm || 110;
     const speedRatio = Math.round((wpm / targetWpm) * 100);
     const speedLabel =
-      wpm >= targetWpm ? 'سريع ومتقن' : wpm >= Math.round(targetWpm * 0.75) ? 'جيد وقريب من الهدف' : 'يحتاج تدريب إضافي';
+      wpm >= targetWpm
+        ? 'سريع وممتاز'
+        : wpm >= Math.round(targetWpm * 0.75)
+        ? 'قريب من الهدف'
+        : 'يحتاج تدريب';
 
     let correct = 0;
     for (let i = 0; i < questions.length; i++) {
       if (answers[i] === questions[i].correctIndex) correct += 1;
     }
     const total = questions.length;
-    const comprehensionPct = total > 0 ? Math.round((correct / total) * 100) : 0;
+    const comprehensionPct = total > 0 ? Math.round((correct / total) * 100) : 100;
 
     const overallLabel =
       comprehensionPct >= 80 && wpm >= targetWpm
-        ? 'ممتاز (سرعة وفهم)'
+        ? 'ممتاز في السرعة والفهم'
         : comprehensionPct >= 65
         ? 'جيد جداً'
-        : 'يحتاج مراجعة وتكرار';
+        : 'جرّب قراءة النص مرة أخرى';
 
     const advice =
       comprehensionPct >= 80 && wpm >= targetWpm
-        ? 'أداء رائع! حققت سرعة مناسبة لصفك مع استيعاب ممتاز للنص.'
+        ? 'أداء رائع! قرأت بسرعة مناسبة لصفك وفهمت النص بدقة.'
         : comprehensionPct < 65
-        ? 'ركز على فهم الفكرة الرئيسة والتفاصيل أولاً، ثم ارفع سرعتك تدريجياً.'
-        : 'فهمك للنص ممتاز! جرّب إعادة القراءة لتقترب أكثر من السرعة المستهدفة.';
+        ? 'اقرأ النص بهدوء لفهم الفكرة أولاً، ثم حاول زيادة السرعة في المرة القادمة.'
+        : 'فهمك للنص جيد! جرّب إعادة القراءة لتصل إلى السرعة المستهدفة.';
 
     return {
       wpm,
@@ -408,7 +487,14 @@ export function SpeedReadingPanel({
     );
     setProgressMap(updated);
     onProgressUpdated?.();
-  }, [activeLesson, measuredSeconds, onProgressUpdated, step, summary.comprehensionPct, summary.wpm]);
+  }, [
+    activeLesson,
+    measuredSeconds,
+    onProgressUpdated,
+    step,
+    summary.comprehensionPct,
+    summary.wpm,
+  ]);
 
   if (isClosed) {
     return (
@@ -427,567 +513,627 @@ export function SpeedReadingPanel({
   }
 
   return (
-    <div className="space-y-4">
-      {step === 'index' && (
-        <>
-          {isUsingDemo && (
-            <div className="text-[11px] text-[#5C5A54] bg-[#FAF9F6] border border-[#E5E3DC] rounded-lg px-3 py-2">
-              يظهر حالياً نص قرائي تجريبي لتجربة قياس السرعة والفهم والتقرير الجاهز حتى ترفع نصوصك من لوحة الإدارة.
-            </div>
-          )}
+    <div className="space-y-3.5">
+      {/* Simple 3-step guide for parents and students */}
+      <div className="text-xs text-[#5C5A54] bg-[#0F5C4D]/[0.05] rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+        <span className="font-semibold text-[#0A4237]">
+          ١. اضغط ابدأ القراءة · ٢. اقرأ النص واضغط أنهيت · ٣. أجب على الأسئلة وشاهد سرعتك
+        </span>
+      </div>
 
-          {loading ? (
-            <div className="space-y-3">
-              {[1, 2].map((i) => (
-                <div
-                  key={i}
-                  className="h-24 rounded-xl bg-[#FAF9F6] border border-[#E5E3DC] animate-pulse"
-                />
-              ))}
-            </div>
-          ) : groupedUnits.length === 0 ? (
-            <div className="bg-[#FAF9F6] border border-[#E5E3DC] rounded-xl p-6 text-center space-y-3">
-              <BookOpen className="w-8 h-8 text-[#8E8B82] mx-auto" />
-              <div className="text-xs sm:text-sm font-bold text-[#141413]">
-                لا توجد نصوص قراءة سريعة لـ {subject} ({grade}) في{' '}
-                {semester === 'first' ? 'الفصل الأول' : 'الفصل الثاني'} حتى الآن
-              </div>
-              {availableShortcuts.length > 0 && (
-                <div className="pt-1 space-y-2">
-                  <div className="text-[11px] text-[#5C5A54]">النصوص المتاحة حالياً:</div>
-                  <div className="flex flex-wrap items-center justify-center gap-1.5">
-                    {availableShortcuts.map((item) => (
-                      <button
-                        key={`sr-${item.semester}-${item.grade}-${item.subject}`}
-                        type="button"
-                        onClick={() => onJumpToShortcut(item)}
-                        className="px-2.5 py-1.5 bg-white border border-[#E5E3DC] hover:border-[#0F5C4D] text-[#141413] text-[11px] font-semibold rounded-lg transition-colors"
-                      >
-                        {item.subject} · {item.grade.replace('الصف ', '')} ({item.count})
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {groupedUnits.map((unit) => (
-                <div
-                  key={`sr-${unit.unitOrder}-${unit.unitTitle}`}
-                  className="border border-[#E5E3DC] rounded-xl overflow-hidden bg-[#FAF9F6]"
-                >
-                  <div className="px-3.5 py-2.5 bg-white border-b border-[#E5E3DC] flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <Layers className="w-4 h-4 text-[#0F5C4D] shrink-0" />
-                      <h3 className="text-xs sm:text-sm font-extrabold text-[#141413] truncate">
-                        {unit.unitTitle}
-                      </h3>
-                    </div>
-                    <span className="text-[11px] font-semibold text-[#5C5A54] font-mono-num shrink-0">
-                      {unit.lessons.length} {unit.lessons.length === 1 ? 'نص' : 'نصوص'}
-                    </span>
-                  </div>
-
-                  <div className="divide-y divide-[#E5E3DC]/70">
-                    {unit.lessons.map((lesson) => {
-                      const record = progressMap[lesson.id];
-                      return (
-                        <div
-                          key={lesson.id}
-                          className="px-3.5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 bg-[#FAF9F6] hover:bg-white transition-colors"
-                        >
-                          <div className="min-w-0 flex-1 space-y-0.5">
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="text-xs sm:text-sm font-bold text-[#141413]">
-                                <span className="text-[#0F5C4D] font-mono-num ml-1">
-                                  {lesson.lessonOrder}.
-                                </span>
-                                {lesson.lessonTitle}
-                              </span>
-                              {record && (
-                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#0F5C4D]/10 text-[#0F5C4D] text-[10px] font-bold font-mono-num">
-                                  <CheckCircle2 className="w-3 h-3" />
-                                  {record.bestWpm} ك/د · {record.bestComprehensionPct}%
-                                </span>
-                              )}
-                            </div>
-                            <div className="text-[11px] text-[#5C5A54] font-mono-num">
-                              {lesson.wordCount} كلمة · الهدف {lesson.targetWpm} كلمة/دقيقة ·{' '}
-                              {lesson.questionCount} أسئلة فهم
-                            </div>
-                          </div>
-
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            {!isUsingDemo && (
-                              <button
-                                type="button"
-                                onClick={() => handleCopyReadingLink(lesson.id)}
-                                title="نسخ رابط نص القراءة"
-                                aria-label="نسخ رابط نص القراءة"
-                                className={`p-1.5 rounded-lg border transition-colors ${
-                                  copiedId === lesson.id
-                                    ? 'bg-[#0F5C4D]/10 border-[#0F5C4D]/30 text-[#0F5C4D]'
-                                    : 'bg-white border-[#E5E3DC] text-[#5C5A54] hover:text-[#141413]'
-                                }`}
-                              >
-                                {copiedId === lesson.id ? (
-                                  <Check className="w-3.5 h-3.5" />
-                                ) : (
-                                  <Link2 className="w-3.5 h-3.5" />
-                                )}
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => startReading(lesson, 'timed')}
-                              className="inline-flex items-center gap-1 px-3 py-1.5 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-[11px] sm:text-xs font-bold rounded-lg transition-colors whitespace-nowrap"
-                            >
-                              <Gauge className="w-3.5 h-3.5" />
-                              <span>قياس السرعة</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => startReading(lesson, 'guided')}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-white border border-[#E5E3DC] hover:border-[#0F5C4D] text-[#141413] text-[11px] sm:text-xs font-semibold rounded-lg transition-colors whitespace-nowrap"
-                            >
-                              <Sparkles className="w-3.5 h-3.5 text-[#0F5C4D]" />
-                              <span>تدريب متدرج</span>
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </>
-      )}
-
-      {step === 'read' && activeLesson && (
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#E5E3DC]">
-            <div className="min-w-0">
-              <div className="text-xs sm:text-sm font-extrabold text-[#141413] truncate">
-                {activeLesson.lessonTitle}
-              </div>
-              <div className="text-[11px] text-[#5C5A54] font-mono-num">
-                {activeLesson.wordCount} كلمة · الهدف: {activeLesson.targetWpm} كلمة/دقيقة
-              </div>
-            </div>
-
-            <div className="flex items-center gap-1.5 flex-wrap">
-              {/* Font size toggle */}
-              <div className="inline-flex items-center bg-[#FAF9F6] border border-[#E5E3DC] rounded-lg p-0.5">
-                <Type className="w-3.5 h-3.5 text-[#5C5A54] mx-1" />
-                {(['sm', 'md', 'lg'] as FontScale[]).map((sz) => (
-                  <button
-                    key={sz}
-                    type="button"
-                    onClick={() => setFontScale(sz)}
-                    className={`px-2 py-0.5 text-[10px] font-bold rounded-md transition-colors ${
-                      fontScale === sz
-                        ? 'bg-white text-[#0F5C4D] shadow-sm'
-                        : 'text-[#5C5A54] hover:text-[#141413]'
-                    }`}
-                  >
-                    {sz === 'sm' ? 'عادي' : sz === 'md' ? 'كبير' : 'أكبر'}
-                  </button>
-                ))}
-              </div>
-
-              {mode === 'timed' && (
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-[#0F5C4D]/10 text-[#0F5C4D] rounded-lg text-xs font-extrabold font-mono-num">
-                  <Clock className="w-3.5 h-3.5" />
-                  <span>{formatDurationArabic(elapsedSeconds)}</span>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Mode bar */}
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="inline-flex bg-[#FAF9F6] border border-[#E5E3DC] rounded-lg p-0.5 text-[11px] font-bold">
-              <button
-                type="button"
-                onClick={() => startReading(activeLesson, 'timed')}
-                className={`px-3 py-1 rounded-md transition-colors ${
-                  mode === 'timed'
-                    ? 'bg-white text-[#0F5C4D] shadow-sm'
-                    : 'text-[#5C5A54] hover:text-[#141413]'
-                }`}
-              >
-                قياس السرعة
-              </button>
-              <button
-                type="button"
-                onClick={() => startReading(activeLesson, 'guided')}
-                className={`px-3 py-1 rounded-md transition-colors ${
-                  mode === 'guided'
-                    ? 'bg-white text-[#0F5C4D] shadow-sm'
-                    : 'text-[#5C5A54] hover:text-[#141413]'
-                }`}
-              >
-                تدريب متدرج
-              </button>
-            </div>
-
-            {mode === 'guided' && (
-              <div className="flex items-center gap-1.5 flex-wrap">
-                {(['slow', 'medium', 'fast'] as GuidedPace[]).map((p) => (
-                  <button
-                    key={p}
-                    type="button"
-                    onClick={() => setGuidedPace(p)}
-                    className={`px-2 py-1 text-[10px] font-bold rounded-md border transition-colors ${
-                      guidedPace === p
-                        ? 'bg-[#0F5C4D] text-white border-[#0F5C4D]'
-                        : 'bg-white text-[#5C5A54] border-[#E5E3DC]'
-                    }`}
-                  >
-                    {PACE_WPM_MAP[p].label}
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  onClick={() => setGuidedRunning((r) => !r)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#141413] text-white text-[10px] font-bold rounded-md"
-                >
-                  {guidedRunning ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
-                  <span>{guidedRunning ? 'إيقاف' : 'تشغيل'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setGuidedWordIdx(0);
-                    setGuidedRunning(true);
-                  }}
-                  className="p-1 bg-[#FAF9F6] border border-[#E5E3DC] rounded-md text-[#141413]"
-                  title="إعادة من البداية"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            )}
-          </div>
-
-          {/* Reading Surface */}
-          <div
-            className={`bg-[#FAF9F6] border border-[#E5E3DC] rounded-2xl p-5 sm:p-6 text-[#141413] ${FONT_CLASS_MAP[fontScale]}`}
-          >
-            {mode === 'timed' ? (
-              <p className="whitespace-pre-line">{activeLesson.passage}</p>
-            ) : (
-              <p className="flex flex-wrap gap-x-1.5 gap-y-2">
-                {passageWords.map((word, idx) => {
-                  const isCurrent = idx === guidedWordIdx;
-                  const isPast = idx < guidedWordIdx;
-                  return (
-                    <span
-                      key={idx}
-                      className={`px-1 rounded transition-colors ${
-                        isCurrent
-                          ? 'bg-[#0F5C4D] text-white font-bold'
-                          : isPast
-                          ? 'text-[#141413]'
-                          : 'text-[#C8C5BC]'
-                      }`}
-                    >
-                      {word}
-                    </span>
-                  );
-                })}
-              </p>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setTimerRunning(false);
-                setGuidedRunning(false);
-                setStep('index');
-              }}
-              className="px-3 py-2 text-xs font-semibold text-[#5C5A54] hover:text-[#141413] rounded-lg transition-colors"
-            >
-              العودة للنصوص
-            </button>
-
-            <button
-              type="button"
-              onClick={finishReadingAndStartQuiz}
-              className="inline-flex items-center gap-1.5 px-5 py-2.5 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs sm:text-sm font-bold rounded-xl transition-colors"
-            >
-              <CheckCircle2 className="w-4 h-4" />
-              <span>أنهيت القراءة ← أسئلة الفهم</span>
-            </button>
-          </div>
+      {isUsingDemo && (
+        <div className="text-[11px] text-[#5C5A54] bg-[#FAF9F6] border border-[#E5E3DC] rounded-lg px-3 py-2">
+          يظهر حالياً نص تجريبي للتجربة السريعة حتى تضيف نصوصك من لوحة الإدارة.
         </div>
       )}
 
-      {step === 'quiz' && activeLesson && currentQuestion && (
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="font-bold text-[#141413]">
-              أسئلة الفهم · <span className="text-[#0F5C4D]">{activeLesson.lessonTitle}</span>
-            </div>
-            <div className="flex items-center gap-2 font-mono-num">
-              <span className="px-2 py-0.5 bg-[#0F5C4D]/10 text-[#0F5C4D] rounded-md font-bold">
-                سرعتك: {summary.wpm} ك/د
-              </span>
-              <span className="text-[#5C5A54] font-semibold">
-                {currentQIdx + 1} / {questions.length}
-              </span>
-            </div>
-          </div>
-
-          <div className="w-full h-1.5 bg-[#F2EFE9] rounded-full overflow-hidden">
+      {loading ? (
+        <div className="space-y-3">
+          {[1, 2].map((i) => (
             <div
-              className="h-full bg-[#0F5C4D] rounded-full transition-all duration-200"
-              style={{ width: `${((currentQIdx + 1) / questions.length) * 100}%` }}
+              key={i}
+              className="h-20 rounded-xl bg-[#FAF9F6] border border-[#E5E3DC] animate-pulse"
             />
+          ))}
+        </div>
+      ) : groupedUnits.length === 0 ? (
+        <div className="bg-[#FAF9F6] border border-[#E5E3DC] rounded-xl p-6 text-center space-y-3">
+          <BookOpen className="w-8 h-8 text-[#8E8B82] mx-auto" />
+          <div className="text-xs sm:text-sm font-bold text-[#141413]">
+            لا توجد نصوص قراءة سريعة لـ {subject} ({grade}) في{' '}
+            {semester === 'first' ? 'الفصل الأول' : 'الفصل الثاني'} حتى الآن
           </div>
-
-          <div className="bg-[#FAF9F6] border border-[#E5E3DC] rounded-xl p-4 space-y-3">
-            <h3 className="text-sm sm:text-base font-bold text-[#141413] leading-relaxed">
-              {currentQuestion.prompt}
-            </h3>
-
-            <div className="space-y-2">
-              {currentQuestion.options.map((opt, idx) => {
-                const isChosen = selectedAnswer === idx;
-                return (
+          {availableShortcuts.length > 0 && (
+            <div className="pt-1 space-y-2">
+              <div className="text-[11px] text-[#5C5A54]">النصوص المتاحة حالياً:</div>
+              <div className="flex flex-wrap items-center justify-center gap-1.5">
+                {availableShortcuts.map((item) => (
                   <button
-                    key={idx}
+                    key={`sr-${item.semester}-${item.grade}-${item.subject}`}
                     type="button"
-                    onClick={() => setAnswers((prev) => ({ ...prev, [currentQIdx]: idx }))}
-                    className={`w-full text-right px-3.5 py-2.5 rounded-xl border text-xs sm:text-sm font-semibold transition-colors flex items-center justify-between gap-2 ${
-                      isChosen
-                        ? 'bg-[#0F5C4D]/10 border-[#0F5C4D] text-[#0F5C4D]'
-                        : 'bg-white border-[#E5E3DC] hover:border-[#0F5C4D]/40 text-[#141413]'
-                    }`}
+                    onClick={() => onJumpToShortcut(item)}
+                    className="px-3 py-1.5 bg-white border border-[#E5E3DC] hover:border-[#0F5C4D] text-[#141413] text-xs font-semibold rounded-lg transition-colors"
                   >
-                    <span>{opt}</span>
-                    <span
-                      className={`w-4 h-4 rounded-full border shrink-0 flex items-center justify-center ${
-                        isChosen ? 'border-[#0F5C4D] bg-[#0F5C4D]' : 'border-[#D5D2C8]'
-                      }`}
-                    >
-                      {isChosen && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
-                    </span>
+                    {item.subject} · {item.grade.replace('الصف ', '')} ({item.count})
                   </button>
-                );
-              })}
+                ))}
+              </div>
             </div>
-          </div>
-
-          <div className="flex items-center justify-between gap-2">
-            <button
-              type="button"
-              onClick={() => setStep('read')}
-              className="px-3 py-2 text-xs font-semibold text-[#5C5A54] hover:text-[#141413]"
+          )}
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {groupedUnits.map((unit) => (
+            <div
+              key={`sr-${unit.unitOrder}-${unit.unitTitle}`}
+              className="border border-[#E5E3DC] rounded-xl overflow-hidden bg-white"
             >
-              إعادة قراءة النص
-            </button>
+              <div className="px-3.5 py-2.5 bg-[#FAF9F6] border-b border-[#E5E3DC] flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Layers className="w-4 h-4 text-[#0F5C4D] shrink-0" />
+                  <h3 className="text-xs sm:text-sm font-extrabold text-[#141413] truncate">
+                    {unit.unitTitle}
+                  </h3>
+                </div>
+                <span className="text-[11px] font-semibold text-[#5C5A54] font-mono-num shrink-0">
+                  {unit.lessons.length} {unit.lessons.length === 1 ? 'نص' : 'نصوص'}
+                </span>
+              </div>
 
-            <div className="flex items-center gap-2">
-              {currentQIdx > 0 && (
+              <div className="divide-y divide-[#F0EDE6]">
+                {unit.lessons.map((lesson) => {
+                  const record = progressMap[lesson.id];
+                  return (
+                    <div
+                      key={lesson.id}
+                      className="px-3.5 py-3.5 flex items-center justify-between gap-3 hover:bg-[#FAF9F6]/70 transition-colors"
+                    >
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="text-sm font-bold text-[#141413] leading-snug">
+                          <span className="text-[#0F5C4D] font-mono-num ml-1.5">
+                            {lesson.lessonOrder}.
+                          </span>
+                          {lesson.lessonTitle}
+                        </div>
+                        <div className="text-[11px] text-[#5C5A54] font-mono-num flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                          <span>{lesson.wordCount} كلمة</span>
+                          <span aria-hidden="true">·</span>
+                          <span>{lesson.questionCount} أسئلة</span>
+                          {record && (
+                            <>
+                              <span aria-hidden="true">·</span>
+                              <span className="text-[#0F5C4D] font-bold">
+                                أفضل نتيجة: {record.bestWpm} ك/د ({record.bestComprehensionPct}%)
+                              </span>
+                            </>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {!isUsingDemo && (
+                          <button
+                            type="button"
+                            onClick={() => handleCopyReadingLink(lesson.id)}
+                            title="نسخ رابط النص"
+                            aria-label="نسخ رابط النص"
+                            className={`p-2 rounded-xl border transition-colors ${
+                              copiedId === lesson.id
+                                ? 'bg-[#0F5C4D]/10 border-[#0F5C4D]/30 text-[#0F5C4D]'
+                                : 'bg-[#FAF9F6] border-[#E5E3DC] text-[#5C5A54] hover:text-[#141413]'
+                            }`}
+                          >
+                            {copiedId === lesson.id ? (
+                              <Check className="w-4 h-4" />
+                            ) : (
+                              <Link2 className="w-4 h-4" />
+                            )}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => startReading(lesson, 'timed')}
+                          className="inline-flex items-center gap-1.5 min-h-[42px] px-4 py-2 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs sm:text-sm font-bold rounded-xl transition-colors whitespace-nowrap"
+                        >
+                          <Play className="w-3.5 h-3.5 fill-current" />
+                          <span>ابدأ القراءة</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Full-Screen Distraction-Free Speed Reading Modal */}
+      {isModalOpen && activeLesson && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`القراءة السريعة: ${activeLesson.lessonTitle}`}
+          className="fixed inset-0 z-50 bg-[#FAF9F6] flex flex-col"
+        >
+          {/* Slim Top Header */}
+          <header className="shrink-0 bg-white border-b border-[#E5E3DC] px-3 sm:px-6 h-14 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              {step === 'report' ? (
                 <button
                   type="button"
-                  onClick={() => setCurrentQIdx((i) => i - 1)}
-                  className="px-3.5 py-2 bg-[#FAF9F6] border border-[#E5E3DC] text-[#141413] text-xs font-semibold rounded-xl"
+                  onClick={closeModal}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold text-[#5C5A54] hover:bg-[#FAF9F6] hover:text-[#141413] shrink-0"
                 >
-                  السابق
-                </button>
-              )}
-              {currentQIdx < questions.length - 1 ? (
-                <button
-                  type="button"
-                  disabled={selectedAnswer === undefined}
-                  onClick={() => setCurrentQIdx((i) => i + 1)}
-                  className="px-5 py-2 bg-[#0F5C4D] hover:bg-[#0A4237] disabled:opacity-45 text-white text-xs font-bold rounded-xl"
-                >
-                  السؤال التالي
+                  <X className="w-4 h-4" />
+                  <span className="hidden sm:inline">إغلاق</span>
                 </button>
               ) : (
                 <button
                   type="button"
-                  disabled={selectedAnswer === undefined}
-                  onClick={() => setStep('report')}
-                  className="px-5 py-2 bg-[#0F5C4D] hover:bg-[#0A4237] disabled:opacity-45 text-white text-xs font-bold rounded-xl"
+                  onClick={() => setConfirmExit(true)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold text-[#5C5A54] hover:bg-[#FAF9F6] hover:text-[#141413] shrink-0"
                 >
-                  عرض تقرير القراءة السريعة
+                  <X className="w-4 h-4" />
+                  <span>خروج</span>
                 </button>
               )}
-            </div>
-          </div>
-        </div>
-      )}
 
-      {step === 'report' && activeLesson && (
-        <div className="space-y-4">
-          <div className="bg-[#FAF9F6] border border-[#E5E3DC] rounded-xl p-4 sm:p-5 text-center space-y-3">
-            <div className="w-11 h-11 rounded-full bg-[#0F5C4D]/10 text-[#0F5C4D] flex items-center justify-center mx-auto">
-              <Award className="w-5 h-5" />
-            </div>
-            <div className="text-xs font-bold text-[#5C5A54]">
-              تقرير القراءة السريعة والفهم · {activeLesson.lessonTitle}
-            </div>
-
-            <div className="grid grid-cols-2 gap-2.5 max-w-md mx-auto">
-              <div className="bg-white border border-[#E5E3DC] rounded-xl p-3">
-                <div className="text-[11px] font-bold text-[#5C5A54]">سرعة القراءة</div>
-                <div className="text-2xl font-extrabold text-[#0F5C4D] font-mono-num mt-0.5">
-                  {summary.wpm}
-                </div>
-                <div className="text-[10px] text-[#5C5A54] font-mono-num">
-                  كلمة/دقيقة (الهدف {summary.targetWpm})
-                </div>
-              </div>
-
-              <div className="bg-white border border-[#E5E3DC] rounded-xl p-3">
-                <div className="text-[11px] font-bold text-[#5C5A54]">دقة الفهم</div>
-                <div className="text-2xl font-extrabold text-[#0F5C4D] font-mono-num mt-0.5">
-                  {summary.comprehensionPct}%
-                </div>
-                <div className="text-[10px] text-[#5C5A54] font-mono-num">
-                  {summary.correct} من {summary.total} صحيحة
+              <div className="min-w-0">
+                <div className="text-xs sm:text-sm font-extrabold text-[#141413] truncate">
+                  {activeLesson.lessonTitle}
                 </div>
               </div>
             </div>
 
-            <div className="text-xs sm:text-sm font-extrabold text-[#141413]">
-              التقييم العام: {summary.overallLabel} · الزمن: {formatDurationArabic(measuredSeconds)}
-            </div>
+            {/* Right-side compact controls */}
+            {step === 'read' && (
+              <div className="flex items-center gap-1.5 shrink-0">
+                {/* Simple Font Size +/- */}
+                <div className="inline-flex items-center bg-[#FAF9F6] border border-[#E5E3DC] rounded-lg overflow-hidden">
+                  <button
+                    type="button"
+                    aria-label="تصغير الخط"
+                    disabled={fontScale === 'md'}
+                    onClick={() => cycleFontSize(-1)}
+                    className="px-2 py-1.5 text-xs font-bold text-[#141413] disabled:opacity-30 hover:bg-white transition-colors"
+                  >
+                    أ-
+                  </button>
+                  <span className="w-px h-4 bg-[#E5E3DC]" aria-hidden="true" />
+                  <button
+                    type="button"
+                    aria-label="تكبير الخط"
+                    disabled={fontScale === 'xl'}
+                    onClick={() => cycleFontSize(1)}
+                    className="px-2 py-1.5 text-xs font-bold text-[#141413] disabled:opacity-30 hover:bg-white transition-colors"
+                  >
+                    أ+
+                  </button>
+                </div>
 
-            {previousBestSnapshot && (
-              <div className="text-[11px] text-[#0F5C4D] font-semibold bg-[#0F5C4D]/10 rounded-lg px-3 py-1.5 inline-block">
-                أفضل محاولة سابقة: {previousBestSnapshot.bestWpm} ك/د ·{' '}
-                {previousBestSnapshot.bestComprehensionPct}% فهم
-                {summary.wpm > previousBestSnapshot.bestWpm ? ' — تحسّن رائع في السرعة!' : ''}
-              </div>
-            )}
-
-            <p className="text-xs text-[#5C5A54] max-w-md mx-auto leading-relaxed">
-              {summary.advice}
-            </p>
-
-            {!isUsingDemo && (
-              <button
-                type="button"
-                onClick={() => handleCopyReadingLink(activeLesson.id)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-[#E5E3DC] hover:border-[#0F5C4D] text-[#141413] text-[11px] font-bold rounded-lg transition-colors"
-              >
-                {copiedId === activeLesson.id ? (
-                  <>
-                    <Check className="w-3.5 h-3.5 text-[#0F5C4D]" />
-                    <span>تم نسخ رابط النص</span>
-                  </>
-                ) : (
-                  <>
-                    <Link2 className="w-3.5 h-3.5 text-[#0F5C4D]" />
-                    <span>نسخ رابط هذا النص للمشاركة</span>
-                  </>
+                {/* Timer */}
+                {mode === 'timed' && (
+                  <div className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#0F5C4D]/10 text-[#0F5C4D] rounded-lg text-xs font-extrabold font-mono-num">
+                    <Clock className="w-3.5 h-3.5" />
+                    <span>{formatDurationArabic(elapsedSeconds)}</span>
+                  </div>
                 )}
-              </button>
+              </div>
             )}
-          </div>
 
-          {summary.comprehensionPct >= 85 && (
-            <MasteryCertificateCard
-              storeName={storeName}
-              lessonTitle={activeLesson.lessonTitle}
-              grade={activeLesson.grade}
-              subject={activeLesson.subject}
-              scorePct={summary.comprehensionPct}
-              kindLabel="تدريب القراءة السريعة"
-              extraMetricLabel={`${summary.wpm} كلمة/دقيقة`}
-            />
+            {step === 'quiz' && (
+              <div className="flex items-center gap-2 text-xs font-mono-num font-bold shrink-0">
+                <span className="text-[#0F5C4D] bg-[#0F5C4D]/10 px-2.5 py-1 rounded-lg">
+                  {summary.wpm} ك/د
+                </span>
+                <span className="text-[#5C5A54]">
+                  {currentQIdx + 1} / {questions.length}
+                </span>
+              </div>
+            )}
+
+            {step === 'report' && (
+              <span className="text-xs font-bold text-[#0F5C4D] shrink-0">نتيجة القراءة</span>
+            )}
+          </header>
+
+          {/* Inline Exit Confirmation Strip */}
+          {confirmExit && step !== 'report' && (
+            <div className="shrink-0 bg-amber-50 border-b border-amber-200 px-4 py-2.5 flex items-center justify-between gap-2 text-xs">
+              <span className="font-bold text-amber-900">هل تريد الخروج من التدريب؟</span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setConfirmExit(false)}
+                  className="px-3 py-1 bg-white border border-amber-300 text-amber-900 font-bold rounded-lg"
+                >
+                  متابعة
+                </button>
+                <button
+                  type="button"
+                  onClick={closeModal}
+                  className="px-3 py-1 bg-amber-800 text-white font-bold rounded-lg"
+                >
+                  خروج
+                </button>
+              </div>
+            </div>
           )}
 
-          <ShareReportBox
-            buildReportText={(studentName) => {
-              const lines = [
-                `تقرير قراءة سريعة وفهم — ${storeName}`,
-                ...(studentName ? [`الطالب: ${studentName}`] : []),
-                `الصف: ${activeLesson.grade} | المادة: ${activeLesson.subject}`,
-                `النص: ${activeLesson.lessonTitle}`,
-                `السرعة: ${summary.wpm} كلمة/دقيقة (الهدف: ${summary.targetWpm} — ${summary.speedLabel})`,
-                `دقة الفهم: ${summary.comprehensionPct}% (${summary.correct} من ${summary.total})`,
-                `الزمن المستغرق: ${formatDurationArabic(measuredSeconds)}`,
-                `التقييم العام: ${summary.overallLabel}`,
-              ];
-              return lines.join('\n');
-            }}
-          />
+          {/* Main Scrollable Content Area */}
+          <main className="flex-1 overflow-y-auto px-4 sm:px-6 py-5 sm:py-8">
+            {/* Step 1: Calm Distraction-Free Reading Surface */}
+            {step === 'read' && (
+              <div className="max-w-2xl mx-auto space-y-5">
+                {/* Tiny Optional Controls Strip */}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={toggleGuidedMode}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg border transition-colors ${
+                      mode === 'guided'
+                        ? 'bg-[#0F5C4D] border-[#0F5C4D] text-white'
+                        : 'bg-white border-[#E5E3DC] text-[#5C5A54] hover:text-[#141413]'
+                    }`}
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>{mode === 'guided' ? 'إيقاف التتبع التلقائي' : 'تتبع الكلمات تلقائياً'}</span>
+                  </button>
 
-          <RelatedNoteCard
-            notes={notes}
-            grade={activeLesson.grade}
-            subject={activeLesson.subject}
-            currency={currency}
-            onOpenNotePreview={onOpenNotePreview}
-            onBrowseSubjectNotes={onBrowseSubjectNotes}
-          />
-
-          <div className="space-y-2">
-            {questions.map((q, i) => {
-              const isCorrect = answers[i] === q.correctIndex;
-              return (
-                <div
-                  key={i}
-                  className="px-3.5 py-2.5 bg-[#FAF9F6] border border-[#E5E3DC] rounded-xl text-xs space-y-1"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="text-[#141413] font-bold leading-relaxed">
-                      {i + 1}. {q.prompt}
-                    </span>
-                    <span
-                      className={`inline-flex items-center gap-1 font-bold shrink-0 ${
-                        isCorrect ? 'text-[#0F5C4D]' : 'text-red-700'
-                      }`}
+                  {mode === 'timed' ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setElapsedSeconds(0);
+                        setTimerRunning(true);
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[#5C5A54] hover:text-[#141413]"
                     >
-                      {isCorrect ? (
-                        <>
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          <span>صحيح</span>
-                        </>
-                      ) : (
-                        <>
-                          <XCircle className="w-3.5 h-3.5" />
-                          <span>الصحيح: {q.options[q.correctIndex]}</span>
-                        </>
-                      )}
-                    </span>
-                  </div>
-                  {q.explanation && (
-                    <p className="text-[11px] text-[#5C5A54] leading-relaxed">{q.explanation}</p>
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>إعادة العد</span>
+                    </button>
+                  ) : (
+                    <div className="flex items-center gap-1.5">
+                      {(['slow', 'medium', 'fast'] as GuidedPace[]).map((p) => (
+                        <button
+                          key={p}
+                          type="button"
+                          onClick={() => setGuidedPace(p)}
+                          className={`px-2.5 py-1 text-xs font-bold rounded-lg border transition-colors ${
+                            guidedPace === p
+                              ? 'bg-[#0F5C4D] text-white border-[#0F5C4D]'
+                              : 'bg-white text-[#5C5A54] border-[#E5E3DC]'
+                          }`}
+                        >
+                          {PACE_WPM_MAP[p].label}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        aria-label={guidedRunning ? 'إيقاف مؤقت' : 'تشغيل'}
+                        onClick={() => setGuidedRunning((r) => !r)}
+                        className="p-1.5 bg-[#141413] text-white rounded-lg"
+                      >
+                        {guidedRunning ? (
+                          <Pause className="w-3.5 h-3.5" />
+                        ) : (
+                          <Play className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    </div>
                   )}
                 </div>
-              );
-            })}
-          </div>
 
-          <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-            <button
-              type="button"
-              onClick={() => startReading(activeLesson, mode)}
-              className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-bold rounded-xl"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>إعادة قراءة النص</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setStep('index')}
-              className="px-4 py-2 bg-[#FAF9F6] border border-[#E5E3DC] text-[#141413] text-xs font-semibold rounded-xl"
-            >
-              العودة لفهرس النصوص
-            </button>
-          </div>
+                {/* Big Comfortable Passage Card */}
+                <article
+                  className={`bg-white border border-[#E5E3DC] rounded-3xl p-6 sm:p-9 shadow-[0_2px_12px_rgba(20,20,19,0.04)] text-[#141413] font-medium ${FONT_CLASS_MAP[fontScale]}`}
+                >
+                  {mode === 'timed' ? (
+                    <p className="whitespace-pre-line">{activeLesson.passage}</p>
+                  ) : (
+                    <p className="flex flex-wrap gap-x-2 gap-y-2.5">
+                      {passageWords.map((word, idx) => {
+                        const isCurrent = idx === guidedWordIdx;
+                        const isPast = idx < guidedWordIdx;
+                        return (
+                          <span
+                            key={idx}
+                            className={`px-1 rounded-md transition-colors ${
+                              isCurrent
+                                ? 'bg-[#0F5C4D] text-white font-bold'
+                                : isPast
+                                ? 'text-[#141413]'
+                                : 'text-[#C8C5BC]'
+                            }`}
+                          >
+                            {word}
+                          </span>
+                        );
+                      })}
+                    </p>
+                  )}
+                </article>
+              </div>
+            )}
+
+            {/* Step 2: Simple One-Question-at-a-Time Quiz */}
+            {step === 'quiz' && currentQuestion && (
+              <div className="max-w-xl mx-auto space-y-5">
+                <div className="w-full h-2 bg-[#E8E4DC] rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-[#0F5C4D] rounded-full transition-all duration-200"
+                    style={{ width: `${((currentQIdx + 1) / questions.length) * 100}%` }}
+                  />
+                </div>
+
+                <div className="bg-white border border-[#E5E3DC] rounded-3xl p-5 sm:p-7 space-y-5 shadow-[0_2px_12px_rgba(20,20,19,0.04)]">
+                  <h2 className="text-base sm:text-xl font-extrabold text-[#141413] leading-relaxed">
+                    {currentQuestion.prompt}
+                  </h2>
+
+                  <div className="space-y-2.5">
+                    {currentQuestion.options.map((opt, idx) => {
+                      const isChosen = selectedAnswer === idx;
+                      return (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() => setAnswers((prev) => ({ ...prev, [currentQIdx]: idx }))}
+                          className={`w-full min-h-[52px] text-right px-4 py-3 rounded-2xl border text-sm sm:text-base font-bold transition-colors flex items-center gap-3 ${
+                            isChosen
+                              ? 'bg-[#0F5C4D]/[0.08] border-[#0F5C4D] text-[#0A4237]'
+                              : 'bg-[#FAF9F6] border-[#E5E3DC] hover:border-[#0F5C4D]/50 text-[#141413]'
+                          }`}
+                        >
+                          <span
+                            className={`w-8 h-8 rounded-xl text-xs font-extrabold flex items-center justify-center shrink-0 ${
+                              isChosen
+                                ? 'bg-[#0F5C4D] text-white'
+                                : 'bg-white border border-[#E5E3DC] text-[#5C5A54]'
+                            }`}
+                          >
+                            {OPTION_LETTERS[idx] || idx + 1}
+                          </span>
+                          <span className="flex-1 leading-snug">{opt}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Step 3: Clear, Friendly Report */}
+            {step === 'report' && (
+              <div className="max-w-xl mx-auto space-y-4">
+                <div className="bg-white border border-[#E5E3DC] rounded-3xl p-5 sm:p-7 text-center space-y-4 shadow-[0_2px_12px_rgba(20,20,19,0.04)]">
+                  <div className="w-12 h-12 rounded-full bg-[#0F5C4D]/10 text-[#0F5C4D] flex items-center justify-center mx-auto">
+                    <Award className="w-6 h-6" />
+                  </div>
+
+                  <div className="space-y-1">
+                    <h2 className="text-lg sm:text-xl font-extrabold text-[#141413]">
+                      {summary.overallLabel}
+                    </h2>
+                    <div className="text-xs text-[#5C5A54] font-mono-num">
+                      الوقت المستغرق: {formatDurationArabic(measuredSeconds)}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="bg-[#0F5C4D]/[0.06] rounded-2xl p-4 space-y-0.5">
+                      <div className="text-xs font-bold text-[#0A4237]">سرعة القراءة</div>
+                      <div className="text-3xl font-extrabold text-[#0F5C4D] font-mono-num">
+                        {summary.wpm}
+                      </div>
+                      <div className="text-[11px] text-[#5C5A54]">
+                        كلمة/دقيقة · {summary.speedLabel}
+                      </div>
+                    </div>
+
+                    <div className="bg-[#B45309]/[0.06] rounded-2xl p-4 space-y-0.5">
+                      <div className="text-xs font-bold text-[#92400E]">درجة الفهم</div>
+                      <div className="text-3xl font-extrabold text-[#B45309] font-mono-num">
+                        {summary.comprehensionPct}%
+                      </div>
+                      <div className="text-[11px] text-[#5C5A54] font-mono-num">
+                        {summary.correct} من {summary.total} صحيحة
+                      </div>
+                    </div>
+                  </div>
+
+                  {previousBestSnapshot && summary.wpm > previousBestSnapshot.bestWpm && (
+                    <div className="text-xs text-[#0F5C4D] font-bold">
+                      تحسّنت سرعتك عن أفضل محاولة سابقة ({previousBestSnapshot.bestWpm} ك/د)
+                    </div>
+                  )}
+
+                  <p className="text-xs sm:text-sm text-[#5C5A54] leading-relaxed">
+                    {summary.advice}
+                  </p>
+                </div>
+
+                {summary.comprehensionPct >= 85 && (
+                  <MasteryCertificateCard
+                    storeName={storeName}
+                    lessonTitle={activeLesson.lessonTitle}
+                    grade={activeLesson.grade}
+                    subject={activeLesson.subject}
+                    scorePct={summary.comprehensionPct}
+                    kindLabel="تدريب القراءة السريعة"
+                    extraMetricLabel={`${summary.wpm} كلمة/دقيقة`}
+                  />
+                )}
+
+                <ShareReportBox
+                  buildReportText={(studentName) => {
+                    const lines = [
+                      `تقرير قراءة سريعة وفهم — ${storeName}`,
+                      ...(studentName ? [`الطالب: ${studentName}`] : []),
+                      `الصف: ${activeLesson.grade} | المادة: ${activeLesson.subject}`,
+                      `النص: ${activeLesson.lessonTitle}`,
+                      `السرعة: ${summary.wpm} كلمة/دقيقة (${summary.speedLabel})`,
+                      `دقة الفهم: ${summary.comprehensionPct}% (${summary.correct} من ${summary.total})`,
+                      `الزمن المستغرق: ${formatDurationArabic(measuredSeconds)}`,
+                      `التقييم العام: ${summary.overallLabel}`,
+                    ];
+                    return lines.join('\n');
+                  }}
+                />
+
+                {questions.length > 0 && (
+                  <div className="bg-white border border-[#E5E3DC] rounded-2xl overflow-hidden">
+                    <button
+                      type="button"
+                      onClick={() => setShowReview((prev) => !prev)}
+                      className="w-full px-4 py-3 flex items-center justify-between text-xs sm:text-sm font-bold text-[#141413]"
+                    >
+                      <span>عرض إجاباتك والتصحيح</span>
+                      {showReview ? (
+                        <ChevronUp className="w-4 h-4 text-[#5C5A54]" />
+                      ) : (
+                        <ChevronDown className="w-4 h-4 text-[#5C5A54]" />
+                      )}
+                    </button>
+
+                    {showReview && (
+                      <div className="border-t border-[#F0EDE6] divide-y divide-[#F0EDE6]">
+                        {questions.map((q, i) => {
+                          const isCorrect = answers[i] === q.correctIndex;
+                          return (
+                            <div key={i} className="px-4 py-3 text-xs space-y-1">
+                              <div className="flex items-start justify-between gap-2">
+                                <span className="text-[#141413] font-bold leading-relaxed">
+                                  {i + 1}. {q.prompt}
+                                </span>
+                                <span
+                                  className={`inline-flex items-center gap-1 font-bold shrink-0 ${
+                                    isCorrect ? 'text-[#0F5C4D]' : 'text-red-700'
+                                  }`}
+                                >
+                                  {isCorrect ? (
+                                    <>
+                                      <CheckCircle2 className="w-3.5 h-3.5" />
+                                      <span>صحيح</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <XCircle className="w-3.5 h-3.5" />
+                                      <span>{q.options[q.correctIndex]}</span>
+                                    </>
+                                  )}
+                                </span>
+                              </div>
+                              {q.explanation && (
+                                <p className="text-[11px] text-[#5C5A54] leading-relaxed">
+                                  {q.explanation}
+                                </p>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <RelatedNoteCard
+                  notes={notes}
+                  grade={activeLesson.grade}
+                  subject={activeLesson.subject}
+                  currency={currency}
+                  onOpenNotePreview={(note) => {
+                    closeModal();
+                    onOpenNotePreview?.(note);
+                  }}
+                  onBrowseSubjectNotes={(g, s) => {
+                    closeModal();
+                    onBrowseSubjectNotes?.(g, s);
+                  }}
+                />
+              </div>
+            )}
+          </main>
+
+          {/* Sticky Bottom Action Bar */}
+          <footer className="shrink-0 bg-white border-t border-[#E5E3DC] px-4 sm:px-6 py-3">
+            <div className="max-w-2xl mx-auto flex items-center justify-between gap-3">
+              {step === 'read' && (
+                <button
+                  type="button"
+                  onClick={finishReadingAndStartQuiz}
+                  className="w-full min-h-[50px] inline-flex items-center justify-center gap-2 px-6 py-3 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-sm sm:text-base font-extrabold rounded-2xl transition-colors"
+                >
+                  <CheckCircle2 className="w-5 h-5" />
+                  <span>
+                    {questions.length > 0 ? 'أنهيت القراءة — ابدأ الأسئلة' : 'أنهيت القراءة — عرض نتيجتي'}
+                  </span>
+                </button>
+              )}
+
+              {step === 'quiz' && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (currentQIdx > 0) {
+                        setCurrentQIdx((i) => i - 1);
+                      } else {
+                        setStep('read');
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 min-h-[48px] px-4 py-2.5 bg-[#FAF9F6] border border-[#E5E3DC] text-[#141413] text-xs sm:text-sm font-bold rounded-xl shrink-0"
+                  >
+                    <ArrowRight className="w-4 h-4" />
+                    <span>{currentQIdx > 0 ? 'السابق' : 'النص'}</span>
+                  </button>
+
+                  {currentQIdx < questions.length - 1 ? (
+                    <button
+                      type="button"
+                      disabled={selectedAnswer === undefined}
+                      onClick={() => setCurrentQIdx((i) => i + 1)}
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 min-h-[48px] px-5 py-2.5 bg-[#0F5C4D] hover:bg-[#0A4237] disabled:opacity-40 text-white text-sm font-extrabold rounded-xl transition-colors"
+                    >
+                      <span>السؤال التالي</span>
+                      <ArrowLeft className="w-4 h-4" />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={selectedAnswer === undefined}
+                      onClick={() => setStep('report')}
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 min-h-[48px] px-5 py-2.5 bg-[#0F5C4D] hover:bg-[#0A4237] disabled:opacity-40 text-white text-sm font-extrabold rounded-xl transition-colors"
+                    >
+                      <CheckCircle2 className="w-4 h-4" />
+                      <span>عرض نتيجتي</span>
+                    </button>
+                  )}
+                </>
+              )}
+
+              {step === 'report' && (
+                <div className="w-full flex items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => startReading(activeLesson, mode)}
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 min-h-[48px] px-4 py-2.5 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-sm font-bold rounded-xl"
+                  >
+                    <RotateCcw className="w-4 h-4" />
+                    <span>إعادة القراءة</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={closeModal}
+                    className="flex-1 min-h-[48px] px-4 py-2.5 bg-[#FAF9F6] border border-[#E5E3DC] text-[#141413] text-sm font-bold rounded-xl"
+                  >
+                    العودة للدروس
+                  </button>
+                </div>
+              )}
+            </div>
+          </footer>
         </div>
       )}
     </div>

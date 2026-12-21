@@ -23,8 +23,10 @@ import {
   Gauge,
   Layers,
   Loader2,
+  Pencil,
   Sparkles,
   Trash2,
+  X,
 } from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import {
@@ -44,7 +46,11 @@ interface QuizAdminTabProps {
   onQuizLessonsChanged?: () => void;
 }
 
-const AI_CONVERSION_PROMPT = `حوّل محتوى الوحدات والدروس التالي إلى صيغة JSON فقط بدون أي كلام إضافي أو علامات شرح، وفق نفس الهيكل التالي تماماً (حيث correctIndex يبدأ من 0 للخيار الأول، و semester إما "الفصل الأول" أو "الفصل الثاني"، والحقول skill و difficulty ["easy" | "medium" | "hard"] و isNafis [true/false] اختيارية):
+const AI_CONVERSION_PROMPT = `حوّل محتوى الوحدات والدروس التالي إلى صيغة JSON فقط بدون أي كلام إضافي أو علامات شرح، وفق نفس الهيكل التالي تماماً.
+مهم جداً:
+1) لا تضع جميع الدروس داخل وحدة واحدة؛ قسّم كل درس داخل وحدته الحقيقية (الوحدة الأولى، الوحدة الثانية، الوحدة الثالثة... أو التهيئة والمراجعة).
+2) أعطِ كل وحدة رقمها الصحيح في unitOrder واسمها الحقيقي في unitTitle، وكل درس رقمه الصحيح في lessonOrder.
+3) correctIndex يبدأ من 0 للخيار الأول، و semester إما "الفصل الأول" أو "الفصل الثاني"، والحقول skill و difficulty ["easy" | "medium" | "hard"] اختيارية.
 
 ${QUIZ_JSON_TEMPLATE_STRING}`;
 
@@ -66,6 +72,18 @@ export function QuizAdminTab({ user, onQuizLessonsChanged }: QuizAdminTabProps) 
   const [filterSubject, setFilterSubject] = useState('الكل');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmClearAll, setConfirmClearAll] = useState(false);
+
+  // Inline unit rename state
+  const [editingUnitKey, setEditingUnitKey] = useState<string | null>(null);
+  const [editUnitTitle, setEditUnitTitle] = useState('');
+  const [editUnitOrder, setEditUnitOrder] = useState(1);
+
+  // Inline single-lesson move/edit state
+  const [editingLessonId, setEditingLessonId] = useState<string | null>(null);
+  const [editLessonUnitOrder, setEditLessonUnitOrder] = useState(1);
+  const [editLessonUnitTitle, setEditLessonUnitTitle] = useState('');
+  const [editLessonOrder, setEditLessonOrder] = useState(1);
+  const [editLessonTitle, setEditLessonTitle] = useState('');
 
   const loadQuizLessons = useCallback(async () => {
     setLoading(true);
@@ -144,9 +162,26 @@ export function QuizAdminTab({ user, onQuizLessonsChanged }: QuizAdminTabProps) 
       return a.lessonOrder - b.lessonOrder;
     });
 
-    const unitKeys = new Set(
-      lessonsList.map((l) => `${l.semester}|${l.grade}|${l.subject}|${l.unitOrder}|${l.unitTitle}`)
-    );
+    const unitMap = new Map<
+      string,
+      { key: string; unitOrder: number; unitTitle: string; count: number }
+    >();
+    for (const l of lessonsList) {
+      const uk = `${l.semester}|${l.grade}|${l.subject}|${l.unitOrder}|${l.unitTitle}`;
+      const existing = unitMap.get(uk);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        unitMap.set(uk, {
+          key: uk,
+          unitOrder: l.unitOrder,
+          unitTitle: l.unitTitle,
+          count: 1,
+        });
+      }
+    }
+    const unitBreakdown = Array.from(unitMap.values()).sort((a, b) => a.unitOrder - b.unitOrder);
+
     const groupTags = Array.from(
       new Set(
         lessonsList.map(
@@ -160,7 +195,8 @@ export function QuizAdminTab({ user, onQuizLessonsChanged }: QuizAdminTabProps) 
     return {
       lessons: lessonsList,
       errors: mergedErrors,
-      unitCount: unitKeys.size,
+      unitCount: unitBreakdown.length,
+      unitBreakdown,
       totalQuestions,
       fileSummaries,
       groupTags,
@@ -355,6 +391,66 @@ export function QuizAdminTab({ user, onQuizLessonsChanged }: QuizAdminTabProps) 
       onQuizLessonsChanged?.();
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, `quizLessons/${lesson.id}`);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleSaveUnitEdit = async (unitLessons: QuizLesson[], unitKey: string) => {
+    const cleanTitle = editUnitTitle.trim();
+    if (cleanTitle.length < 2) {
+      setErrorMsg('اكتب اسم وحدة واضح (حرفين على الأقل).');
+      return;
+    }
+    const safeOrder = Math.max(1, Math.min(100, Math.round(Number(editUnitOrder) || 1)));
+    setBusyId(unitKey);
+    setErrorMsg('');
+    try {
+      const batch = writeBatch(db);
+      for (const l of unitLessons) {
+        batch.update(doc(db, 'quizLessons', l.id), {
+          unitTitle: cleanTitle.slice(0, 140),
+          unitOrder: safeOrder,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
+      setEditingUnitKey(null);
+      setStatusMsg(`تم تحديث اسم الوحدة إلى «${cleanTitle}» (${unitLessons.length} درس).`);
+      await loadQuizLessons();
+      onQuizLessonsChanged?.();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, 'quizLessons');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleSaveLessonEdit = async (lesson: QuizLesson) => {
+    const cleanUnitTitle = editLessonUnitTitle.trim();
+    const cleanLessonTitle = editLessonTitle.trim();
+    if (cleanUnitTitle.length < 2 || cleanLessonTitle.length < 2) {
+      setErrorMsg('تأكد من كتابة اسم الوحدة واسم الدرس بشكل صحيح.');
+      return;
+    }
+    const safeUnitOrder = Math.max(1, Math.min(100, Math.round(Number(editLessonUnitOrder) || 1)));
+    const safeLessonOrder = Math.max(1, Math.min(200, Math.round(Number(editLessonOrder) || 1)));
+    setBusyId(lesson.id);
+    setErrorMsg('');
+    try {
+      await updateDoc(doc(db, 'quizLessons', lesson.id), {
+        unitOrder: safeUnitOrder,
+        unitTitle: cleanUnitTitle.slice(0, 140),
+        lessonOrder: safeLessonOrder,
+        lessonTitle: cleanLessonTitle.slice(0, 160),
+        updatedAt: serverTimestamp(),
+      });
+      setEditingLessonId(null);
+      setStatusMsg(`تم تحديث درس «${cleanLessonTitle}» ونقله إلى «${cleanUnitTitle}».`);
+      await loadQuizLessons();
+      onQuizLessonsChanged?.();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `quizLessons/${lesson.id}`);
     } finally {
       setBusyId(null);
     }
@@ -675,28 +771,52 @@ export function QuizAdminTab({ user, onQuizLessonsChanged }: QuizAdminTabProps) 
         {(jsonInput.trim().length > 0 || uploadedFiles.length > 0) && (
           <div className="space-y-2">
             {parsedPreview.lessons.length > 0 && (
-              <div className="bg-[#0F5C4D]/[0.07] border border-[#0F5C4D]/25 rounded-xl px-3.5 py-3 text-xs text-[#0F5C4D] space-y-1.5">
-                <div className="flex flex-wrap items-center justify-between gap-2 font-extrabold">
-                  <span>
-                    تم استخراج: {parsedPreview.unitCount} وحدة · {parsedPreview.lessons.length} درس ·{' '}
-                    {parsedPreview.totalQuestions} سؤال
-                  </span>
-                  <span className="text-[11px] font-bold text-[#0A4237]">
-                    {parsedPreview.lessons.filter((l) => existingIds.has(l.id)).length > 0
-                      ? `(${parsedPreview.lessons.filter((l) => existingIds.has(l.id)).length} تحديث موجود)`
-                      : 'دروس جديدة جاهزة للنشر'}
-                  </span>
-                </div>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {parsedPreview.groupTags.map((tag) => (
-                    <span
-                      key={tag}
-                      className="px-2 py-0.5 rounded-md bg-white border border-[#0F5C4D]/20 text-[11px] font-bold text-[#141413]"
-                    >
-                      {tag}
+              <div className="space-y-2">
+                <div className="bg-[#0F5C4D]/[0.07] border border-[#0F5C4D]/25 rounded-xl px-3.5 py-3 text-xs text-[#0F5C4D] space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 font-extrabold">
+                    <span>
+                      تم استخراج: {parsedPreview.unitCount} وحدة · {parsedPreview.lessons.length} درس ·{' '}
+                      {parsedPreview.totalQuestions} سؤال
                     </span>
-                  ))}
+                    <span className="text-[11px] font-bold text-[#0A4237]">
+                      {parsedPreview.lessons.filter((l) => existingIds.has(l.id)).length > 0
+                        ? `(${parsedPreview.lessons.filter((l) => existingIds.has(l.id)).length} تحديث موجود)`
+                        : 'دروس جديدة جاهزة للنشر'}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {parsedPreview.groupTags.map((tag) => (
+                      <span
+                        key={tag}
+                        className="px-2 py-0.5 rounded-md bg-white border border-[#0F5C4D]/20 text-[11px] font-bold text-[#141413]"
+                      >
+                        {tag}
+                      </span>
+                    ))}
+                  </div>
+                  {/* Unit breakdown before saving */}
+                  <div className="flex flex-wrap items-center gap-1.5 pt-1.5 border-t border-[#0F5C4D]/15">
+                    {parsedPreview.unitBreakdown.map((u) => (
+                      <span
+                        key={u.key}
+                        className="px-2 py-0.5 rounded-md bg-white/90 text-[11px] font-semibold text-[#0A4237]"
+                      >
+                        {u.unitOrder}. {u.unitTitle} ({u.count} درس)
+                      </span>
+                    ))}
+                  </div>
                 </div>
+
+                {parsedPreview.unitCount === 1 && parsedPreview.lessons.length >= 8 && (
+                  <div className="bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5 text-xs text-amber-900 flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
+                    <span className="leading-relaxed">
+                      تنبيه: تم وضع جميع الدروس ({parsedPreview.lessons.length} درس) داخل وحدة واحدة فقط
+                      (<strong>{parsedPreview.unitBreakdown[0]?.unitTitle}</strong>). تأكد من تقسيمها
+                      داخل ملف JSON أو يمكنك تعديل الوحدة ونقل الدروس بعد الحفظ بسهولة.
+                    </span>
+                  </div>
+                )}
               </div>
             )}
 
@@ -854,80 +974,227 @@ export function QuizAdminTab({ user, onQuizLessonsChanged }: QuizAdminTabProps) 
 
                 <div className="p-3 space-y-3">
                   {group.units.map((unit) => {
-                    const unitKey = `${unit.lessons[0]?.grade}-${unit.unitTitle}`;
+                    const unitKey = `${group.key}|${unit.unitOrder}|${unit.unitTitle}`;
+                    const isEditingUnit = editingUnitKey === unitKey;
+                    const existingUnitTitles = Array.from(
+                      new Set(group.units.map((u) => u.unitTitle))
+                    );
                     return (
                       <div
                         key={unitKey}
                         className="bg-white border border-[#E5E3DC] rounded-xl overflow-hidden"
                       >
-                        <div className="px-3 py-2 bg-[#FAF9F6] border-b border-[#E5E3DC] flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <Layers className="w-3.5 h-3.5 text-[#0F5C4D] shrink-0" />
-                            <span className="text-xs font-extrabold text-[#141413] truncate">
-                              {unit.unitTitle}
-                            </span>
-                          </div>
-                          <button
-                            type="button"
-                            disabled={busyId === unitKey}
-                            onClick={() => handleDeleteUnit(unit.lessons)}
-                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-700 hover:underline whitespace-nowrap shrink-0"
-                          >
-                            <Trash2 className="w-3 h-3" />
-                            <span>حذف الوحدة</span>
-                          </button>
+                        <div className="px-3 py-2 bg-[#FAF9F6] border-b border-[#E5E3DC] flex flex-wrap items-center justify-between gap-2">
+                          {isEditingUnit ? (
+                            <div className="flex flex-wrap items-center gap-1.5 flex-1">
+                              <input
+                                type="number"
+                                min={1}
+                                max={100}
+                                value={editUnitOrder}
+                                onChange={(e) => setEditUnitOrder(Number(e.target.value) || 1)}
+                                className="w-14 px-2 py-1 bg-white border border-[#0F5C4D]/40 rounded-lg text-xs font-mono-num"
+                                title="رقم الوحدة"
+                              />
+                              <input
+                                type="text"
+                                value={editUnitTitle}
+                                onChange={(e) => setEditUnitTitle(e.target.value)}
+                                placeholder="اسم الوحدة"
+                                className="flex-1 min-w-[160px] px-2.5 py-1 bg-white border border-[#0F5C4D]/40 rounded-lg text-xs font-bold"
+                              />
+                              <button
+                                type="button"
+                                disabled={busyId === unitKey}
+                                onClick={() => void handleSaveUnitEdit(unit.lessons, unitKey)}
+                                className="px-2.5 py-1 bg-[#0F5C4D] text-white text-xs font-bold rounded-lg"
+                              >
+                                حفظ
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingUnitKey(null)}
+                                className="p-1 text-[#5C5A54] hover:text-[#141413]"
+                                aria-label="إلغاء"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          ) : (
+                            <>
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <Layers className="w-3.5 h-3.5 text-[#0F5C4D] shrink-0" />
+                                <span className="text-xs font-extrabold text-[#141413] truncate">
+                                  {unit.unitOrder}. {unit.unitTitle}
+                                </span>
+                                <span className="text-[11px] text-[#5C5A54] font-mono-num shrink-0">
+                                  ({unit.lessons.length})
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-2 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingUnitKey(unitKey);
+                                    setEditUnitOrder(unit.unitOrder);
+                                    setEditUnitTitle(unit.unitTitle);
+                                  }}
+                                  className="inline-flex items-center gap-1 text-[11px] font-bold text-[#0F5C4D] hover:underline whitespace-nowrap"
+                                >
+                                  <Pencil className="w-3 h-3" />
+                                  <span>تعديل الوحدة</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busyId === unitKey}
+                                  onClick={() => handleDeleteUnit(unit.lessons)}
+                                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-700 hover:underline whitespace-nowrap"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                  <span>حذف</span>
+                                </button>
+                              </div>
+                            </>
+                          )}
                         </div>
 
                         <div className="divide-y divide-[#F2EFE9]">
-                          {unit.lessons.map((lesson) => (
-                            <div
-                              key={lesson.id}
-                              className="px-3 py-2 flex items-center justify-between gap-2 text-xs"
-                            >
-                              <div className="min-w-0 flex-1">
-                                <span className="font-bold text-[#141413]">
-                                  {lesson.lessonOrder}. {lesson.lessonTitle}
-                                </span>
-                                <span className="text-[11px] text-[#5C5A54] font-mono-num mr-2">
-                                  ({lesson.questionCount} سؤال)
-                                </span>
-                              </div>
+                          {unit.lessons.map((lesson) => {
+                            const isEditingLesson = editingLessonId === lesson.id;
+                            const listId = `unit-list-${group.key.replace(/[^a-zA-Z0-9]/g, '')}`;
+                            return (
+                              <div key={lesson.id} className="px-3 py-2 text-xs">
+                                {isEditingLesson ? (
+                                  <div className="bg-[#0F5C4D]/[0.05] rounded-lg p-2.5 space-y-2">
+                                    <div className="grid grid-cols-1 sm:grid-cols-[72px_1fr] gap-2">
+                                      <input
+                                        type="number"
+                                        min={1}
+                                        max={100}
+                                        value={editLessonUnitOrder}
+                                        onChange={(e) =>
+                                          setEditLessonUnitOrder(Number(e.target.value) || 1)
+                                        }
+                                        className="px-2 py-1.5 bg-white border border-[#E5E3DC] rounded-lg text-xs font-mono-num"
+                                        title="رقم الوحدة"
+                                      />
+                                      <input
+                                        type="text"
+                                        list={listId}
+                                        value={editLessonUnitTitle}
+                                        onChange={(e) => setEditLessonUnitTitle(e.target.value)}
+                                        placeholder="اسم الوحدة (مثال: الوحدة الثانية: البيئة والصحة)"
+                                        className="px-2.5 py-1.5 bg-white border border-[#E5E3DC] rounded-lg text-xs font-bold"
+                                      />
+                                      <datalist id={listId}>
+                                        {existingUnitTitles.map((t) => (
+                                          <option key={t} value={t} />
+                                        ))}
+                                      </datalist>
+                                    </div>
+                                    <div className="grid grid-cols-1 sm:grid-cols-[72px_1fr] gap-2">
+                                      <input
+                                        type="number"
+                                        min={1}
+                                        max={200}
+                                        value={editLessonOrder}
+                                        onChange={(e) =>
+                                          setEditLessonOrder(Number(e.target.value) || 1)
+                                        }
+                                        className="px-2 py-1.5 bg-white border border-[#E5E3DC] rounded-lg text-xs font-mono-num"
+                                        title="رقم الدرس"
+                                      />
+                                      <input
+                                        type="text"
+                                        value={editLessonTitle}
+                                        onChange={(e) => setEditLessonTitle(e.target.value)}
+                                        placeholder="اسم الدرس"
+                                        className="px-2.5 py-1.5 bg-white border border-[#E5E3DC] rounded-lg text-xs font-bold"
+                                      />
+                                    </div>
+                                    <div className="flex items-center justify-end gap-2">
+                                      <button
+                                        type="button"
+                                        onClick={() => setEditingLessonId(null)}
+                                        className="px-3 py-1 bg-white border border-[#E5E3DC] text-[#5C5A54] font-semibold rounded-lg"
+                                      >
+                                        إلغاء
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={busyId === lesson.id}
+                                        onClick={() => void handleSaveLessonEdit(lesson)}
+                                        className="px-3 py-1 bg-[#0F5C4D] text-white font-bold rounded-lg"
+                                      >
+                                        حفظ النقل
+                                      </button>
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <div className="flex items-center justify-between gap-2">
+                                    <div className="min-w-0 flex-1">
+                                      <span className="font-bold text-[#141413]">
+                                        {lesson.lessonOrder}. {lesson.lessonTitle}
+                                      </span>
+                                      <span className="text-[11px] text-[#5C5A54] font-mono-num mr-2">
+                                        ({lesson.questionCount} سؤال)
+                                      </span>
+                                    </div>
 
-                              <div className="flex items-center gap-1.5 shrink-0">
-                                <button
-                                  type="button"
-                                  disabled={busyId === lesson.id}
-                                  onClick={() => handleTogglePublished(lesson)}
-                                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold transition-colors ${
-                                    lesson.isPublished
-                                      ? 'bg-[#0F5C4D]/10 text-[#0F5C4D]'
-                                      : 'bg-[#F2EFE9] text-[#5C5A54]'
-                                  }`}
-                                >
-                                  {lesson.isPublished ? (
-                                    <>
-                                      <Eye className="w-3 h-3" />
-                                      <span>منشور</span>
-                                    </>
-                                  ) : (
-                                    <>
-                                      <EyeOff className="w-3 h-3" />
-                                      <span>مخفي</span>
-                                    </>
-                                  )}
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={busyId === lesson.id}
-                                  onClick={() => handleDeleteLesson(lesson)}
-                                  aria-label={`حذف ${lesson.lessonTitle}`}
-                                  className="p-1 text-[#8E8B82] hover:text-red-700 rounded"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
+                                    <div className="flex items-center gap-1.5 shrink-0">
+                                      <button
+                                        type="button"
+                                        disabled={busyId === lesson.id}
+                                        onClick={() => {
+                                          setEditingLessonId(lesson.id);
+                                          setEditLessonUnitOrder(lesson.unitOrder);
+                                          setEditLessonUnitTitle(lesson.unitTitle);
+                                          setEditLessonOrder(lesson.lessonOrder);
+                                          setEditLessonTitle(lesson.lessonTitle);
+                                        }}
+                                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold text-[#0F5C4D] bg-[#0F5C4D]/[0.07] hover:bg-[#0F5C4D]/15 transition-colors"
+                                        title="نقل الدرس لوحدة أخرى أو تعديل اسمه"
+                                      >
+                                        <Pencil className="w-3 h-3" />
+                                        <span className="hidden sm:inline">نقل لوحدة</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={busyId === lesson.id}
+                                        onClick={() => handleTogglePublished(lesson)}
+                                        className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold transition-colors ${
+                                          lesson.isPublished
+                                            ? 'bg-[#0F5C4D]/10 text-[#0F5C4D]'
+                                            : 'bg-[#F2EFE9] text-[#5C5A54]'
+                                        }`}
+                                      >
+                                        {lesson.isPublished ? (
+                                          <>
+                                            <Eye className="w-3 h-3" />
+                                            <span>منشور</span>
+                                          </>
+                                        ) : (
+                                          <>
+                                            <EyeOff className="w-3 h-3" />
+                                            <span>مخفي</span>
+                                          </>
+                                        )}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={busyId === lesson.id}
+                                        onClick={() => handleDeleteLesson(lesson)}
+                                        aria-label={`حذف ${lesson.lessonTitle}`}
+                                        className="p-1 text-[#8E8B82] hover:text-red-700 rounded"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                      </button>
+                                    </div>
+                                  </div>
+                                )}
                               </div>
-                            </div>
-                          ))}
+                            );
+                          })}
                         </div>
                       </div>
                     );
