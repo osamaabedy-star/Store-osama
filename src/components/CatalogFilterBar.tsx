@@ -373,29 +373,6 @@ export function CatalogFilterBar({
           <span>{hasActiveFilter ? 'عرض الكل' : 'الكل'}</span>
         </button>
 
-        {openStages.map((stage) => {
-          const active =
-            selectedStage === stage.id &&
-            selectedGrade === 'الكل' &&
-            !onlyFeatured &&
-            !onlyNafis &&
-            !onlyFree;
-          return (
-            <button
-              key={stage.id}
-              type="button"
-              onClick={() => onSelectStage(stage.id)}
-              className={`px-2.5 py-1.5 text-[11px] font-bold rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
-                active
-                  ? 'bg-[#0F5C4D] border-[#0F5C4D] text-white'
-                  : 'bg-[#FAF9F6] border-[#E5E3DC] hover:border-[#0F5C4D]/60 text-[#141413]'
-              }`}
-            >
-              {getStageShortLabel(stage.id)}
-            </button>
-          );
-        })}
-
         {hasFeaturedNotes && (
           <button
             type="button"
