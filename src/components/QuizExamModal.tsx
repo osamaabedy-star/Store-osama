@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   Clock,
   Link2,
+  MessageCircle,
   Play,
   RotateCcw,
   Timer,
@@ -96,7 +97,10 @@ export function QuizExamModal({
   onBrowseSubjectNotes,
 }: QuizExamModalProps) {
   const initialPrefs = useMemo(() => loadStudentReportPrefs(), []);
-  const [phase, setPhase] = useState<'name' | 'quiz' | 'report'>('name');
+  const hasSavedInitialName = Boolean((initialPrefs.studentName || '').trim());
+  const [phase, setPhase] = useState<'name' | 'quiz' | 'report'>(
+    hasSavedInitialName ? 'quiz' : 'name'
+  );
   const [studentName, setStudentName] = useState(initialPrefs.studentName || '');
   const [nameError, setNameError] = useState('');
   const [quizMode, setQuizMode] = useState<'practice' | 'exam'>(initialMode);
@@ -106,19 +110,23 @@ export function QuizExamModal({
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [finalSeconds, setFinalSeconds] = useState(0);
   const [confirmExit, setConfirmExit] = useState(false);
-  const [showReviewList, setShowReviewList] = useState(false);
+  const [reportTab, setReportTab] = useState<'summary' | 'certificate' | 'review'>('summary');
   const [copiedLink, setCopiedLink] = useState(false);
   const savedKeyRef = useRef('');
 
   // Reset cleanly whenever a new session is loaded inside the modal
   useEffect(() => {
-    setPhase(session.isRetryWrong && studentName.trim() ? 'quiz' : 'name');
+    const savedName = studentName.trim() || (loadStudentReportPrefs().studentName || '').trim();
+    if (savedName && !studentName.trim()) {
+      setStudentName(savedName);
+    }
+    setPhase(savedName ? 'quiz' : 'name');
     setCurrentIdx(0);
     setAnswers({});
     setElapsedSeconds(0);
     setFinalSeconds(0);
     setConfirmExit(false);
-    setShowReviewList(false);
+    setReportTab('summary');
     setNameError('');
     savedKeyRef.current = '';
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -283,7 +291,7 @@ export function QuizExamModal({
     setElapsedSeconds(0);
     setFinalSeconds(0);
     setConfirmExit(false);
-    setShowReviewList(false);
+    setReportTab('summary');
     savedKeyRef.current = '';
     setPhase('quiz');
   };
@@ -516,8 +524,15 @@ export function QuizExamModal({
                     )}
                   </div>
                   {cleanedStudentName && (
-                    <span className="text-[11px] font-bold text-[#5C5A54]">
-                      الطالب: {cleanedStudentName}
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#5C5A54]">
+                      <span>الطالب: {cleanedStudentName}</span>
+                      <button
+                        type="button"
+                        onClick={() => setPhase('name')}
+                        className="text-[#0F5C4D] hover:underline font-extrabold"
+                      >
+                        تغيير
+                      </button>
                     </span>
                   )}
                 </div>
@@ -662,276 +677,334 @@ export function QuizExamModal({
 
           <main className="flex-1 overflow-y-auto px-3 sm:px-6 py-5 sm:py-7">
             <div className="max-w-3xl mx-auto space-y-4 pb-8">
-              {/* Summary Hero Card */}
-              <div className="bg-white border border-[#E5E3DC] rounded-2xl p-5 sm:p-6 text-center space-y-2.5">
+              {/* Compact Score Hero Card with 1-Tap Actions */}
+              <div className="bg-white border border-[#E5E3DC] rounded-2xl p-5 text-center space-y-3">
                 {cleanedStudentName && (
-                  <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0F5C4D]/10 text-[#0F5C4D] text-xs sm:text-sm font-extrabold">
+                  <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0F5C4D]/10 text-[#0F5C4D] text-xs font-extrabold">
                     <User className="w-3.5 h-3.5" />
                     <span>الطالب: {cleanedStudentName}</span>
                   </div>
                 )}
 
-                <div className="text-xs font-bold text-[#5C5A54]">
-                  {session.subject} · {session.grade} · {session.semesterLabel}
+                <div className="space-y-1">
+                  <div
+                    className={`text-4xl font-extrabold font-mono-num ${
+                      summary.pct >= PASS_THRESHOLD_PCT ? 'text-[#0F5C4D]' : 'text-amber-700'
+                    }`}
+                  >
+                    {summary.pct}%
+                  </div>
+                  <div className="text-sm font-extrabold text-[#141413]">
+                    {summary.levelLabel} · {summary.correct} من {summary.total}
+                  </div>
+                  <div className="text-xs text-[#5C5A54]">
+                    {session.subject} · {session.grade} · {formatDurationArabic(finalSeconds)}
+                  </div>
                 </div>
 
-                <div
-                  className={`text-4xl font-extrabold font-mono-num ${
-                    summary.pct >= PASS_THRESHOLD_PCT ? 'text-[#0F5C4D]' : 'text-amber-700'
-                  }`}
-                >
-                  {summary.pct}%
-                </div>
+                <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                  <a
+                    href={`https://wa.me/?text=${encodeURIComponent(
+                      [
+                        `تقرير اختبار — ${storeName}`,
+                        ...(cleanedStudentName ? [`الطالب: ${cleanedStudentName}`] : []),
+                        `${session.subject} | ${session.grade}`,
+                        `النتيجة: ${summary.correct} من ${summary.total} (${summary.pct}%) — ${summary.levelLabel}`,
+                        ...summary.lessonRows.map(
+                          (r) =>
+                            `• ${r.lessonTitle}: ${r.pct}% (${r.passed ? 'متقَن' : 'مراجعة'})`
+                        ),
+                      ].join('\n')
+                    )}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 min-h-[42px] px-4 py-2 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-extrabold rounded-xl transition-colors"
+                  >
+                    <MessageCircle className="w-4 h-4" />
+                    <span>إرسال التقرير واتساب</span>
+                  </a>
 
-                <div className="text-sm font-extrabold text-[#141413]">
-                  التقدير: {summary.levelLabel} ({summary.correct} من {summary.total})
-                </div>
+                  {summary.pct >= PASS_THRESHOLD_PCT && (
+                    <button
+                      type="button"
+                      onClick={() => setReportTab('certificate')}
+                      className="inline-flex items-center gap-1.5 min-h-[42px] px-4 py-2 bg-[#FCFBF7] border border-[#B78628]/70 hover:bg-amber-50 text-[#7A5900] text-xs font-extrabold rounded-xl transition-colors"
+                    >
+                      <Award className="w-4 h-4 text-[#B78628]" />
+                      <span>عرض الشهادة</span>
+                    </button>
+                  )}
 
-                <div className="text-xs text-[#5C5A54] font-mono-num">
-                  الزمن المستغرق: {formatDurationArabic(finalSeconds)}
-                </div>
-
-                {!isUsingDemo && singleLessonId && (
-                  <div className="pt-1">
+                  {!isUsingDemo && singleLessonId && (
                     <button
                       type="button"
                       onClick={handleCopySingleLink}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] hover:border-[#0F5C4D] text-[#141413] text-[11px] font-bold rounded-lg transition-colors"
+                      className="inline-flex items-center gap-1.5 min-h-[42px] px-3 py-2 bg-[#FAF9F6] border border-[#E5E3DC] hover:border-[#0F5C4D] text-[#5C5A54] text-xs font-bold rounded-xl transition-colors"
+                      title="نسخ رابط الاختبار"
                     >
                       {copiedLink ? (
-                        <>
-                          <Check className="w-3.5 h-3.5 text-[#0F5C4D]" />
-                          <span>تم نسخ رابط الاختبار</span>
-                        </>
+                        <Check className="w-4 h-4 text-[#0F5C4D]" />
                       ) : (
-                        <>
-                          <Link2 className="w-3.5 h-3.5 text-[#0F5C4D]" />
-                          <span>نسخ رابط هذا الاختبار</span>
-                        </>
+                        <Link2 className="w-4 h-4" />
                       )}
+                      <span>{copiedLink ? 'تم النسخ' : 'الرابط'}</span>
                     </button>
-                  </div>
-                )}
+                  )}
+                </div>
               </div>
 
-              {/* Per-Lesson Breakdown */}
-              <div className="bg-white border border-[#E5E3DC] rounded-2xl p-4 sm:p-5 space-y-3">
-                <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#E5E3DC]">
-                  <h3 className="text-xs sm:text-sm font-extrabold text-[#141413]">
-                    الدرجات حسب كل درس
-                  </h3>
-                  <span className="text-[11px] font-bold text-[#5C5A54]">
-                    درجة الاجتياز: {PASS_THRESHOLD_PCT}%
-                  </span>
-                </div>
-
-                <div className="space-y-2.5">
-                  {summary.lessonRows.map((row) => (
-                    <div
-                      key={row.lessonId}
-                      className={`rounded-xl border p-3 space-y-1.5 ${
-                        row.passed
-                          ? 'bg-[#0F5C4D]/[0.04] border-[#0F5C4D]/25'
-                          : 'bg-red-50/70 border-red-200'
+              {/* Clean 3-Tab Switcher: Report / Certificate / Review */}
+              <div className="grid grid-cols-3 gap-1.5 bg-[#EAE7DF] rounded-xl p-1">
+                {(
+                  [
+                    { id: 'summary', label: 'التقرير' },
+                    { id: 'certificate', label: 'الشهادة' },
+                    { id: 'review', label: `الأسئلة (${questions.length})` },
+                  ] as const
+                ).map((t) => {
+                  const active = reportTab === t.id;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setReportTab(t.id)}
+                      className={`min-h-[40px] px-2 py-2 rounded-lg text-xs sm:text-sm font-extrabold transition-colors whitespace-nowrap ${
+                        active
+                          ? 'bg-white text-[#0F5C4D] shadow-xs'
+                          : 'text-[#5C5A54] hover:text-[#141413]'
                       }`}
                     >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="text-xs sm:text-sm font-extrabold text-[#141413]">
-                            {row.lessonTitle}
-                          </div>
-                          {new Set(summary.lessonRows.map((r) => r.unitTitle)).size > 1 && (
-                            <div className="text-[11px] text-[#5C5A54]">{row.unitTitle}</div>
-                          )}
-                        </div>
+                      {t.label}
+                    </button>
+                  );
+                })}
+              </div>
 
-                        <div className="flex items-center gap-2 shrink-0">
-                          <span className="text-xs font-extrabold font-mono-num text-[#141413]">
-                            {row.correct} / {row.total} ({row.pct}%)
+              {/* Tab 1: Report Summary */}
+              {reportTab === 'summary' && (
+                <div className="space-y-4">
+                  {/* Unpassed Lessons Review Alert */}
+                  {summary.failedLessons.length > 0 && (
+                    <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 space-y-3">
+                      <div className="flex items-start gap-2.5">
+                        <AlertTriangle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+                        <div className="space-y-1">
+                          <h4 className="text-xs sm:text-sm font-extrabold text-amber-950">
+                            راجع الدروس التالية لرفع درجتك:
+                          </h4>
+                          <p className="text-xs text-amber-900 leading-relaxed">
+                            {summary.failedLessons.map((l) => `«${l.lessonTitle}»`).join('، ')}
+                          </p>
+                        </div>
+                      </div>
+                      {failedSourceLessons.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onStartReviewLessons(failedSourceLessons, cleanedStudentName)
+                          }
+                          className="inline-flex items-center gap-1.5 min-h-[42px] px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold rounded-xl transition-colors"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          <span>
+                            إعادة اختبار الدروس غير المجتازة ({failedSourceLessons.length})
+                          </span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Per-Lesson Breakdown */}
+                  <div className="bg-white border border-[#E5E3DC] rounded-2xl p-4 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#F0EDE6]">
+                      <h3 className="text-xs sm:text-sm font-extrabold text-[#141413]">
+                        الدرجات حسب الدرس
+                      </h3>
+                      <span className="text-[11px] font-bold text-[#5C5A54]">
+                        الاجتياز: {PASS_THRESHOLD_PCT}%
+                      </span>
+                    </div>
+
+                    <div className="space-y-2">
+                      {summary.lessonRows.map((row) => (
+                        <div
+                          key={row.lessonId}
+                          className={`rounded-xl border px-3.5 py-2.5 space-y-1.5 ${
+                            row.passed
+                              ? 'bg-[#0F5C4D]/[0.04] border-[#0F5C4D]/20'
+                              : 'bg-red-50/70 border-red-200'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="text-xs sm:text-sm font-bold text-[#141413] truncate">
+                                {row.lessonTitle}
+                              </div>
+                              {new Set(summary.lessonRows.map((r) => r.unitTitle)).size > 1 && (
+                                <div className="text-[11px] text-[#5C5A54] truncate">
+                                  {row.unitTitle}
+                                </div>
+                              )}
+                            </div>
+
+                            <div className="flex items-center gap-2 shrink-0">
+                              <span className="text-xs font-extrabold font-mono-num text-[#141413]">
+                                {row.pct}%
+                              </span>
+                              <span
+                                className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold ${
+                                  row.passed
+                                    ? 'bg-[#0F5C4D] text-white'
+                                    : 'bg-red-600 text-white'
+                                }`}
+                              >
+                                {row.passed ? 'متقَن' : 'راجع'}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="w-full h-1.5 bg-white rounded-full overflow-hidden">
+                            <div
+                              className={`h-full rounded-full ${
+                                row.passed ? 'bg-[#0F5C4D]' : 'bg-red-500'
+                              }`}
+                              style={{ width: `${Math.max(4, row.pct)}%` }}
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Simplified WhatsApp Share Box (supports custom phone/copy) */}
+                  <ShareReportBox
+                    initialStudentName={cleanedStudentName}
+                    buildReportText={(nameFromBox) => {
+                      const displayName = nameFromBox || cleanedStudentName;
+                      const lines = [
+                        `تقرير اختبار إلكتروني — ${storeName}`,
+                        ...(displayName ? [`اسم الطالب: ${displayName}`] : []),
+                        `المادة: ${session.subject} | الصف: ${session.grade} | ${session.semesterLabel}`,
+                        `النتيجة الكلية: ${summary.correct} من ${summary.total} (${summary.pct}%) — ${summary.levelLabel}`,
+                        `الزمن المستغرق: ${formatDurationArabic(finalSeconds)}`,
+                        '',
+                        'الدرجات في الدروس:',
+                        ...summary.lessonRows.map(
+                          (r) =>
+                            `• ${r.lessonTitle}: ${r.correct}/${r.total} (${r.pct}%) — ${
+                              r.passed ? 'متقَن' : 'يحتاج مراجعة'
+                            }`
+                        ),
+                        ...(summary.failedLessons.length > 0
+                          ? [
+                              '',
+                              `توصية: يرجى مراجعة ${summary.failedLessons
+                                .map((r) => `«${r.lessonTitle}»`)
+                                .join('، ')}.`,
+                            ]
+                          : []),
+                      ];
+                      return lines.join('\n');
+                    }}
+                  />
+
+                  <RelatedNoteCard
+                    notes={notes}
+                    grade={session.grade}
+                    subject={session.subject}
+                    currency={currency}
+                    onOpenNotePreview={(note) => {
+                      onClose();
+                      onOpenNotePreview?.(note);
+                    }}
+                    onBrowseSubjectNotes={(g, s) => {
+                      onClose();
+                      onBrowseSubjectNotes?.(g, s);
+                    }}
+                  />
+                </div>
+              )}
+
+              {/* Tab 2: Mastery Certificate */}
+              {reportTab === 'certificate' &&
+                (summary.pct >= PASS_THRESHOLD_PCT ? (
+                  <MasteryCertificateCard
+                    storeName={storeName}
+                    lessonTitle={session.title}
+                    grade={session.grade}
+                    subject={session.subject}
+                    scorePct={summary.pct}
+                    kindLabel={session.isMultiLesson ? 'اختبار شامل' : 'اختبار إلكتروني'}
+                    initialStudentName={cleanedStudentName}
+                    onStudentNameChange={(nextName) => setStudentName(nextName)}
+                  />
+                ) : (
+                  <div className="bg-white border border-[#E5E3DC] rounded-2xl p-6 text-center space-y-3">
+                    <div className="w-12 h-12 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center mx-auto">
+                      <Award className="w-6 h-6" />
+                    </div>
+                    <h3 className="text-sm sm:text-base font-extrabold text-[#141413]">
+                      تُفتح الشهادة عند تحقيق {PASS_THRESHOLD_PCT}% فأكثر
+                    </h3>
+                    <p className="text-xs text-[#5C5A54] max-w-sm mx-auto leading-relaxed">
+                      نتيجتك الحالية {summary.pct}% — راجع الدروس ثم أعد المحاولة للحصول على شهادة
+                      الإتقان الخاصة بك.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={handleRestartSame}
+                      className="inline-flex items-center gap-1.5 min-h-[44px] px-5 py-2.5 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-extrabold rounded-xl"
+                    >
+                      <RotateCcw className="w-4 h-4" />
+                      <span>إعادة المحاولة الآن</span>
+                    </button>
+                  </div>
+                ))}
+
+              {/* Tab 3: Questions & Answers Review */}
+              {reportTab === 'review' && (
+                <div className="bg-white border border-[#E5E3DC] rounded-2xl overflow-hidden divide-y divide-[#F0EDE6]">
+                  {questions.map((q, i) => {
+                    const isCorrect = answers[i] === q.correctIndex;
+                    return (
+                      <div key={i} className="px-4 py-3 text-xs space-y-1">
+                        {session.isMultiLesson && (
+                          <div className="text-[10px] font-bold text-[#5C5A54]">
+                            {q.lessonTitle}
+                          </div>
+                        )}
+                        <div className="flex items-start justify-between gap-2">
+                          <span className="text-[#141413] font-bold leading-relaxed">
+                            {i + 1}. {q.prompt}
                           </span>
                           <span
-                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-extrabold ${
-                              row.passed
-                                ? 'bg-[#0F5C4D] text-white'
-                                : 'bg-red-600 text-white'
+                            className={`inline-flex items-center gap-1 font-bold shrink-0 ${
+                              isCorrect ? 'text-[#0F5C4D]' : 'text-red-700'
                             }`}
                           >
-                            {row.passed ? (
+                            {isCorrect ? (
                               <>
-                                <CheckCircle2 className="w-3 h-3" />
-                                <span>متقَن</span>
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                <span>صحيح</span>
                               </>
                             ) : (
                               <>
-                                <AlertTriangle className="w-3 h-3" />
-                                <span>يحتاج مراجعة</span>
+                                <XCircle className="w-3.5 h-3.5" />
+                                <span>{q.options[q.correctIndex]}</span>
                               </>
                             )}
                           </span>
                         </div>
+                        {q.explanation && (
+                          <p className="text-[11px] text-[#5C5A54] leading-relaxed">
+                            {q.explanation}
+                          </p>
+                        )}
                       </div>
-
-                      <div className="w-full h-1.5 bg-white rounded-full overflow-hidden">
-                        <div
-                          className={`h-full rounded-full ${
-                            row.passed ? 'bg-[#0F5C4D]' : 'bg-red-500'
-                          }`}
-                          style={{ width: `${Math.max(4, row.pct)}%` }}
-                        />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Unpassed Lessons Review Alert */}
-              {summary.failedLessons.length > 0 && (
-                <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 sm:p-5 space-y-3">
-                  <div className="flex items-start gap-2.5">
-                    <AlertTriangle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
-                    <div className="space-y-1">
-                      <h4 className="text-xs sm:text-sm font-extrabold text-amber-950">
-                        يُنصح بمراجعة الدروس التالية قبل الانتقال:
-                      </h4>
-                      <p className="text-xs text-amber-900 leading-relaxed">
-                        {summary.failedLessons.map((l) => `«${l.lessonTitle}»`).join('، ')} — راجع
-                        الشرح من المذكرة ثم أعد الاختبار لرفع نسبتك.
-                      </p>
-                    </div>
-                  </div>
-                  {failedSourceLessons.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onStartReviewLessons(failedSourceLessons, cleanedStudentName)
-                      }
-                      className="inline-flex items-center gap-1.5 px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold rounded-xl transition-colors"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                      <span>
-                        إعادة اختبار الدروس غير المجتازة ({failedSourceLessons.length})
-                      </span>
-                    </button>
-                  )}
+                    );
+                  })}
                 </div>
               )}
-
-              {/* Mastery Certificate when >= 85% */}
-              {summary.pct >= 85 && (
-                <MasteryCertificateCard
-                  storeName={storeName}
-                  lessonTitle={session.title}
-                  grade={session.grade}
-                  subject={session.subject}
-                  scorePct={summary.pct}
-                  kindLabel={session.isMultiLesson ? 'اختبار شامل لعدة دروس' : 'اختبار إلكتروني'}
-                />
-              )}
-
-              {/* Ready-made WhatsApp Report Sender */}
-              <ShareReportBox
-                buildReportText={(nameFromBox) => {
-                  const displayName = nameFromBox || cleanedStudentName;
-                  const lines = [
-                    `تقرير اختبار إلكتروني — ${storeName}`,
-                    ...(displayName ? [`اسم الطالب: ${displayName}`] : []),
-                    `المادة: ${session.subject} | الصف: ${session.grade} | ${session.semesterLabel}`,
-                    `النتيجة الكلية: ${summary.correct} من ${summary.total} (${summary.pct}%) — ${summary.levelLabel}`,
-                    `الزمن المستغرق: ${formatDurationArabic(finalSeconds)}`,
-                    '',
-                    'الدرجات في الدروس:',
-                    ...summary.lessonRows.map(
-                      (r) =>
-                        `• ${r.lessonTitle}: ${r.correct}/${r.total} (${r.pct}%) — ${
-                          r.passed ? 'متقَن' : 'يحتاج مراجعة'
-                        }`
-                    ),
-                    ...(summary.failedLessons.length > 0
-                      ? [
-                          '',
-                          `توصية: يرجى مراجعة ${summary.failedLessons
-                            .map((r) => `«${r.lessonTitle}»`)
-                            .join('، ')}.`,
-                        ]
-                      : []),
-                  ];
-                  return lines.join('\n');
-                }}
-              />
-
-              <RelatedNoteCard
-                notes={notes}
-                grade={session.grade}
-                subject={session.subject}
-                currency={currency}
-                onOpenNotePreview={(note) => {
-                  onClose();
-                  onOpenNotePreview?.(note);
-                }}
-                onBrowseSubjectNotes={(g, s) => {
-                  onClose();
-                  onBrowseSubjectNotes?.(g, s);
-                }}
-              />
-
-              {/* Toggleable Question-by-Question Review */}
-              <div className="bg-white border border-[#E5E3DC] rounded-2xl p-4 space-y-3">
-                <button
-                  type="button"
-                  onClick={() => setShowReviewList((v) => !v)}
-                  className="w-full flex items-center justify-between gap-2 text-xs sm:text-sm font-extrabold text-[#141413]"
-                >
-                  <span>مراجعة جميع الأسئلة والإجابات ({questions.length})</span>
-                  <span className="text-[11px] font-bold text-[#0F5C4D]">
-                    {showReviewList ? 'إخفاء' : 'عرض التفاصيل'}
-                  </span>
-                </button>
-
-                {showReviewList && (
-                  <div className="space-y-2 pt-2 border-t border-[#E5E3DC]">
-                    {questions.map((q, i) => {
-                      const isCorrect = answers[i] === q.correctIndex;
-                      return (
-                        <div
-                          key={i}
-                          className="px-3.5 py-2.5 bg-[#FAF9F6] border border-[#E5E3DC] rounded-xl text-xs space-y-1"
-                        >
-                          <div className="text-[10px] font-bold text-[#5C5A54]">
-                            {q.lessonTitle}
-                          </div>
-                          <div className="flex items-start justify-between gap-2">
-                            <span className="text-[#141413] font-bold leading-relaxed">
-                              {i + 1}. {q.prompt}
-                            </span>
-                            <span
-                              className={`inline-flex items-center gap-1 font-bold shrink-0 ${
-                                isCorrect ? 'text-[#0F5C4D]' : 'text-red-700'
-                              }`}
-                            >
-                              {isCorrect ? (
-                                <>
-                                  <CheckCircle2 className="w-3.5 h-3.5" />
-                                  <span>صحيح</span>
-                                </>
-                              ) : (
-                                <>
-                                  <XCircle className="w-3.5 h-3.5" />
-                                  <span>الصحيح: {q.options[q.correctIndex]}</span>
-                                </>
-                              )}
-                            </span>
-                          </div>
-                          {q.explanation && (
-                            <p className="text-[11px] text-[#5C5A54] leading-relaxed">
-                              {q.explanation}
-                            </p>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
 
               {/* Footer Actions */}
               <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
@@ -941,17 +1014,17 @@ export function QuizExamModal({
                     onClick={() =>
                       onStartRetryWrong(summary.wrongQuestions, cleanedStudentName)
                     }
-                    className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold rounded-xl transition-colors"
+                    className="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2.5 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold rounded-xl transition-colors"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
-                    <span>أعد الأسئلة الخاطئة فقط ({summary.wrongQuestions.length})</span>
+                    <span>أعد الأخطاء فقط ({summary.wrongQuestions.length})</span>
                   </button>
                 )}
 
                 <button
                   type="button"
                   onClick={handleRestartSame}
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-bold rounded-xl transition-colors"
+                  className="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2.5 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-bold rounded-xl transition-colors"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   <span>إعادة الاختبار</span>
@@ -961,9 +1034,9 @@ export function QuizExamModal({
                   <button
                     type="button"
                     onClick={() => onStartNextLesson(nextLesson)}
-                    className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-[#141413] hover:bg-[#2A2926] text-white text-xs font-bold rounded-xl transition-colors"
+                    className="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2.5 bg-[#141413] hover:bg-[#2A2926] text-white text-xs font-bold rounded-xl transition-colors"
                   >
-                    <span>الدرس التالي: {nextLesson.lessonTitle}</span>
+                    <span>الدرس التالي</span>
                     <ArrowLeft className="w-3.5 h-3.5" />
                   </button>
                 )}
@@ -971,9 +1044,9 @@ export function QuizExamModal({
                 <button
                   type="button"
                   onClick={onClose}
-                  className="px-4 py-2.5 bg-white border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-xs font-bold rounded-xl transition-colors"
+                  className="min-h-[44px] px-4 py-2.5 bg-white border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-xs font-bold rounded-xl transition-colors"
                 >
-                  العودة لفهرس الدروس
+                  العودة للدروس
                 </button>
               </div>
             </div>

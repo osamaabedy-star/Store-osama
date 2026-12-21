@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Award, Download, MessageCircle } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Award, Check, Download, MessageCircle, Pencil } from 'lucide-react';
 import {
   loadStudentReportPrefs,
   normalizeWhatsAppDigits,
@@ -12,8 +12,11 @@ interface MasteryCertificateCardProps {
   grade: string;
   subject: string;
   scorePct: number;
-  kindLabel: string; // e.g., 'اختبار إلكتروني' or 'قراءة سريعة وفهم'
-  extraMetricLabel?: string; // e.g., '118 كلمة/دقيقة'
+  kindLabel: string;
+  extraMetricLabel?: string;
+  /** Optional student name passed from quiz modal to stay perfectly synced */
+  initialStudentName?: string;
+  onStudentNameChange?: (name: string) => void;
 }
 
 function drawRoundedRect(
@@ -45,12 +48,27 @@ export function MasteryCertificateCard({
   scorePct,
   kindLabel,
   extraMetricLabel,
+  initialStudentName,
+  onStudentNameChange,
 }: MasteryCertificateCardProps) {
-  const initialPrefs = loadStudentReportPrefs();
-  const [studentName, setStudentName] = useState(initialPrefs.studentName);
+  const [studentName, setStudentName] = useState(
+    () =>
+      (initialStudentName !== undefined
+        ? initialStudentName
+        : loadStudentReportPrefs().studentName) || ''
+  );
+  const [editingName, setEditingName] = useState(!studentName.trim());
   const [downloading, setDownloading] = useState(false);
+  const [downloaded, setDownloaded] = useState(false);
 
-  const displayName = studentName.trim() || 'الطالب / الطالبة المتميز';
+  useEffect(() => {
+    if (initialStudentName !== undefined && initialStudentName.trim()) {
+      setStudentName(initialStudentName);
+      setEditingName(false);
+    }
+  }, [initialStudentName]);
+
+  const displayName = studentName.trim() || 'الطالب المتميز';
   const todayStr = (() => {
     try {
       return new Intl.DateTimeFormat('ar-SA', {
@@ -67,6 +85,7 @@ export function MasteryCertificateCard({
     setStudentName(val);
     const prefs = loadStudentReportPrefs();
     saveStudentReportPrefs({ studentName: val, recipientPhone: prefs.recipientPhone });
+    onStudentNameChange?.(val);
   };
 
   const handleDownloadPng = async () => {
@@ -87,7 +106,7 @@ export function MasteryCertificateCard({
       ctx.fillStyle = '#FCFBF7';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-      // Subtle emerald outer border
+      // Emerald outer border
       ctx.strokeStyle = '#0F5C4D';
       ctx.lineWidth = 14;
       ctx.strokeRect(24, 24, canvas.width - 48, canvas.height - 48);
@@ -164,12 +183,16 @@ export function MasteryCertificateCard({
 
       const dataUrl = canvas.toDataURL('image/png');
       const link = document.createElement('a');
-      const safeName = (studentName.trim() || 'student').replace(/[^\w\u0600-\u06FF-]+/g, '_').slice(0, 32);
+      const safeName = (studentName.trim() || 'student')
+        .replace(/[^\w\u0600-\u06FF-]+/g, '_')
+        .slice(0, 32);
       link.download = `شهادة-إتقان-${safeName}.png`;
       link.href = dataUrl;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
+      setDownloaded(true);
+      window.setTimeout(() => setDownloaded(false), 2600);
     } finally {
       setDownloading(false);
     }
@@ -184,8 +207,7 @@ export function MasteryCertificateCard({
     `التاريخ: ${todayStr}`,
   ].join('\n');
 
-  const prefs = loadStudentReportPrefs();
-  const recipientDigits = normalizeWhatsAppDigits(prefs.recipientPhone);
+  const recipientDigits = normalizeWhatsAppDigits(loadStudentReportPrefs().recipientPhone);
   const waHref = `https://wa.me/${recipientDigits}?text=${encodeURIComponent(whatsappText)}`;
 
   return (
@@ -199,19 +221,48 @@ export function MasteryCertificateCard({
           <div className="text-[11px] text-white/85">{storeName}</div>
         </div>
 
-        <div className="p-4 sm:p-5 text-center space-y-3">
-          <p className="text-xs text-[#5C5A54]">
-            مبارك! حصلت على نتيجة متميزة — اكتب اسمك لحفظ الشهادة كصورة أنيقة.
-          </p>
+        <div className="p-5 sm:p-6 text-center space-y-4">
+          <div className="space-y-1.5">
+            <p className="text-xs text-[#5C5A54]">تُمنح هذه الشهادة تقديراً للتميّز والإتقان لـ</p>
 
-          <input
-            type="text"
-            maxLength={60}
-            value={studentName}
-            onChange={(e) => handleNameChange(e.target.value)}
-            placeholder="اكتب اسم الطالب / الطالبة هنا"
-            className="w-full max-w-sm mx-auto block px-3 py-2 text-center bg-white border border-[#B78628]/60 rounded-lg text-sm font-extrabold text-[#141413] focus:outline-none focus:border-[#0F5C4D]"
-          />
+            {editingName ? (
+              <div className="flex items-center justify-center gap-1.5 max-w-xs mx-auto">
+                <input
+                  type="text"
+                  maxLength={60}
+                  value={studentName}
+                  onChange={(e) => handleNameChange(e.target.value)}
+                  placeholder="اكتب اسم الطالب"
+                  className="flex-1 min-w-0 px-3 py-2 text-center bg-white border border-[#B78628]/70 rounded-xl text-sm font-extrabold text-[#141413] focus:outline-none focus:border-[#0F5C4D]"
+                  autoFocus
+                />
+                {studentName.trim() && (
+                  <button
+                    type="button"
+                    onClick={() => setEditingName(false)}
+                    className="px-3 py-2 bg-[#0F5C4D] text-white text-xs font-bold rounded-xl shrink-0"
+                  >
+                    تم
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="inline-flex items-center justify-center gap-2 border-b-2 border-[#B78628]/60 pb-1 px-4">
+                <span className="text-lg sm:text-xl font-extrabold text-[#141413]">
+                  {displayName}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setEditingName(true)}
+                  title="تعديل الاسم"
+                  aria-label="تعديل الاسم"
+                  className="text-[#0F5C4D] hover:opacity-80"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+          </div>
 
           <div className="space-y-1">
             <div className="text-xs sm:text-sm font-bold text-[#141413]">
@@ -222,31 +273,42 @@ export function MasteryCertificateCard({
             </div>
           </div>
 
-          <div className="inline-flex flex-col items-center justify-center px-5 py-2 rounded-xl bg-[#0F5C4D]/10 text-[#0F5C4D]">
-            <span className="text-lg font-extrabold font-mono-num">النتيجة: {scorePct}%</span>
+          <div className="inline-flex flex-col items-center justify-center px-6 py-2.5 rounded-2xl bg-[#0F5C4D] text-white">
+            <span className="text-xl font-extrabold font-mono-num">النتيجة: {scorePct}%</span>
             {extraMetricLabel && (
-              <span className="text-[11px] font-bold font-mono-num">{extraMetricLabel}</span>
+              <span className="text-[11px] font-bold font-mono-num text-white/85">
+                {extraMetricLabel}
+              </span>
             )}
           </div>
 
-          <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
             <button
               type="button"
               disabled={downloading}
               onClick={handleDownloadPng}
-              className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0F5C4D] hover:bg-[#0A4237] disabled:opacity-60 text-white text-xs font-bold rounded-xl transition-colors"
+              className="min-h-[46px] inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-[#0F5C4D] hover:bg-[#0A4237] disabled:opacity-60 text-white text-xs sm:text-sm font-extrabold rounded-xl transition-colors"
             >
-              <Download className="w-3.5 h-3.5" />
-              <span>{downloading ? 'جارٍ تجهيز الصورة...' : 'تحميل الشهادة كصورة'}</span>
+              {downloaded ? (
+                <>
+                  <Check className="w-4 h-4" />
+                  <span>تم حفظ الشهادة</span>
+                </>
+              ) : (
+                <>
+                  <Download className="w-4 h-4" />
+                  <span>{downloading ? 'جارٍ التجهيز...' : 'تحميل الشهادة كصورة'}</span>
+                </>
+              )}
             </button>
 
             <a
               href={waHref}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 px-4 py-2 bg-white border border-[#E5E3DC] hover:border-[#0F5C4D] text-[#141413] text-xs font-bold rounded-xl transition-colors"
+              className="min-h-[46px] inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-white border border-[#0F5C4D]/35 hover:bg-[#0F5C4D]/[0.06] text-[#0F5C4D] text-xs sm:text-sm font-extrabold rounded-xl transition-colors"
             >
-              <MessageCircle className="w-3.5 h-3.5 text-[#0F5C4D]" />
+              <MessageCircle className="w-4 h-4" />
               <span>مشاركة التهنئة واتساب</span>
             </a>
           </div>
