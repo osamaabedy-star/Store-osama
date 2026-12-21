@@ -1,4 +1,5 @@
-import { Award, Download, RotateCcw, Star } from 'lucide-react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { Award, Check, ChevronDown, Download, RotateCcw, Star } from 'lucide-react';
 import {
   EDUCATION_STAGES,
   isGradeOpen,
@@ -9,7 +10,6 @@ import {
   type StageId,
   type StoreSettings,
 } from '../types';
-import { ElegantSelect } from './ElegantSelect';
 
 interface CatalogFilterBarProps {
   settings: StoreSettings;
@@ -60,6 +60,21 @@ function getGradeChipLabel(grade: string, stageId: StageId): string {
   return cleaned.replace(/^ال/, '') || grade;
 }
 
+function getGradeCompactButtonLabel(grade: string, stageId: 'all' | StageId): string {
+  if (grade === 'الكل') {
+    if (stageId === 'all') return 'كل الصفوف';
+    if (stageId === 'staff') return 'الكادر التعليمي';
+    return `كل ال${getStageShortLabel(stageId)}`;
+  }
+  return grade
+    .replace(/^الصف\s+/, '')
+    .replace(/\s+الابتدائي$/, ' ابتدائي')
+    .replace(/\s+المتوسط$/, ' متوسط')
+    .replace(/\s+الثانوي$/, ' ثانوي')
+    .replace(/\s+الإعدادي$/, ' إعدادي')
+    .trim();
+}
+
 export function CatalogFilterBar({
   settings,
   selectedSemester,
@@ -71,7 +86,6 @@ export function CatalogFilterBar({
   onlyFree,
   hasFeaturedNotes,
   freeNotesCount,
-  visibleGrades,
   availableSubjects,
   onResetAll,
   onSelectSemester,
@@ -82,6 +96,34 @@ export function CatalogFilterBar({
   onToggleNafis,
   onToggleFree,
 }: CatalogFilterBarProps) {
+  const [openMenu, setOpenMenu] = useState<'grade' | 'subject' | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const gradeMenuId = useId();
+  const subjectMenuId = useId();
+
+  useEffect(() => {
+    if (!openMenu) return;
+
+    const handlePointerDown = (e: PointerEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpenMenu(null);
+      }
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpenMenu(null);
+      }
+    };
+
+    document.addEventListener('pointerdown', handlePointerDown);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [openMenu]);
+
   const openStages = EDUCATION_STAGES.filter((st) => isStageOpen(st.id, settings));
   const openSemesters = SEMESTERS.filter((s) => isSemesterOpen(s.id, settings));
 
@@ -94,268 +136,338 @@ export function CatalogFilterBar({
     onlyNafis ||
     onlyFree;
 
-  const isAllActive = !hasActiveFilter;
+  const isGradeActive = selectedGrade !== 'الكل' || selectedStage !== 'all';
+  const isSubjectActive = selectedSubject !== 'الكل';
 
-  const stageGradesForChips =
-    selectedStage !== 'all'
-      ? (EDUCATION_STAGES.find((s) => s.id === selectedStage)?.grades || []).filter((g) =>
-          isGradeOpen(g, settings)
-        )
-      : [];
+  const gradeValueLabel = getGradeCompactButtonLabel(selectedGrade, selectedStage);
+  const subjectValueLabel = selectedSubject === 'الكل' ? 'كل المواد' : selectedSubject;
 
   return (
-    <div className="bg-white border border-[#E5E3DC] rounded-2xl p-3 sm:p-4 space-y-3 shadow-[0_1px_2px_rgba(20,20,19,0.03)]">
-      {/* Header Row */}
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-xs sm:text-[13px] font-bold text-[#141413]">
-          اختر الصف والمادة بسهولة
-        </span>
-        {hasActiveFilter && (
+    <div
+      ref={containerRef}
+      className="relative bg-white border border-[#D8D4CA] rounded-2xl p-2 sm:p-2.5 space-y-2 shadow-[0_2px_8px_rgba(20,20,19,0.04)]"
+    >
+      {/* Line 1: Distinct Colored Primary Pickers (Grade in Emerald / Subject in Warm Amber) */}
+      <div className="grid grid-cols-2 gap-2">
+        {/* Grade Picker — Emerald */}
+        <div className="relative min-w-0">
           <button
             type="button"
-            onClick={onResetAll}
-            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-bold text-[#0F5C4D] hover:bg-[#0F5C4D]/8 rounded-lg transition-colors whitespace-nowrap"
+            aria-label="اختيار الصف الدراسي"
+            aria-haspopup="listbox"
+            aria-expanded={openMenu === 'grade'}
+            aria-controls={openMenu === 'grade' ? gradeMenuId : undefined}
+            onClick={() => setOpenMenu((prev) => (prev === 'grade' ? null : 'grade'))}
+            className={`w-full min-h-[44px] px-2.5 sm:px-3.5 py-2 rounded-xl border flex items-center justify-between gap-1.5 text-right transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F5C4D]/40 ${
+              isGradeActive
+                ? 'bg-[#0F5C4D] border-[#0F5C4D] text-white'
+                : 'bg-[#0F5C4D]/[0.08] border-[#0F5C4D]/35 hover:border-[#0F5C4D] text-[#0A4237]'
+            }`}
           >
-            <RotateCcw className="w-3 h-3" />
-            <span>عرض الكل</span>
+            <span className="flex items-center gap-1.5 min-w-0 truncate">
+              <span
+                className={`text-[11px] font-bold shrink-0 ${
+                  isGradeActive ? 'text-white/80' : 'text-[#0F5C4D]'
+                }`}
+              >
+                الصف:
+              </span>
+              <span className="text-xs sm:text-[13px] font-extrabold truncate">
+                {gradeValueLabel}
+              </span>
+            </span>
+            <ChevronDown
+              className={`w-4 h-4 shrink-0 transition-transform duration-150 ${
+                openMenu === 'grade' ? 'rotate-180' : ''
+              } ${isGradeActive ? 'text-white/90' : 'text-[#0F5C4D]'}`}
+            />
           </button>
-        )}
-      </div>
 
-      {/* Step 1: Stage & Grade */}
-      <div className="space-y-2">
-        <div className="grid grid-cols-1 md:grid-cols-[auto_1fr] md:items-center gap-2">
-          <span className="text-[11px] font-semibold text-[#5C5A54] md:w-14 shrink-0">
-            الصف:
-          </span>
-
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={onResetAll}
-              className={`px-3 py-1.5 text-xs font-bold rounded-lg border transition-colors whitespace-nowrap ${
-                isAllActive
-                  ? 'bg-[#141413] border-[#141413] text-white'
-                  : 'bg-[#FAF9F6] border-[#E5E3DC] hover:border-[#141413] text-[#141413]'
-              }`}
-            >
-              الكل
-            </button>
-
-            {openStages.map((stage) => {
-              const active =
-                selectedStage === stage.id && !onlyFeatured && !onlyNafis && !onlyFree;
-              return (
-                <button
-                  key={stage.id}
-                  type="button"
-                  onClick={() => onSelectStage(stage.id)}
-                  className={`px-3 py-1.5 text-xs font-bold rounded-lg border transition-colors whitespace-nowrap ${
-                    active
-                      ? 'bg-[#0F5C4D] border-[#0F5C4D] text-white'
-                      : 'bg-[#FAF9F6] border-[#E5E3DC] hover:border-[#0F5C4D] text-[#141413]'
-                  }`}
-                >
-                  {getStageShortLabel(stage.id)}
-                </button>
-              );
-            })}
-
-            {/* Direct Grade Dropdown when viewing all stages */}
-            {selectedStage === 'all' && (
-              <div className="min-w-[165px] flex-1 sm:flex-none sm:w-52">
-                <ElegantSelect
-                  ariaLabel="اختيار الصف الدراسي"
-                  align="left"
-                  value={selectedGrade}
-                  isActiveFilter={selectedGrade !== 'الكل'}
-                  onChange={(val) => onSelectGrade(val)}
-                  options={[
-                    { value: 'الكل', label: 'أو اختر الصف مباشرة...' },
-                    ...visibleGrades.map((gradeItem) => ({
-                      value: gradeItem,
-                      label: gradeItem,
-                      badge: !isGradeOpen(gradeItem, settings) ? 'مغلق' : undefined,
-                    })),
-                  ]}
-                />
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* One-tap Grade buttons appear clearly right under the selected stage */}
-        {selectedStage !== 'all' && stageGradesForChips.length > 0 && (
-          <div className="grid grid-cols-1 md:grid-cols-[auto_1fr] md:items-center gap-1.5">
-            <span className="hidden md:block md:w-14 shrink-0" />
+          {openMenu === 'grade' && (
             <div
-              role="group"
-              aria-label="اختيار الصف"
-              className="flex flex-wrap items-center gap-1.5 bg-[#FAF9F6] border border-[#E5E3DC]/80 rounded-xl p-1.5"
+              id={gradeMenuId}
+              role="listbox"
+              aria-label="الصفوف الدراسية"
+              className="absolute top-full right-0 mt-1.5 z-50 w-[min(calc(100vw-24px),340px)] bg-white border border-[#0F5C4D]/25 rounded-2xl shadow-[0_14px_36px_rgba(20,20,19,0.14)] p-2.5 space-y-2.5 max-h-[65vh] overflow-y-auto"
             >
               <button
                 type="button"
-                onClick={() => onSelectGrade('الكل')}
-                className={`px-2.5 py-1.5 text-xs font-bold rounded-lg transition-colors whitespace-nowrap ${
-                  selectedGrade === 'الكل'
-                    ? 'bg-[#141413] text-white shadow-xs'
-                    : 'bg-white border border-[#E5E3DC] text-[#5C5A54] hover:text-[#141413]'
+                role="option"
+                aria-selected={!isGradeActive}
+                onClick={() => {
+                  onSelectStage('all');
+                  setOpenMenu(null);
+                }}
+                className={`w-full px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-between transition-colors ${
+                  !isGradeActive
+                    ? 'bg-[#0F5C4D] text-white'
+                    : 'bg-[#FAF9F6] hover:bg-[#0F5C4D]/10 text-[#141413]'
                 }`}
               >
-                {selectedStage === 'staff' ? 'الكل' : 'كل الصفوف'}
+                <span>جميع الصفوف والمراحل</span>
+                {!isGradeActive && <Check className="w-3.5 h-3.5 shrink-0" />}
               </button>
-              {stageGradesForChips.map((gradeItem) => {
-                const isSelected = selectedGrade === gradeItem;
+
+              {openStages.map((stage) => {
+                const grades = stage.grades.filter((g) => isGradeOpen(g, settings));
+                if (grades.length === 0) return null;
+                const isWholeStageSelected =
+                  selectedStage === stage.id && selectedGrade === 'الكل';
+
                 return (
-                  <button
-                    key={gradeItem}
-                    type="button"
-                    aria-label={gradeItem}
-                    aria-pressed={isSelected}
-                    onClick={() => onSelectGrade(gradeItem)}
-                    className={`min-w-[54px] px-2.5 py-1.5 text-xs font-bold rounded-lg transition-colors whitespace-nowrap ${
-                      isSelected
-                        ? 'bg-[#0F5C4D] text-white shadow-xs'
-                        : 'bg-white border border-[#E5E3DC] text-[#141413] hover:border-[#0F5C4D]'
-                    }`}
-                  >
-                    {getGradeChipLabel(gradeItem, selectedStage)}
-                  </button>
+                  <div key={stage.id} className="space-y-1.5 pt-2 border-t border-[#F0EDE6]">
+                    <div className="flex items-center justify-between gap-2 px-1">
+                      <span className="text-[11px] font-extrabold text-[#0A4237]">
+                        {stage.label}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onSelectStage(stage.id);
+                          setOpenMenu(null);
+                        }}
+                        className={`text-[11px] font-bold px-2 py-0.5 rounded-md transition-colors whitespace-nowrap ${
+                          isWholeStageSelected
+                            ? 'bg-[#0F5C4D] text-white'
+                            : 'text-[#0F5C4D] hover:bg-[#0F5C4D]/10'
+                        }`}
+                      >
+                        عرض الكل
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {grades.map((gradeItem) => {
+                        const active = selectedGrade === gradeItem;
+                        return (
+                          <button
+                            key={gradeItem}
+                            type="button"
+                            role="option"
+                            aria-label={gradeItem}
+                            aria-selected={active}
+                            onClick={() => {
+                              onSelectGrade(gradeItem);
+                              setOpenMenu(null);
+                            }}
+                            className={`px-2 py-2 rounded-lg text-xs font-bold border transition-colors whitespace-nowrap truncate ${
+                              active
+                                ? 'bg-[#0F5C4D] border-[#0F5C4D] text-white'
+                                : 'bg-[#FAF9F6] border-[#E5E3DC] hover:border-[#0F5C4D] text-[#141413]'
+                            }`}
+                          >
+                            {getGradeChipLabel(gradeItem, stage.id)}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
                 );
               })}
             </div>
-          </div>
-        )}
-      </div>
+          )}
+        </div>
 
-      {/* Step 2: Subject (always visible as effortless 1-tap buttons) */}
-      <div className="grid grid-cols-1 md:grid-cols-[auto_1fr] md:items-center gap-2">
-        <span className="text-[11px] font-semibold text-[#5C5A54] md:w-14 shrink-0">
-          المادة:
-        </span>
-        <div
-          role="group"
-          aria-label="اختيار المادة"
-          className="flex flex-wrap items-center gap-1.5"
-        >
+        {/* Subject Picker — Warm Amber */}
+        <div className="relative min-w-0">
           <button
             type="button"
-            onClick={() => onSelectSubject('الكل')}
-            className={`px-3 py-1.5 text-xs font-bold rounded-lg border transition-colors whitespace-nowrap ${
-              selectedSubject === 'الكل'
-                ? 'bg-[#141413] border-[#141413] text-white'
-                : 'bg-[#FAF9F6] border-[#E5E3DC] hover:border-[#141413] text-[#141413]'
+            aria-label="اختيار المادة الدراسية"
+            aria-haspopup="listbox"
+            aria-expanded={openMenu === 'subject'}
+            aria-controls={openMenu === 'subject' ? subjectMenuId : undefined}
+            onClick={() => setOpenMenu((prev) => (prev === 'subject' ? null : 'subject'))}
+            className={`w-full min-h-[44px] px-2.5 sm:px-3.5 py-2 rounded-xl border flex items-center justify-between gap-1.5 text-right transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B45309]/40 ${
+              isSubjectActive
+                ? 'bg-[#B45309] border-[#B45309] text-white'
+                : 'bg-[#B45309]/[0.08] border-[#B45309]/35 hover:border-[#B45309] text-[#92400E]'
             }`}
           >
-            كل المواد
-          </button>
-
-          {availableSubjects.map((subj) => {
-            const isSelected = selectedSubject === subj;
-            const closed = !isSubjectOpen(subj, settings);
-            return (
-              <button
-                key={subj}
-                type="button"
-                aria-pressed={isSelected}
-                onClick={() => onSelectSubject(subj)}
-                className={`px-3 py-1.5 text-xs font-bold rounded-lg border transition-colors whitespace-nowrap ${
-                  isSelected
-                    ? 'bg-[#0F5C4D] border-[#0F5C4D] text-white'
-                    : closed
-                    ? 'bg-[#FAF9F6] border-[#E5E3DC] text-[#8E8B82]'
-                    : 'bg-[#FAF9F6] border-[#E5E3DC] hover:border-[#0F5C4D] text-[#141413]'
+            <span className="flex items-center gap-1.5 min-w-0 truncate">
+              <span
+                className={`text-[11px] font-bold shrink-0 ${
+                  isSubjectActive ? 'text-white/80' : 'text-[#B45309]'
                 }`}
               >
-                {subj}
+                المادة:
+              </span>
+              <span className="text-xs sm:text-[13px] font-extrabold truncate">
+                {subjectValueLabel}
+              </span>
+            </span>
+            <ChevronDown
+              className={`w-4 h-4 shrink-0 transition-transform duration-150 ${
+                openMenu === 'subject' ? 'rotate-180' : ''
+              } ${isSubjectActive ? 'text-white/90' : 'text-[#B45309]'}`}
+            />
+          </button>
+
+          {openMenu === 'subject' && (
+            <div
+              id={subjectMenuId}
+              role="listbox"
+              aria-label="المواد الدراسية"
+              className="absolute top-full left-0 mt-1.5 z-50 w-[min(calc(100vw-24px),280px)] bg-white border border-[#B45309]/25 rounded-2xl shadow-[0_14px_36px_rgba(20,20,19,0.14)] p-2.5 space-y-2 max-h-[60vh] overflow-y-auto"
+            >
+              <button
+                type="button"
+                role="option"
+                aria-selected={!isSubjectActive}
+                onClick={() => {
+                  onSelectSubject('الكل');
+                  setOpenMenu(null);
+                }}
+                className={`w-full px-3 py-2 rounded-xl text-xs font-bold flex items-center justify-between transition-colors ${
+                  !isSubjectActive
+                    ? 'bg-[#B45309] text-white'
+                    : 'bg-[#FAF9F6] hover:bg-[#B45309]/10 text-[#141413]'
+                }`}
+              >
+                <span>كل المواد</span>
+                {!isSubjectActive && <Check className="w-3.5 h-3.5 shrink-0" />}
               </button>
-            );
-          })}
+
+              <div className="grid grid-cols-2 gap-1.5 pt-1.5 border-t border-[#F0EDE6]">
+                {availableSubjects.map((subj) => {
+                  const isSelected = selectedSubject === subj;
+                  const closed = !isSubjectOpen(subj, settings);
+                  return (
+                    <button
+                      key={subj}
+                      type="button"
+                      role="option"
+                      aria-selected={isSelected}
+                      onClick={() => {
+                        onSelectSubject(subj);
+                        setOpenMenu(null);
+                      }}
+                      className={`px-2.5 py-2 rounded-lg text-xs font-bold border transition-colors whitespace-nowrap truncate ${
+                        isSelected
+                          ? 'bg-[#B45309] border-[#B45309] text-white'
+                          : closed
+                          ? 'bg-[#FAF9F6] border-[#E5E3DC] text-[#8E8B82]'
+                          : 'bg-[#FAF9F6] border-[#E5E3DC] hover:border-[#B45309] text-[#141413]'
+                      }`}
+                    >
+                      {subj}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
-      {/* Subtle Secondary Row: Quick Shortcuts + Optional Semester Toggle */}
-      <div className="pt-2.5 border-t border-[#F2EFE9] flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {hasFeaturedNotes && (
+      {/* Line 2: Single non-wrapping scrollable bar for quick filters & reset */}
+      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+        <button
+          type="button"
+          onClick={onResetAll}
+          className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-bold rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
+            !hasActiveFilter
+              ? 'bg-[#141413] border-[#141413] text-white'
+              : 'bg-[#FAF9F6] border-[#E5E3DC] hover:border-[#0F5C4D] text-[#0F5C4D]'
+          }`}
+        >
+          {hasActiveFilter && <RotateCcw className="w-3 h-3 shrink-0" />}
+          <span>{hasActiveFilter ? 'عرض الكل' : 'الكل'}</span>
+        </button>
+
+        {openStages.map((stage) => {
+          const active =
+            selectedStage === stage.id &&
+            selectedGrade === 'الكل' &&
+            !onlyFeatured &&
+            !onlyNafis &&
+            !onlyFree;
+          return (
             <button
+              key={stage.id}
               type="button"
-              aria-pressed={onlyFeatured}
-              onClick={onToggleFeatured}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold rounded-lg border transition-colors whitespace-nowrap ${
-                onlyFeatured
+              onClick={() => onSelectStage(stage.id)}
+              className={`px-2.5 py-1.5 text-[11px] font-bold rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
+                active
                   ? 'bg-[#0F5C4D] border-[#0F5C4D] text-white'
-                  : 'bg-white border-[#E5E3DC] hover:border-amber-400 text-[#141413]'
+                  : 'bg-[#FAF9F6] border-[#E5E3DC] hover:border-[#0F5C4D]/60 text-[#141413]'
               }`}
             >
-              <Star
-                className={`w-3 h-3 shrink-0 ${
-                  onlyFeatured ? 'fill-amber-300 text-amber-300' : 'fill-amber-500 text-amber-500'
-                }`}
-              />
-              <span>الأكثر طلباً</span>
+              {getStageShortLabel(stage.id)}
             </button>
-          )}
+          );
+        })}
 
+        {hasFeaturedNotes && (
           <button
             type="button"
-            aria-pressed={onlyNafis}
-            onClick={onToggleNafis}
-            className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold rounded-lg border transition-colors whitespace-nowrap ${
-              onlyNafis
+            aria-pressed={onlyFeatured}
+            onClick={onToggleFeatured}
+            className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-bold rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
+              onlyFeatured
                 ? 'bg-[#0F5C4D] border-[#0F5C4D] text-white'
-                : 'bg-white border-[#E5E3DC] hover:border-[#0F5C4D] text-[#141413]'
+                : 'bg-[#FAF9F6] border-[#E5E3DC] hover:border-amber-400 text-[#141413]'
             }`}
           >
-            <Award className={`w-3 h-3 shrink-0 ${onlyNafis ? 'text-white' : 'text-[#0F5C4D]'}`} />
-            <span>نافس</span>
-          </button>
-
-          {freeNotesCount > 0 && (
-            <button
-              type="button"
-              aria-pressed={onlyFree}
-              onClick={onToggleFree}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold rounded-lg border transition-colors whitespace-nowrap ${
-                onlyFree
-                  ? 'bg-[#0F5C4D] border-[#0F5C4D] text-white'
-                  : 'bg-white border-[#E5E3DC] hover:border-[#0F5C4D] text-[#0F5C4D]'
+            <Star
+              className={`w-3 h-3 shrink-0 ${
+                onlyFeatured ? 'fill-amber-300 text-amber-300' : 'fill-amber-500 text-amber-500'
               }`}
-            >
-              <Download className="w-3 h-3 shrink-0" />
-              <span>مجاني ({freeNotesCount})</span>
-            </button>
-          )}
-        </div>
+            />
+            <span>الأكثر طلباً</span>
+          </button>
+        )}
+
+        <button
+          type="button"
+          aria-pressed={onlyNafis}
+          onClick={onToggleNafis}
+          className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-bold rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
+            onlyNafis
+              ? 'bg-[#0F5C4D] border-[#0F5C4D] text-white'
+              : 'bg-[#FAF9F6] border-[#E5E3DC] hover:border-[#0F5C4D] text-[#141413]'
+          }`}
+        >
+          <Award className={`w-3 h-3 shrink-0 ${onlyNafis ? 'text-white' : 'text-[#0F5C4D]'}`} />
+          <span>نافس</span>
+        </button>
+
+        {freeNotesCount > 0 && (
+          <button
+            type="button"
+            aria-pressed={onlyFree}
+            onClick={onToggleFree}
+            className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-bold rounded-lg border transition-colors whitespace-nowrap shrink-0 tabular-nums ${
+              onlyFree
+                ? 'bg-[#0F5C4D] border-[#0F5C4D] text-white'
+                : 'bg-[#FAF9F6] border-[#E5E3DC] hover:border-[#0F5C4D] text-[#0F5C4D]'
+            }`}
+          >
+            <Download className="w-3 h-3 shrink-0" />
+            <span>مجاني ({freeNotesCount})</span>
+          </button>
+        )}
 
         {(openSemesters.length > 1 || selectedSemester !== 'all') && (
-          <div className="inline-flex items-center gap-1 bg-[#FAF9F6] border border-[#E5E3DC] rounded-lg p-0.5">
-            <button
-              type="button"
-              onClick={() => onSelectSemester('all')}
-              className={`px-2 py-1 text-[11px] font-bold rounded-md transition-colors whitespace-nowrap ${
-                selectedSemester === 'all'
-                  ? 'bg-white text-[#141413] shadow-xs'
-                  : 'text-[#5C5A54] hover:text-[#141413]'
-              }`}
-            >
-              كل الفصول
-            </button>
-            {openSemesters.map((sem) => (
-              <button
-                key={sem.id}
-                type="button"
-                onClick={() => onSelectSemester(sem.id)}
-                className={`px-2 py-1 text-[11px] font-bold rounded-md transition-colors whitespace-nowrap ${
-                  selectedSemester === sem.id
-                    ? 'bg-[#0F5C4D] text-white shadow-xs'
-                    : 'text-[#5C5A54] hover:text-[#141413]'
-                }`}
-              >
-                {sem.id === 'first' ? 'الأول' : 'الثاني'}
-              </button>
-            ))}
-          </div>
+          <>
+            <span className="h-4 w-px bg-[#E5E3DC] shrink-0 mx-0.5" aria-hidden="true" />
+            {openSemesters.map((sem) => {
+              const active = selectedSemester === sem.id;
+              return (
+                <button
+                  key={sem.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => onSelectSemester(active ? 'all' : sem.id)}
+                  className={`px-2.5 py-1.5 text-[11px] font-bold rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
+                    active
+                      ? 'bg-[#0F5C4D] border-[#0F5C4D] text-white'
+                      : 'bg-[#FAF9F6] border-[#E5E3DC] hover:border-[#0F5C4D] text-[#5C5A54]'
+                  }`}
+                >
+                  {sem.id === 'first' ? 'ف1' : 'ف2'}
+                </button>
+              );
+            })}
+          </>
         )}
       </div>
     </div>

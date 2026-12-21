@@ -54,6 +54,7 @@ export function QuizAdminTab({ user, onQuizLessonsChanged }: QuizAdminTabProps) 
   const [loading, setLoading] = useState(true);
 
   const [jsonInput, setJsonInput] = useState('');
+  const [uploadedFiles, setUploadedFiles] = useState<Array<{ name: string; text: string }>>([]);
   const [publishOnUpload, setPublishOnUpload] = useState(true);
   const [showTemplate, setShowTemplate] = useState(false);
   const [copiedMode, setCopiedMode] = useState<'none' | 'template' | 'prompt'>('none');
@@ -104,7 +105,67 @@ export function QuizAdminTab({ user, onQuizLessonsChanged }: QuizAdminTabProps) 
     void loadQuizLessons();
   }, [loadQuizLessons]);
 
-  const parsedPreview = useMemo(() => parseQuizJsonInput(jsonInput), [jsonInput]);
+  const parsedPreview = useMemo(() => {
+    const fileSummaries: Array<{
+      name: string;
+      lessonsCount: number;
+      questionsCount: number;
+      errorCount: number;
+    }> = [];
+    const mergedMap = new Map<
+      string,
+      ReturnType<typeof parseQuizJsonInput>['lessons'][number]
+    >();
+    const mergedErrors: string[] = [];
+
+    if (jsonInput.trim().length > 0) {
+      const res = parseQuizJsonInput(jsonInput);
+      for (const l of res.lessons) mergedMap.set(l.id, l);
+      for (const e of res.errors) mergedErrors.push(`النص الملصوق: ${e}`);
+    }
+
+    for (const file of uploadedFiles) {
+      const res = parseQuizJsonInput(file.text);
+      fileSummaries.push({
+        name: file.name,
+        lessonsCount: res.lessons.length,
+        questionsCount: res.totalQuestions,
+        errorCount: res.errors.length,
+      });
+      for (const l of res.lessons) mergedMap.set(l.id, l);
+      for (const e of res.errors) mergedErrors.push(`${file.name}: ${e}`);
+    }
+
+    const lessonsList = Array.from(mergedMap.values()).sort((a, b) => {
+      if (a.semester !== b.semester) return a.semester.localeCompare(b.semester);
+      if (a.grade !== b.grade) return a.grade.localeCompare(b.grade, 'ar');
+      if (a.subject !== b.subject) return a.subject.localeCompare(b.subject, 'ar');
+      if (a.unitOrder !== b.unitOrder) return a.unitOrder - b.unitOrder;
+      return a.lessonOrder - b.lessonOrder;
+    });
+
+    const unitKeys = new Set(
+      lessonsList.map((l) => `${l.semester}|${l.grade}|${l.subject}|${l.unitOrder}|${l.unitTitle}`)
+    );
+    const groupTags = Array.from(
+      new Set(
+        lessonsList.map(
+          (l) =>
+            `${l.semester === 'first' ? 'الفصل الأول' : 'الفصل الثاني'} · ${l.grade} · ${l.subject}`
+        )
+      )
+    );
+    const totalQuestions = lessonsList.reduce((sum, l) => sum + l.questionCount, 0);
+
+    return {
+      lessons: lessonsList,
+      errors: mergedErrors,
+      unitCount: unitKeys.size,
+      totalQuestions,
+      fileSummaries,
+      groupTags,
+    };
+  }, [jsonInput, uploadedFiles]);
 
   const existingIds = useMemo(() => new Set(lessons.map((l) => l.id)), [lessons]);
 
@@ -120,24 +181,39 @@ export function QuizAdminTab({ user, onQuizLessonsChanged }: QuizAdminTabProps) 
   };
 
   const handleJsonFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+    const fileList = e.target.files ? Array.from(e.target.files) : [];
     e.target.value = '';
-    if (!file) return;
+    if (fileList.length === 0) return;
     setErrorMsg('');
     setStatusMsg('');
     try {
-      const text = await file.text();
-      setJsonInput(text);
+      const readEntries = await Promise.all(
+        fileList.map(async (f) => ({
+          name: f.name,
+          text: await f.text(),
+        }))
+      );
+      setUploadedFiles((prev) => {
+        const byName = new Map(prev.map((item) => [item.name, item]));
+        for (const entry of readEntries) {
+          byName.set(entry.name, entry);
+        }
+        return Array.from(byName.values());
+      });
     } catch {
-      setErrorMsg('تعذر قراءة ملف JSON المحدد.');
+      setErrorMsg('تعذر قراءة أحد ملفات JSON المحددة.');
     }
+  };
+
+  const handleRemoveUploadedFile = (fileName: string) => {
+    setUploadedFiles((prev) => prev.filter((f) => f.name !== fileName));
   };
 
   const handleUploadParsedLessons = async () => {
     setErrorMsg('');
     setStatusMsg('');
     if (parsedPreview.lessons.length === 0) {
-      setErrorMsg('أدخل بيانات JSON صالحة تحتوي على درس واحد على الأقل قبل الحفظ.');
+      setErrorMsg('أدخل بيانات JSON أو ارفع ملفاً واحداً على الأقل يحتوي على درس صالح قبل الحفظ.');
       return;
     }
 
@@ -173,6 +249,7 @@ export function QuizAdminTab({ user, onQuizLessonsChanged }: QuizAdminTabProps) 
         `تمت فهرسة وحفظ ${parsedPreview.lessons.length} درس (${parsedPreview.unitCount} وحدة · ${parsedPreview.totalQuestions} سؤال) في أماكنها بنجاح.`
       );
       setJsonInput('');
+      setUploadedFiles([]);
       await loadQuizLessons();
       onQuizLessonsChanged?.();
     } catch (err) {
@@ -523,22 +600,62 @@ export function QuizAdminTab({ user, onQuizLessonsChanged }: QuizAdminTabProps) 
           </div>
         )}
 
-        <div className="space-y-2">
+        <div className="space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-semibold text-[#141413]">
-              ألصق بيانات JSON هنا أو اختر ملف (.json):
+              ألصق كود JSON هنا أو اختر ملفاً أو عدة ملفات (.json) معاً:
             </span>
-            <label className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-xs font-semibold rounded-lg cursor-pointer transition-colors">
-              <FileUp className="w-3.5 h-3.5 text-[#0F5C4D]" />
-              <span>رفع ملف JSON</span>
+            <label className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0F5C4D]/10 border border-[#0F5C4D]/25 hover:bg-[#0F5C4D]/15 text-[#0F5C4D] text-xs font-bold rounded-lg cursor-pointer transition-colors">
+              <FileUp className="w-3.5 h-3.5" />
+              <span>رفع ملف أو عدة ملفات JSON</span>
               <input
                 type="file"
                 accept=".json,application/json"
+                multiple
                 onChange={handleJsonFileSelected}
                 className="sr-only"
               />
             </label>
           </div>
+
+          {parsedPreview.fileSummaries.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 bg-[#FAF9F6] border border-[#E5E3DC] rounded-xl p-2">
+              {parsedPreview.fileSummaries.map((fsItem) => (
+                <span
+                  key={fsItem.name}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-bold ${
+                    fsItem.errorCount > 0 && fsItem.lessonsCount === 0
+                      ? 'bg-red-50 border-red-200 text-red-700'
+                      : 'bg-white border-[#E5E3DC] text-[#141413]'
+                  }`}
+                >
+                  <span dir="ltr" className="max-w-[160px] truncate">
+                    {fsItem.name}
+                  </span>
+                  <span className="text-[#5C5A54] font-mono-num">
+                    ({fsItem.lessonsCount} درس · {fsItem.questionsCount} س)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveUploadedFile(fsItem.name)}
+                    aria-label={`إزالة ${fsItem.name}`}
+                    className="text-[#8E8B82] hover:text-red-600 font-extrabold px-0.5"
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
+              {parsedPreview.fileSummaries.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => setUploadedFiles([])}
+                  className="text-[11px] font-bold text-red-700 hover:underline px-1.5"
+                >
+                  إزالة الكل
+                </button>
+              )}
+            </div>
+          )}
 
           <textarea
             dir="ltr"
@@ -549,38 +666,43 @@ export function QuizAdminTab({ user, onQuizLessonsChanged }: QuizAdminTabProps) 
               setStatusMsg('');
               setErrorMsg('');
             }}
-            placeholder='{"semester":"الفصل الأول","grade":"الصف الخامس الابتدائي","subject":"لغتي","units":[...]}'
+            placeholder='{"semester":"الفصل الأول","grade":"الصف السادس الابتدائي","subject":"لغتي","units":[...]}'
             className="w-full px-3 py-2.5 bg-[#FAF9F6] border border-[#E5E3DC] rounded-xl text-xs font-mono-num focus:outline-none focus:border-[#0F5C4D] leading-relaxed"
           />
         </div>
 
         {/* Live Parse Summary */}
-        {jsonInput.trim().length > 0 && (
+        {(jsonInput.trim().length > 0 || uploadedFiles.length > 0) && (
           <div className="space-y-2">
             {parsedPreview.lessons.length > 0 && (
-              <div className="bg-[#0F5C4D]/[0.07] border border-[#0F5C4D]/25 rounded-lg px-3.5 py-2.5 text-xs text-[#0F5C4D] font-semibold flex flex-wrap items-center justify-between gap-2">
-                <span>
-                  جاهز للفهرسة: {parsedPreview.unitCount} وحدة · {parsedPreview.lessons.length} درس ·{' '}
-                  {parsedPreview.totalQuestions} سؤال
-                </span>
-                <span className="text-[11px] font-medium">
-                  {Array.from(
-                    new Set(
-                      parsedPreview.lessons.map(
-                        (l) =>
-                          `${l.subject} (${l.grade.replace('الصف ', '')} · ${
-                            l.semester === 'first' ? 'ف١' : 'ف٢'
-                          })`
-                      )
-                    )
-                  ).join(' — ')}
-                </span>
+              <div className="bg-[#0F5C4D]/[0.07] border border-[#0F5C4D]/25 rounded-xl px-3.5 py-3 text-xs text-[#0F5C4D] space-y-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 font-extrabold">
+                  <span>
+                    تم استخراج: {parsedPreview.unitCount} وحدة · {parsedPreview.lessons.length} درس ·{' '}
+                    {parsedPreview.totalQuestions} سؤال
+                  </span>
+                  <span className="text-[11px] font-bold text-[#0A4237]">
+                    {parsedPreview.lessons.filter((l) => existingIds.has(l.id)).length > 0
+                      ? `(${parsedPreview.lessons.filter((l) => existingIds.has(l.id)).length} تحديث موجود)`
+                      : 'دروس جديدة جاهزة للنشر'}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {parsedPreview.groupTags.map((tag) => (
+                    <span
+                      key={tag}
+                      className="px-2 py-0.5 rounded-md bg-white border border-[#0F5C4D]/20 text-[11px] font-bold text-[#141413]"
+                    >
+                      {tag}
+                    </span>
+                  ))}
+                </div>
               </div>
             )}
 
             {parsedPreview.errors.length > 0 && (
               <div className="bg-red-50 border border-red-200 rounded-lg p-3 text-xs text-red-700 space-y-1">
-                {parsedPreview.errors.slice(0, 5).map((err, i) => (
+                {parsedPreview.errors.slice(0, 6).map((err, i) => (
                   <div key={i} className="flex items-start gap-1.5">
                     <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                     <span>{err}</span>
