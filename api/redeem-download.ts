@@ -76,6 +76,7 @@ export default async function handler(
         mode: 'bundle-manifest',
         noteId: check.noteId,
         noteTitle: check.noteTitle,
+        ...(check.buyerLabel ? { buyerLabel: check.buyerLabel } : {}),
         items: check.items.map((it, idx) => ({
           index: idx,
           noteId: it.noteId,
@@ -234,6 +235,9 @@ export default async function handler(
       res.setHeader('X-Total-Bytes', String(pdfBuffer.length));
       res.setHeader('X-Note-Id', targetItem.noteId);
       res.setHeader('X-Note-Title', encodedTitle);
+      if (check.buyerLabel) {
+        res.setHeader('X-Buyer-Label', encodeURIComponent(check.buyerLabel));
+      }
       res.end(slice);
       return;
     }
@@ -284,6 +288,7 @@ export default async function handler(
         mode: 'signed-url',
         noteId: targetItem.noteId,
         noteTitle: targetItem.noteTitle,
+        ...(check.buyerLabel ? { buyerLabel: check.buyerLabel } : {}),
         downloadUrl: preSignedUrl,
         expiresInSeconds: SIGNED_URL_TTL_SECONDS,
       });
@@ -307,6 +312,9 @@ export default async function handler(
     res.setHeader('X-Total-Chunks', '1');
     res.setHeader('X-Note-Id', targetItem.noteId);
     res.setHeader('X-Note-Title', encodedTitle);
+    if (check.buyerLabel) {
+      res.setHeader('X-Buyer-Label', encodeURIComponent(check.buyerLabel));
+    }
     res.end(pdfBuffer);
   } catch {
     sendNodeJson(res, 500, { error: 'تعذر التحقق من الكود حالياً.' });

@@ -821,13 +821,22 @@ export function QuizAdminTab({ user, onQuizLessonsChanged }: QuizAdminTabProps) 
             )}
 
             {parsedPreview.errors.length > 0 && (
-              <div className="bg-red-50 border border-red-200 rounded-lg p-3 text-xs text-red-700 space-y-1">
-                {parsedPreview.errors.slice(0, 6).map((err, i) => (
+              <div className="bg-red-50 border border-red-200 rounded-lg p-3 text-xs text-red-700 space-y-1.5">
+                <div className="font-extrabold">
+                  يوجد {parsedPreview.errors.length} تنبيه في الملف (تأكد من مراجعتها حتى لا يتخطى
+                  أي درس أو سؤال):
+                </div>
+                {parsedPreview.errors.slice(0, 10).map((err, i) => (
                   <div key={i} className="flex items-start gap-1.5">
                     <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                     <span>{err}</span>
                   </div>
                 ))}
+                {parsedPreview.errors.length > 10 && (
+                  <div className="text-[11px] font-bold">
+                    ... وهناك {parsedPreview.errors.length - 10} تنبيه إضافي.
+                  </div>
+                )}
               </div>
             )}
           </div>

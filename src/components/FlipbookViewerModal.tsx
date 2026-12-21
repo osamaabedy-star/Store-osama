@@ -1533,14 +1533,26 @@ export function FlipbookViewerModal({
 
                     {unlockedResult ? (
                       <div className="space-y-3 mb-4 text-right">
-                        <div className="bg-[#0F5C4D]/10 border border-[#0F5C4D]/20 rounded-lg p-3 text-xs font-semibold text-[#0F5C4D] text-center">
-                          {unlockedResult.isBundle
-                            ? unlockedResult.downloadedDirectly
-                              ? 'تم تنزيل جميع ملفات الباقة على جهازك بنجاح، وتوقف الكود تلقائياً.'
-                              : 'تم التحقق وتوقف الكود تلقائياً. يمكنك تنزيل الملفات أدناه:'
-                            : unlockedResult.downloadedDirectly
-                            ? 'تم تنزيل ملف PDF على جهازك بنجاح، وتوقف الكود تلقائياً.'
-                            : 'تم التحقق وتوقف الكود تلقائياً. اضغط الزر أدناه لبدء تحميل الملف.'}
+                        <div className="bg-[#0F5C4D]/10 border border-[#0F5C4D]/25 rounded-xl p-3.5 text-center space-y-1">
+                          <div className="text-sm font-extrabold text-[#0F5C4D]">
+                            {unlockedResult.buyerLabel
+                              ? `شكراً لك يا ${unlockedResult.buyerLabel}`
+                              : `شكراً لثقتك في ${settings.storeName}`}
+                          </div>
+                          <div className="text-[11px] font-semibold text-[#0A4237]">
+                            {unlockedResult.buyerLabel
+                              ? `نقدّر ثقتك في ${settings.storeName}، ونتمنى لك دوام التفوّق والنجاح.`
+                              : 'نتمنى لك دوام التفوّق والنجاح.'}
+                          </div>
+                          <div className="text-[11px] font-semibold text-[#0F5C4D] pt-0.5">
+                            {unlockedResult.isBundle
+                              ? unlockedResult.downloadedDirectly
+                                ? 'تم تنزيل جميع ملفات الباقة على جهازك بنجاح، وتوقف الكود تلقائياً.'
+                                : 'تم التحقق وتوقف الكود تلقائياً. يمكنك تنزيل الملفات أدناه:'
+                              : unlockedResult.downloadedDirectly
+                              ? 'تم تنزيل ملف PDF على جهازك بنجاح، وتوقف الكود تلقائياً.'
+                              : 'تم التحقق وتوقف الكود تلقائياً. اضغط الزر أدناه لبدء تحميل الملف.'}
+                          </div>
                         </div>
                         {unlockedResult.isBundle && unlockedResult.bundleItems && (
                           <div className="space-y-1.5 max-h-48 overflow-y-auto">

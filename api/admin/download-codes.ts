@@ -233,6 +233,7 @@ async function handleWithoutAdminSdk(
       const encPayload = encryptTicketPayload(candidate, {
         noteId: primaryNoteId,
         noteTitle: summaryTitle,
+        ...(cleanBuyer ? { buyerLabel: cleanBuyer } : {}),
         items: resolvedItems,
       });
 
@@ -427,9 +428,12 @@ async function handleWithoutAdminSdk(
                   : {}),
               },
             ];
+      const existingBuyerLabel =
+        typeof current.buyerLabel === 'string' ? current.buyerLabel.trim().slice(0, 80) : '';
       const encPayload = encryptTicketPayload(code, {
         noteId: typeof current.noteId === 'string' ? current.noteId : '',
         noteTitle: typeof current.noteTitle === 'string' ? current.noteTitle : 'المذكرة',
+        ...(existingBuyerLabel ? { buyerLabel: existingBuyerLabel } : {}),
         items: itemsList,
       });
       const newTicketFields = toFsFields({

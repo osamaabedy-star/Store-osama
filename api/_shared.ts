@@ -153,6 +153,7 @@ export interface TicketPayloadItem {
 export interface TicketDecryptedPayload {
   noteId: string;
   noteTitle: string;
+  buyerLabel?: string;
   items: TicketPayloadItem[];
 }
 
@@ -196,6 +197,9 @@ export function decryptTicketPayload(
     return {
       noteId: typeof parsed.noteId === 'string' ? parsed.noteId : '',
       noteTitle: typeof parsed.noteTitle === 'string' ? parsed.noteTitle : 'المذكرة',
+      ...(typeof parsed.buyerLabel === 'string' && parsed.buyerLabel.trim()
+        ? { buyerLabel: parsed.buyerLabel.trim().slice(0, 80) }
+        : {}),
       items: parsed.items.filter(
         (it): it is TicketPayloadItem =>
           Boolean(it && typeof it.noteId === 'string' && typeof it.driveUrl === 'string')
@@ -933,6 +937,7 @@ export interface VerifiedDownloadCodeRecord {
   usedCount: number;
   noteId: string;
   noteTitle: string;
+  buyerLabel?: string;
   downloadUrl: string;
   storagePath: string;
   items: VerifiedBundleDownloadItem[];
@@ -1054,6 +1059,7 @@ async function verifyDownloadCodeViaRestTicket(
     usedCount,
     noteId: decrypted.noteId || (parsedItems.length > 1 ? 'bundle' : parsedItems[0].noteId),
     noteTitle: decrypted.noteTitle || parsedItems[0].noteTitle,
+    ...(decrypted.buyerLabel ? { buyerLabel: decrypted.buyerLabel } : {}),
     downloadUrl: parsedItems[0].downloadUrl,
     storagePath: parsedItems[0].storagePath,
     items: parsedItems,
@@ -1102,6 +1108,7 @@ export async function verifyDownloadCodeWithAdmin(
     const data = snap.data() as {
       noteId?: unknown;
       noteTitle?: unknown;
+      buyerLabel?: unknown;
       driveUrl?: unknown;
       storagePath?: unknown;
       items?: unknown;
@@ -1113,6 +1120,8 @@ export async function verifyDownloadCodeWithAdmin(
 
     const noteId = typeof data.noteId === 'string' ? data.noteId : '';
     const noteTitle = typeof data.noteTitle === 'string' ? data.noteTitle : 'المذكرة';
+    const buyerLabel =
+      typeof data.buyerLabel === 'string' ? data.buyerLabel.trim().slice(0, 80) : '';
     const topDriveUrl = typeof data.driveUrl === 'string' ? data.driveUrl : '';
     const topStoragePath = sanitizeStoragePath(data.storagePath);
     const isRevoked = Boolean(data.isRevoked);
@@ -1218,6 +1227,7 @@ export async function verifyDownloadCodeWithAdmin(
       usedCount,
       noteId,
       noteTitle,
+      ...(buyerLabel ? { buyerLabel } : {}),
       downloadUrl: parsedItems[0].downloadUrl,
       storagePath: parsedItems[0].storagePath,
       items: parsedItems,

@@ -23,6 +23,7 @@ export interface BundleRedeemItemResult {
 export interface RedeemResult {
   noteId: string;
   noteTitle: string;
+  buyerLabel?: string;
   downloadUrl?: string;
   downloadedDirectly: boolean;
   isBundle?: boolean;
@@ -79,15 +80,25 @@ async function assembleChunkedOrSinglePdfResponse(
   payloadBase: { code: string; noteId?: string; itemIndex?: number },
   fallbackTitle: string,
   fallbackNoteId: string
-): Promise<{ blob: Blob; noteTitle: string; noteId: string }> {
+): Promise<{ blob: Blob; noteTitle: string; noteId: string; buyerLabel?: string }> {
   const totalChunks = Math.max(1, Number(firstRes.headers.get('x-total-chunks') || '1') || 1);
   const rawTitle = firstRes.headers.get('x-note-title');
   const noteTitle = rawTitle ? decodeURIComponent(rawTitle) : fallbackTitle;
   const noteId = firstRes.headers.get('x-note-id') || fallbackNoteId;
+  let buyerLabel: string | undefined;
+  const rawBuyer = firstRes.headers.get('x-buyer-label');
+  if (rawBuyer) {
+    try {
+      const decoded = decodeURIComponent(rawBuyer).trim().slice(0, 80);
+      if (decoded) buyerLabel = decoded;
+    } catch {
+      buyerLabel = undefined;
+    }
+  }
 
   if (totalChunks === 1) {
     const blob = await firstRes.blob();
-    return { blob, noteTitle, noteId };
+    return { blob, noteTitle, noteId, ...(buyerLabel ? { buyerLabel } : {}) };
   }
 
   const parts: ArrayBuffer[] = [await firstRes.arrayBuffer()];
@@ -114,6 +125,7 @@ async function assembleChunkedOrSinglePdfResponse(
     blob: new Blob(parts, { type: 'application/pdf' }),
     noteTitle,
     noteId,
+    ...(buyerLabel ? { buyerLabel } : {}),
   };
 }
 
@@ -228,6 +240,7 @@ export async function redeemDownloadCode(
     return {
       noteId: assembled.noteId,
       noteTitle: assembled.noteTitle,
+      ...(assembled.buyerLabel ? { buyerLabel: assembled.buyerLabel } : {}),
       downloadedDirectly: true,
     };
   }
@@ -238,6 +251,7 @@ export async function redeemDownloadCode(
       downloadUrl?: string;
       noteId?: string;
       noteTitle?: string;
+      buyerLabel?: string;
       items?: Array<{
         index: number;
         noteId: string;
@@ -271,6 +285,9 @@ export async function redeemDownloadCode(
       return {
         noteId: data.noteId || 'bundle',
         noteTitle: data.noteTitle || `باقة (${results.length} مذكرات)`,
+        ...(typeof data.buyerLabel === 'string' && data.buyerLabel.trim()
+          ? { buyerLabel: data.buyerLabel.trim().slice(0, 80) }
+          : {}),
         downloadedDirectly: results.every((r) => r.downloadedDirectly),
         isBundle: true,
         bundleItems: results,
@@ -284,6 +301,9 @@ export async function redeemDownloadCode(
       return {
         noteId: data.noteId || expectedNoteId || '',
         noteTitle: resolvedTitle,
+        ...(typeof data.buyerLabel === 'string' && data.buyerLabel.trim()
+          ? { buyerLabel: data.buyerLabel.trim().slice(0, 80) }
+          : {}),
         downloadUrl: data.downloadUrl,
         downloadedDirectly: false,
       };

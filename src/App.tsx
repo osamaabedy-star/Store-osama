@@ -2781,8 +2781,12 @@ function StorefrontApp() {
               )}
             </div>
 
-            <h2 className="text-base font-bold text-[#141413] text-center mb-1">
-              {storeUnlocked ? 'تم تفعيل كود التحميل' : 'تحميل المذكرات بالكود'}
+            <h2 className="text-base font-extrabold text-[#141413] text-center mb-1">
+              {storeUnlocked
+                ? storeUnlocked.buyerLabel
+                  ? `شكراً لك يا ${storeUnlocked.buyerLabel}`
+                  : `شكراً لثقتك في ${settings.storeName}`
+                : 'تحميل المذكرات بالكود'}
             </h2>
             <p className="text-xs text-[#5C5A54] text-center mb-4">
               {storeUnlocked
@@ -2792,14 +2796,21 @@ function StorefrontApp() {
 
             {storeUnlocked ? (
               <div className="space-y-3">
-                <div className="bg-[#0F5C4D]/10 border border-[#0F5C4D]/20 rounded-lg p-3 text-xs font-semibold text-[#0F5C4D] text-center">
-                  {storeUnlocked.isBundle
-                    ? storeUnlocked.downloadedDirectly
-                      ? 'تم تنزيل جميع ملفات الباقة على جهازك بنجاح، وتوقف الكود تلقائياً.'
-                      : 'تم تفعيل كود الباقة. تابع تنزيل الملفات من القائمة أدناه:'
-                    : storeUnlocked.downloadedDirectly
-                    ? 'تم تنزيل ملف PDF على جهازك بنجاح، وتوقف الكود تلقائياً.'
-                    : 'تم التحقق وتوقف الكود تلقائياً. اضغط الزر أدناه لبدء تحميل الملف.'}
+                <div className="bg-[#0F5C4D]/10 border border-[#0F5C4D]/25 rounded-xl p-3.5 text-center space-y-1">
+                  <p className="text-xs font-extrabold text-[#0F5C4D]">
+                    {storeUnlocked.buyerLabel
+                      ? `نقدّر ثقتك في ${settings.storeName} يا ${storeUnlocked.buyerLabel}، ونتمنى لك دوام التفوّق والنجاح.`
+                      : `نقدّر ثقتك في ${settings.storeName}، ونتمنى لك دوام التفوّق والنجاح.`}
+                  </p>
+                  <p className="text-[11px] font-semibold text-[#0A4237]">
+                    {storeUnlocked.isBundle
+                      ? storeUnlocked.downloadedDirectly
+                        ? 'تم تنزيل جميع ملفات الباقة على جهازك بنجاح، وتوقف الكود تلقائياً.'
+                        : 'تم تفعيل كود الباقة. تابع تنزيل الملفات من القائمة أدناه:'
+                      : storeUnlocked.downloadedDirectly
+                      ? 'تم تنزيل ملف PDF على جهازك بنجاح، وتوقف الكود تلقائياً.'
+                      : 'تم التحقق وتوقف الكود تلقائياً. اضغط الزر أدناه لبدء تحميل الملف.'}
+                  </p>
                 </div>
 
                 {storeUnlocked.isBundle && storeUnlocked.bundleItems && (

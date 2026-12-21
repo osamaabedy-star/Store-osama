@@ -115,7 +115,6 @@ export function QuizExamModal({
   const [answers, setAnswers] = useState<Record<number, number>>({});
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [finalSeconds, setFinalSeconds] = useState(0);
-  const [confirmExit, setConfirmExit] = useState(false);
   const [reportTab, setReportTab] = useState<'summary' | 'certificate' | 'review'>('summary');
   const [copiedLink, setCopiedLink] = useState(false);
   const savedKeyRef = useRef('');
@@ -131,7 +130,6 @@ export function QuizExamModal({
     setAnswers({});
     setElapsedSeconds(0);
     setFinalSeconds(0);
-    setConfirmExit(false);
     setReportTab('summary');
     setNameError('');
     savedKeyRef.current = '';
@@ -148,19 +146,16 @@ export function QuizExamModal({
     };
   }, []);
 
-  // Safe Escape key handling
+  // Safe Escape key handling — exit immediately anytime
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      if (phase === 'quiz') {
-        setConfirmExit((prev) => !prev);
-      } else {
+      if (e.key === 'Escape') {
         onClose();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose, phase]);
+  }, [onClose]);
 
   // Elapsed timer during active quiz
   useEffect(() => {
@@ -296,7 +291,6 @@ export function QuizExamModal({
     setCurrentIdx(0);
     setElapsedSeconds(0);
     setFinalSeconds(0);
-    setConfirmExit(false);
     setReportTab('summary');
     savedKeyRef.current = '';
     setPhase('quiz');
@@ -462,10 +456,10 @@ export function QuizExamModal({
             <div className="max-w-3xl mx-auto px-3 sm:px-6 h-14 flex items-center justify-between gap-2">
               <button
                 type="button"
-                onClick={() => setConfirmExit(true)}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] hover:border-red-300 hover:text-red-700 text-[#5C5A54] text-xs font-bold rounded-lg transition-colors shrink-0"
+                onClick={onClose}
+                className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] hover:border-[#0F5C4D] hover:bg-[#0F5C4D]/[0.06] text-[#141413] text-xs font-extrabold rounded-lg transition-colors shrink-0"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-4 h-4 text-[#0F5C4D]" />
                 <span>خروج</span>
               </button>
 
@@ -491,32 +485,6 @@ export function QuizExamModal({
               />
             </div>
           </header>
-
-          {confirmExit && (
-            <div className="bg-amber-50 border-b border-amber-200 px-4 py-2.5 shrink-0">
-              <div className="max-w-3xl mx-auto flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span className="font-bold text-amber-900">
-                  هل تريد الخروج من الاختبار؟ ستفقد إجاباتك الحالية.
-                </span>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={onClose}
-                    className="px-3 py-1 bg-red-600 hover:bg-red-700 text-white font-bold rounded-lg"
-                  >
-                    نعم، خروج
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmExit(false)}
-                    className="px-3 py-1 bg-white border border-amber-300 text-amber-900 font-bold rounded-lg"
-                  >
-                    مواصلة الاختبار
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
 
           <main className="flex-1 overflow-y-auto px-4 sm:px-6 py-6 sm:py-10">
             <div className="max-w-2xl mx-auto space-y-5">
@@ -619,16 +587,25 @@ export function QuizExamModal({
           </main>
 
           <footer className="bg-white border-t border-[#E5E3DC] shrink-0">
-            <div className="max-w-2xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
-              <div>
-                {currentIdx > 0 && quizMode === 'exam' && (
+            <div className="max-w-2xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                {currentIdx > 0 && quizMode === 'exam' ? (
                   <button
                     type="button"
                     onClick={() => setCurrentIdx((i) => i - 1)}
-                    className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-xs sm:text-sm font-bold rounded-xl transition-colors"
+                    className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2.5 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-xs sm:text-sm font-bold rounded-xl transition-colors"
                   >
                     <ArrowRight className="w-4 h-4" />
                     <span>السابق</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2.5 bg-[#FAF9F6] border border-[#E5E3DC] hover:border-[#0F5C4D] text-[#5C5A54] hover:text-[#141413] text-xs sm:text-sm font-bold rounded-xl transition-colors"
+                  >
+                    <X className="w-4 h-4" />
+                    <span>العودة للدروس</span>
                   </button>
                 )}
               </div>
