@@ -7,12 +7,15 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  Flame,
   Link2,
   MessageCircle,
   Play,
   RotateCcw,
   Timer,
   User,
+  Volume2,
+  VolumeX,
   X,
   XCircle,
   Zap,
@@ -20,9 +23,14 @@ import {
 import { type QuizLesson, type QuizQuestion, type StudyNote } from '../types';
 import {
   formatDurationArabic,
+  loadQuizSoundEnabled,
   loadStudentReportPrefs,
+  playQuizTone,
+  recordStudyDay,
   saveQuizAttempt,
+  saveQuizSoundEnabled,
   saveStudentReportPrefs,
+  syncWrongQuestionsFromQuiz,
   type QuizProgressRecord,
 } from '../lib/studentProgress';
 import { MasteryCertificateCard } from './MasteryCertificateCard';
@@ -117,6 +125,8 @@ export function QuizExamModal({
   const [finalSeconds, setFinalSeconds] = useState(0);
   const [reportTab, setReportTab] = useState<'summary' | 'certificate' | 'review'>('summary');
   const [copiedLink, setCopiedLink] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState(() => loadQuizSoundEnabled());
+  const [answerStreak, setAnswerStreak] = useState(0);
   const savedKeyRef = useRef('');
 
   // Reset cleanly whenever a new session is loaded inside the modal
@@ -131,6 +141,7 @@ export function QuizExamModal({
     setElapsedSeconds(0);
     setFinalSeconds(0);
     setReportTab('summary');
+    setAnswerStreak(0);
     setNameError('');
     savedKeyRef.current = '';
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -245,12 +256,38 @@ export function QuizExamModal({
     };
   }, [answers, questions, session.lessons]);
 
-  // Save per-lesson progress once when report is displayed
+  // Save per-lesson progress, mistakes bank, and daily streak once when report is displayed
   useEffect(() => {
-    if (phase !== 'report' || session.isRetryWrong) return;
+    if (phase !== 'report') return;
     const key = `${session.id}-${summary.pct}-${finalSeconds}`;
     if (savedKeyRef.current === key) return;
     savedKeyRef.current = key;
+
+    // Always sync mistakes bank & daily streak (even in retry/quick challenge so mastered questions are cleared)
+    syncWrongQuestionsFromQuiz({
+      semester: session.semesterLabel.includes('ثاني') ? 'second' : 'first',
+      grade: session.grade,
+      subject: session.subject,
+      results: questions.map((q, idx) => ({
+        isCorrect: answers[idx] === q.correctIndex,
+        lessonId: q.lessonId,
+        lessonTitle: q.lessonTitle,
+        unitTitle: q.unitTitle,
+        prompt: q.prompt,
+        options: q.options,
+        correctIndex: q.correctIndex,
+        explanation: q.explanation,
+        skill: q.skill,
+        difficulty: q.difficulty,
+      })),
+    });
+    recordStudyDay();
+
+    if (summary.pct >= PASS_THRESHOLD_PCT) {
+      playQuizTone('finish');
+    }
+
+    if (session.isRetryWrong) return;
 
     let latestMap: Record<string, QuizProgressRecord> | null = null;
     for (const row of summary.lessonRows) {
@@ -261,7 +298,7 @@ export function QuizExamModal({
     if (latestMap) {
       onProgressUpdated(latestMap);
     }
-  }, [finalSeconds, onProgressUpdated, phase, session.id, session.isRetryWrong, summary.lessonRows, summary.pct]);
+  }, [answers, finalSeconds, onProgressUpdated, phase, questions, session.grade, session.id, session.isRetryWrong, session.semesterLabel, session.subject, summary.lessonRows, summary.pct]);
 
   const handleStartAfterName = (e: React.FormEvent) => {
     e.preventDefault();
@@ -292,6 +329,7 @@ export function QuizExamModal({
     setElapsedSeconds(0);
     setFinalSeconds(0);
     setReportTab('summary');
+    setAnswerStreak(0);
     savedKeyRef.current = '';
     setPhase('quiz');
   };
@@ -323,128 +361,131 @@ export function QuizExamModal({
       role="dialog"
       aria-modal="true"
       aria-label={session.title}
-      className="fixed inset-0 z-50 bg-[#FAF9F6] flex flex-col overflow-hidden"
+      className="fixed inset-0 z-50 bg-[#F7F6F1] flex flex-col overflow-hidden"
     >
       {/* PHASE 1: Student Name Entry Popup */}
       {phase === 'name' && (
         <div className="flex-1 flex flex-col items-center justify-center p-4 overflow-y-auto">
-          <div className="w-full max-w-md bg-white border border-[#E5E3DC] rounded-2xl p-5 sm:p-6 shadow-sm space-y-5">
-            <div className="flex items-start justify-between gap-3">
-              <div className="space-y-1 min-w-0">
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#0F5C4D]/10 text-[#0F5C4D] text-[11px] font-bold">
+          <div className="w-full max-w-md bg-white border border-[#E5E3DC] rounded-3xl overflow-hidden shadow-[0_14px_40px_rgba(7,51,42,0.10)]">
+            <div className="bg-gradient-to-bl from-[#07332A] via-[#0B4A3E] to-[#0F5C4D] p-5 sm:p-6 text-white relative">
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="إغلاق"
+                className="absolute top-4 left-4 w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-white flex items-center justify-center transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+
+              <div className="space-y-2 pl-11">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#D4AF37]/20 border border-[#D4AF37]/35 text-[#F6DF9A] text-[11px] font-bold">
                   {session.semesterLabel} · {session.grade}
                 </span>
-                <h2 className="text-base sm:text-lg font-extrabold text-[#141413]">
+                <h2 className="text-lg sm:text-xl font-extrabold leading-snug">
                   {session.subject} — {session.title}
                 </h2>
-                <p className="text-xs text-[#5C5A54] font-mono-num">
+                <p className="text-xs text-white/80 font-mono-num">
                   {session.lessons.length}{' '}
                   {session.lessons.length === 1 ? 'درس مختار' : 'دروس مختارة'} ·{' '}
                   {questions.length} سؤال
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label="إغلاق"
-                className="p-1.5 rounded-lg bg-[#FAF9F6] border border-[#E5E3DC] text-[#5C5A54] hover:text-[#141413] shrink-0"
-              >
-                <X className="w-4 h-4" />
-              </button>
             </div>
 
-            {session.lessons.length > 0 && (
-              <div className="bg-[#FAF9F6] border border-[#E5E3DC] rounded-xl p-3 space-y-1.5 max-h-36 overflow-y-auto">
-                <div className="text-[11px] font-bold text-[#5C5A54]">الدروس المشمولة في الاختبار:</div>
-                <ul className="space-y-1 text-xs font-bold text-[#141413]">
-                  {session.lessons.map((l, idx) => (
-                    <li key={l.id} className="flex items-center justify-between gap-2">
-                      <span className="truncate">
-                        {idx + 1}. {l.lessonTitle}
-                      </span>
-                      <span className="text-[11px] text-[#5C5A54] font-mono-num shrink-0">
-                        {l.questionCount} س
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
+            <div className="p-5 sm:p-6 space-y-4">
+              {session.lessons.length > 0 && (
+                <div className="bg-[#FAF9F6] border border-[#E5E3DC] rounded-2xl p-3 space-y-1.5 max-h-36 overflow-y-auto">
+                  <div className="text-[11px] font-bold text-[#5C5A54]">الدروس المشمولة:</div>
+                  <ul className="space-y-1 text-xs font-bold text-[#141413]">
+                    {session.lessons.map((l, idx) => (
+                      <li key={l.id} className="flex items-center justify-between gap-2">
+                        <span className="truncate">
+                          {idx + 1}. {l.lessonTitle}
+                        </span>
+                        <span className="text-[11px] text-[#0F5C4D] bg-[#0F5C4D]/10 px-2 py-0.5 rounded-md font-mono-num shrink-0">
+                          {l.questionCount} س
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
 
-            <form onSubmit={handleStartAfterName} className="space-y-4">
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="quiz-student-name-input"
-                  className="flex items-center gap-1.5 text-xs font-extrabold text-[#141413]"
-                >
-                  <User className="w-3.5 h-3.5 text-[#0F5C4D]" />
-                  <span>اكتب اسم الطالب ليظهر في التقرير والشهادة</span>
-                </label>
-                <input
-                  id="quiz-student-name-input"
-                  type="text"
-                  autoFocus
-                  maxLength={60}
-                  value={studentName}
-                  onChange={(e) => {
-                    setStudentName(e.target.value);
-                    if (nameError) setNameError('');
-                  }}
-                  placeholder="مثال: عبدالله محمد العتيبي"
-                  className="w-full px-3.5 py-2.5 bg-[#FAF9F6] border border-[#D8D4CA] focus:border-[#0F5C4D] focus:bg-white rounded-xl text-sm font-semibold text-[#141413] focus:outline-none"
-                />
-                {nameError && (
-                  <p className="text-[11px] font-bold text-red-600">{nameError}</p>
-                )}
-              </div>
-
-              <div className="flex items-center justify-between gap-2 bg-[#FAF9F6] border border-[#E5E3DC] rounded-xl px-3 py-2">
-                <span className="text-[11px] font-bold text-[#5C5A54]">طريقة العرض:</span>
-                <div className="inline-flex bg-white border border-[#E5E3DC] rounded-lg p-0.5 text-[11px] font-bold">
-                  <button
-                    type="button"
-                    onClick={() => setQuizMode('practice')}
-                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md transition-colors ${
-                      quizMode === 'practice'
-                        ? 'bg-[#0F5C4D] text-white'
-                        : 'text-[#5C5A54] hover:text-[#141413]'
-                    }`}
+              <form onSubmit={handleStartAfterName} className="space-y-4">
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="quiz-student-name-input"
+                    className="flex items-center gap-1.5 text-xs font-extrabold text-[#141413]"
                   >
-                    <Zap className="w-3 h-3" />
-                    <span>تدريب فوري</span>
+                    <User className="w-3.5 h-3.5 text-[#0F5C4D]" />
+                    <span>اكتب اسم الطالب ليظهر في التقرير والشهادة</span>
+                  </label>
+                  <input
+                    id="quiz-student-name-input"
+                    type="text"
+                    autoFocus
+                    maxLength={60}
+                    value={studentName}
+                    onChange={(e) => {
+                      setStudentName(e.target.value);
+                      if (nameError) setNameError('');
+                    }}
+                    placeholder="مثال: عبدالله محمد العتيبي"
+                    className="w-full px-4 py-3 bg-[#FAF9F6] border-2 border-[#E5E3DC] focus:border-[#0F5C4D] focus:bg-white rounded-2xl text-sm font-semibold text-[#141413] focus:outline-none transition-colors"
+                  />
+                  {nameError && (
+                    <p className="text-[11px] font-bold text-red-600">{nameError}</p>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-between gap-2 bg-[#FAF9F6] border border-[#E5E3DC] rounded-2xl p-2 pr-3">
+                  <span className="text-xs font-bold text-[#5C5A54]">الوضع:</span>
+                  <div className="inline-flex bg-white border border-[#E5E3DC] rounded-xl p-1 text-xs font-bold gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setQuizMode('practice')}
+                      className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg transition-colors ${
+                        quizMode === 'practice'
+                          ? 'bg-[#0F5C4D] text-white shadow-xs'
+                          : 'text-[#5C5A54] hover:text-[#141413]'
+                      }`}
+                    >
+                      <Zap className="w-3.5 h-3.5" />
+                      <span>تدريب فوري</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setQuizMode('exam')}
+                      className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg transition-colors ${
+                        quizMode === 'exam'
+                          ? 'bg-[#0F5C4D] text-white shadow-xs'
+                          : 'text-[#5C5A54] hover:text-[#141413]'
+                      }`}
+                    >
+                      <Timer className="w-3.5 h-3.5" />
+                      <span>اختبار هادئ</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 pt-1">
+                  <button
+                    type="submit"
+                    className="flex-1 min-h-[48px] inline-flex items-center justify-center gap-2 px-5 py-3 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-sm font-extrabold rounded-2xl shadow-sm transition-colors"
+                  >
+                    <Play className="w-4 h-4 fill-current" />
+                    <span>ابدأ الاختبار الآن</span>
                   </button>
                   <button
                     type="button"
-                    onClick={() => setQuizMode('exam')}
-                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md transition-colors ${
-                      quizMode === 'exam'
-                        ? 'bg-[#0F5C4D] text-white'
-                        : 'text-[#5C5A54] hover:text-[#141413]'
-                    }`}
+                    onClick={onClose}
+                    className="min-h-[48px] px-4 py-3 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#5C5A54] text-xs font-bold rounded-2xl transition-colors"
                   >
-                    <Timer className="w-3 h-3" />
-                    <span>اختبار هادئ</span>
+                    إلغاء
                   </button>
                 </div>
-              </div>
-
-              <div className="flex items-center gap-2 pt-1">
-                <button
-                  type="submit"
-                  className="flex-1 inline-flex items-center justify-center gap-2 px-5 py-3 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-sm font-extrabold rounded-xl transition-colors"
-                >
-                  <Play className="w-4 h-4 fill-current" />
-                  <span>ابدأ الاختبار الآن</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="px-4 py-3 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#5C5A54] text-xs font-bold rounded-xl transition-colors"
-                >
-                  إلغاء
-                </button>
-              </div>
-            </form>
+              </form>
+            </div>
           </div>
         </div>
       )}
@@ -452,148 +493,250 @@ export function QuizExamModal({
       {/* PHASE 2: Distraction-Free Full-Screen Quiz */}
       {phase === 'quiz' && currentQuestion && (
         <>
-          <header className="bg-white border-b border-[#E5E3DC] shrink-0">
-            <div className="max-w-3xl mx-auto px-3 sm:px-6 h-14 flex items-center justify-between gap-2">
+          <header className="bg-white/95 backdrop-blur-sm border-b border-[#E5E3DC] shrink-0">
+            <div className="max-w-3xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2">
               <button
                 type="button"
                 onClick={onClose}
-                className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] hover:border-[#0F5C4D] hover:bg-[#0F5C4D]/[0.06] text-[#141413] text-xs font-extrabold rounded-lg transition-colors shrink-0"
+                className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] hover:border-[#0F5C4D] hover:bg-[#0F5C4D]/[0.06] text-[#141413] text-xs font-extrabold rounded-xl transition-colors shrink-0"
               >
                 <X className="w-4 h-4 text-[#0F5C4D]" />
                 <span>خروج</span>
               </button>
 
-              <div className="min-w-0 text-center">
-                <div className="text-[11px] font-bold text-[#0F5C4D] truncate">
+              <div className="min-w-0 text-center flex flex-col items-center gap-0.5">
+                <div className="text-[11px] sm:text-xs font-extrabold text-[#141413] truncate max-w-[180px] sm:max-w-sm">
                   {currentQuestion.lessonTitle}
                 </div>
-                <div className="text-[11px] font-mono-num font-bold text-[#5C5A54]">
-                  سؤال {currentIdx + 1} من {questions.length}
-                </div>
+                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#0F5C4D]/10 text-[#0F5C4D] text-[11px] font-mono-num font-extrabold">
+                  سؤال {currentIdx + 1} / {questions.length}
+                </span>
               </div>
 
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-[#FAF9F6] border border-[#E5E3DC] rounded-lg text-xs font-mono-num font-bold text-[#141413] shrink-0">
-                <Clock className="w-3.5 h-3.5 text-[#0F5C4D]" />
-                <span>{formatDurationArabic(elapsedSeconds)}</span>
-              </div>
-            </div>
-
-            <div className="w-full h-1.5 bg-[#F2EFE9]">
-              <div
-                className="h-full bg-[#0F5C4D] transition-all duration-300"
-                style={{ width: `${((currentIdx + 1) / questions.length) * 100}%` }}
-              />
-            </div>
-          </header>
-
-          <main className="flex-1 overflow-y-auto px-4 sm:px-6 py-6 sm:py-10">
-            <div className="max-w-2xl mx-auto space-y-5">
-              {(currentQuestion.skill || cleanedStudentName) && (
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
-                    {currentQuestion.skill && (
-                      <span className="px-2.5 py-0.5 rounded-md bg-white border border-[#E5E3DC] text-[#5C5A54]">
-                        {currentQuestion.skill}
-                      </span>
-                    )}
-                  </div>
-                  {cleanedStudentName && (
-                    <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#5C5A54]">
-                      <span>الطالب: {cleanedStudentName}</span>
-                      <button
-                        type="button"
-                        onClick={() => setPhase('name')}
-                        className="text-[#0F5C4D] hover:underline font-extrabold"
-                      >
-                        تغيير
-                      </button>
-                    </span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !soundEnabled;
+                    setSoundEnabled(next);
+                    saveQuizSoundEnabled(next);
+                  }}
+                  title={soundEnabled ? 'كتم الصوت' : 'تشغيل الصوت'}
+                  aria-label={soundEnabled ? 'كتم الصوت' : 'تشغيل الصوت'}
+                  className="w-9 h-9 inline-flex items-center justify-center bg-[#FAF9F6] border border-[#E5E3DC] hover:border-[#0F5C4D] rounded-xl text-[#5C5A54] hover:text-[#0F5C4D] transition-colors"
+                >
+                  {soundEnabled ? (
+                    <Volume2 className="w-4 h-4" />
+                  ) : (
+                    <VolumeX className="w-4 h-4" />
                   )}
+                </button>
+                <div className="min-h-[36px] inline-flex items-center gap-1.5 px-2.5 py-1 bg-[#FAF9F6] border border-[#E5E3DC] rounded-xl text-xs font-mono-num font-bold text-[#141413]">
+                  <Clock className="w-3.5 h-3.5 text-[#0F5C4D]" />
+                  <span>{formatDurationArabic(elapsedSeconds)}</span>
                 </div>
-              )}
+              </div>
+            </div>
 
-              <div className="bg-white border border-[#E5E3DC] rounded-2xl p-5 sm:p-7 shadow-xs space-y-5">
-                <h2 className="text-base sm:text-xl font-extrabold text-[#141413] leading-relaxed">
-                  {currentQuestion.prompt}
-                </h2>
-
-                <div className="space-y-2.5">
-                  {currentQuestion.options.map((opt, idx) => {
-                    const isChosen = selectedAnswer === idx;
-                    const showInstant = quizMode === 'practice' && selectedAnswer !== undefined;
-                    const isCorrectOpt = idx === currentQuestion.correctIndex;
-
-                    let cardCls =
-                      'bg-[#FAF9F6] border-[#E5E3DC] hover:border-[#0F5C4D] hover:bg-white text-[#141413]';
-                    if (showInstant) {
-                      if (isCorrectOpt) {
-                        cardCls = 'bg-emerald-50 border-emerald-600 text-emerald-950';
-                      } else if (isChosen) {
-                        cardCls = 'bg-red-50 border-red-500 text-red-950';
+            {/* Segmented progress strip (pills up to 20q, smooth gradient bar above 20q) */}
+            <div className="max-w-3xl mx-auto px-3 sm:px-6 pb-2.5">
+              {questions.length <= 20 ? (
+                <div className="flex items-center gap-1" role="progressbar" aria-valuenow={currentIdx + 1} aria-valuemin={1} aria-valuemax={questions.length}>
+                  {questions.map((q, idx) => {
+                    const ans = answers[idx];
+                    const isCurrent = idx === currentIdx;
+                    let segCls = 'bg-[#E9E6DE]';
+                    if (ans !== undefined) {
+                      if (quizMode === 'practice') {
+                        segCls =
+                          ans === q.correctIndex ? 'bg-[#0F5C4D]' : 'bg-rose-400';
                       } else {
-                        cardCls = 'bg-[#FAF9F6] border-[#E5E3DC] text-[#5C5A54] opacity-70';
+                        segCls = 'bg-[#0F5C4D]';
                       }
-                    } else if (isChosen) {
-                      cardCls = 'bg-[#0F5C4D]/10 border-[#0F5C4D] text-[#0A4237]';
+                    } else if (isCurrent) {
+                      segCls = 'bg-[#D4AF37]';
                     }
-
                     return (
-                      <button
+                      <span
                         key={idx}
-                        type="button"
-                        onClick={() => {
-                          if (quizMode === 'practice' && selectedAnswer !== undefined) return;
-                          setAnswers((prev) => ({ ...prev, [currentIdx]: idx }));
-                        }}
-                        className={`w-full text-right px-4 py-3.5 rounded-xl border-2 text-sm sm:text-base font-bold transition-colors flex items-center justify-between gap-3 ${cardCls}`}
-                      >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <span
-                            className={`w-7 h-7 rounded-lg text-xs font-extrabold flex items-center justify-center shrink-0 ${
-                              showInstant && isCorrectOpt
-                                ? 'bg-emerald-600 text-white'
-                                : showInstant && isChosen && !isCorrectOpt
-                                ? 'bg-red-600 text-white'
-                                : isChosen
-                                ? 'bg-[#0F5C4D] text-white'
-                                : 'bg-white border border-[#D8D4CA] text-[#5C5A54]'
-                            }`}
-                          >
-                            {OPTION_LETTERS[idx] || idx + 1}
-                          </span>
-                          <span className="leading-snug">{opt}</span>
-                        </div>
-
-                        {showInstant && isCorrectOpt ? (
-                          <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0" />
-                        ) : showInstant && isChosen && !isCorrectOpt ? (
-                          <XCircle className="w-5 h-5 text-red-600 shrink-0" />
-                        ) : null}
-                      </button>
+                        className={`h-2 flex-1 rounded-full transition-all duration-300 ${segCls} ${
+                          isCurrent ? 'ring-2 ring-[#D4AF37]/35 scale-y-110' : ''
+                        }`}
+                      />
                     );
                   })}
                 </div>
+              ) : (
+                <div className="w-full h-2 bg-[#E9E6DE] rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-gradient-to-l from-[#0F5C4D] via-[#147460] to-[#D4AF37] rounded-full transition-all duration-300"
+                    style={{ width: `${((currentIdx + 1) / questions.length) * 100}%` }}
+                  />
+                </div>
+              )}
+            </div>
+          </header>
 
-                {quizMode === 'practice' &&
-                  selectedAnswer !== undefined &&
-                  currentQuestion.explanation && (
-                    <div className="bg-[#FAF9F6] border border-[#E5E3DC] rounded-xl px-4 py-3 text-xs sm:text-sm text-[#141413] leading-relaxed">
-                      <span className="font-extrabold text-[#0F5C4D]">الشرح: </span>
-                      {currentQuestion.explanation}
+          <main className="flex-1 overflow-y-auto px-3.5 sm:px-6 py-5 sm:py-9">
+            <div className="max-w-2xl mx-auto space-y-4">
+              {/* Elevated Modern Question Card */}
+              <div className="bg-white border border-[#E5E3DC] rounded-3xl shadow-[0_10px_34px_rgba(7,51,42,0.06)] overflow-hidden">
+                <div className="h-1.5 bg-gradient-to-l from-[#0F5C4D] via-[#12725F] to-[#D4AF37]" />
+
+                <div className="p-5 sm:p-7 space-y-6">
+                  {/* Subtle metadata strip */}
+                  {(currentQuestion.skill ||
+                    cleanedStudentName ||
+                    (quizMode === 'practice' && answerStreak >= 2)) && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#F2EFE9]">
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
+                        {currentQuestion.skill && (
+                          <span className="px-2.5 py-1 rounded-lg bg-[#FAF9F6] border border-[#E5E3DC] text-[#4C4A45]">
+                            {currentQuestion.skill}
+                          </span>
+                        )}
+                        {quizMode === 'practice' && answerStreak >= 2 && (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800 font-extrabold">
+                            <Flame className="w-3.5 h-3.5 text-amber-600" />
+                            <span>{answerStreak} متتالية</span>
+                          </span>
+                        )}
+                      </div>
+                      {cleanedStudentName && (
+                        <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#5C5A54]">
+                          <User className="w-3 h-3 text-[#0F5C4D]" />
+                          <span className="truncate max-w-[140px]">{cleanedStudentName}</span>
+                          <button
+                            type="button"
+                            onClick={() => setPhase('name')}
+                            className="text-[#0F5C4D] hover:underline font-extrabold"
+                          >
+                            تغيير
+                          </button>
+                        </span>
+                      )}
                     </div>
                   )}
+
+                  {/* Question Prompt */}
+                  <h2 className="text-lg sm:text-[22px] font-extrabold text-[#141413] leading-[1.7]">
+                    {currentQuestion.prompt}
+                  </h2>
+
+                  {/* Tactile Option Cards */}
+                  <div className="space-y-3">
+                    {currentQuestion.options.map((opt, idx) => {
+                      const isChosen = selectedAnswer === idx;
+                      const showInstant = quizMode === 'practice' && selectedAnswer !== undefined;
+                      const isCorrectOpt = idx === currentQuestion.correctIndex;
+
+                      let cardCls =
+                        'bg-[#FAF9F6] border-[#E5E3DC] hover:border-[#0F5C4D] hover:bg-[#0F5C4D]/[0.03] hover:-translate-y-0.5 text-[#141413] shadow-[0_2px_0_rgba(0,0,0,0.02)]';
+                      let badgeCls =
+                        'bg-white border border-[#D8D4CA] text-[#4A4842] shadow-2xs';
+                      if (showInstant) {
+                        if (isCorrectOpt) {
+                          cardCls =
+                            'bg-emerald-50/90 border-emerald-600 text-emerald-950 shadow-xs';
+                          badgeCls = 'bg-emerald-600 text-white border border-emerald-600';
+                        } else if (isChosen) {
+                          cardCls = 'bg-rose-50 border-rose-500 text-rose-950';
+                          badgeCls = 'bg-rose-600 text-white border border-rose-600';
+                        } else {
+                          cardCls =
+                            'bg-[#FAF9F6] border-[#ECE9E2] text-[#76746E] opacity-65';
+                          badgeCls = 'bg-white border border-[#E5E3DC] text-[#8E8B84]';
+                        }
+                      } else if (isChosen) {
+                        cardCls =
+                          'bg-[#0F5C4D]/[0.08] border-[#0F5C4D] text-[#07332A] shadow-xs';
+                        badgeCls = 'bg-[#0F5C4D] text-white border border-[#0F5C4D]';
+                      }
+
+                      return (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() => {
+                            if (quizMode === 'practice' && selectedAnswer !== undefined) return;
+                            setAnswers((prev) => ({ ...prev, [currentIdx]: idx }));
+                            if (quizMode === 'practice') {
+                              const isRight = idx === currentQuestion.correctIndex;
+                              playQuizTone(isRight ? 'correct' : 'wrong');
+                              setAnswerStreak((prev) => (isRight ? prev + 1 : 0));
+                            }
+                          }}
+                          className={`w-full min-h-[60px] text-right px-4 py-3.5 rounded-2xl border-2 text-sm sm:text-base font-bold transition-all duration-150 flex items-center justify-between gap-3 ${cardCls}`}
+                        >
+                          <div className="flex items-center gap-3.5 min-w-0">
+                            <span
+                              className={`w-9 h-9 rounded-xl text-sm font-extrabold flex items-center justify-center shrink-0 transition-colors ${badgeCls}`}
+                            >
+                              {OPTION_LETTERS[idx] || idx + 1}
+                            </span>
+                            <span className="leading-snug">{opt}</span>
+                          </div>
+
+                          {showInstant && isCorrectOpt ? (
+                            <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0" />
+                          ) : showInstant && isChosen && !isCorrectOpt ? (
+                            <XCircle className="w-5 h-5 text-rose-600 shrink-0" />
+                          ) : !showInstant && isChosen ? (
+                            <span className="w-6 h-6 rounded-full bg-[#0F5C4D] text-white flex items-center justify-center shrink-0">
+                              <Check className="w-3.5 h-3.5" />
+                            </span>
+                          ) : null}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Practice Mode Instant Feedback & Explanation */}
+                  {quizMode === 'practice' && selectedAnswer !== undefined && (
+                    <div
+                      className={`rounded-2xl border px-4 py-3.5 space-y-1 text-xs sm:text-sm leading-relaxed ${
+                        selectedAnswer === currentQuestion.correctIndex
+                          ? 'bg-emerald-50/80 border-emerald-200 text-emerald-950'
+                          : 'bg-amber-50/90 border-amber-200 text-amber-950'
+                      }`}
+                    >
+                      <div className="flex items-center gap-1.5 font-extrabold">
+                        {selectedAnswer === currentQuestion.correctIndex ? (
+                          <>
+                            <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                            <span>إجابة صحيحة — أحسنت!</span>
+                          </>
+                        ) : (
+                          <>
+                            <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
+                            <span>
+                              الإجابة الصحيحة:{' '}
+                              {currentQuestion.options[currentQuestion.correctIndex]}
+                            </span>
+                          </>
+                        )}
+                      </div>
+                      {currentQuestion.explanation && (
+                        <p className="text-[#2C2B28] pr-5">
+                          <span className="font-bold text-[#0F5C4D]">الشرح: </span>
+                          {currentQuestion.explanation}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           </main>
 
-          <footer className="bg-white border-t border-[#E5E3DC] shrink-0">
-            <div className="max-w-2xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-2">
+          <footer className="bg-white/95 backdrop-blur-sm border-t border-[#E5E3DC] shrink-0">
+            <div className="max-w-2xl mx-auto px-3.5 sm:px-6 py-3 flex items-center justify-between gap-2.5">
               <div className="flex items-center gap-2">
                 {currentIdx > 0 && quizMode === 'exam' ? (
                   <button
                     type="button"
                     onClick={() => setCurrentIdx((i) => i - 1)}
-                    className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2.5 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-xs sm:text-sm font-bold rounded-xl transition-colors"
+                    className="min-h-[48px] inline-flex items-center gap-1.5 px-4 py-2.5 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-xs sm:text-sm font-bold rounded-2xl transition-colors"
                   >
                     <ArrowRight className="w-4 h-4" />
                     <span>السابق</span>
@@ -602,7 +745,7 @@ export function QuizExamModal({
                   <button
                     type="button"
                     onClick={onClose}
-                    className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2.5 bg-[#FAF9F6] border border-[#E5E3DC] hover:border-[#0F5C4D] text-[#5C5A54] hover:text-[#141413] text-xs sm:text-sm font-bold rounded-xl transition-colors"
+                    className="min-h-[48px] inline-flex items-center gap-1.5 px-4 py-2.5 bg-[#FAF9F6] border border-[#E5E3DC] hover:border-[#0F5C4D] text-[#5C5A54] hover:text-[#141413] text-xs sm:text-sm font-bold rounded-2xl transition-colors"
                   >
                     <X className="w-4 h-4" />
                     <span>العودة للدروس</span>
@@ -615,7 +758,7 @@ export function QuizExamModal({
                   type="button"
                   disabled={selectedAnswer === undefined}
                   onClick={() => setCurrentIdx((i) => i + 1)}
-                  className="inline-flex items-center gap-1.5 px-6 py-2.5 bg-[#0F5C4D] hover:bg-[#0A4237] disabled:opacity-40 text-white text-xs sm:text-sm font-extrabold rounded-xl transition-colors"
+                  className="min-h-[48px] inline-flex items-center gap-2 px-6 sm:px-8 py-2.5 bg-[#0F5C4D] hover:bg-[#0A4237] disabled:opacity-40 text-white text-xs sm:text-sm font-extrabold rounded-2xl shadow-sm transition-colors"
                 >
                   <span>السؤال التالي</span>
                   <ArrowLeft className="w-4 h-4" />
@@ -625,9 +768,9 @@ export function QuizExamModal({
                   type="button"
                   disabled={selectedAnswer === undefined}
                   onClick={handleFinishQuiz}
-                  className="inline-flex items-center gap-1.5 px-6 py-2.5 bg-[#0F5C4D] hover:bg-[#0A4237] disabled:opacity-40 text-white text-xs sm:text-sm font-extrabold rounded-xl transition-colors"
+                  className="min-h-[48px] inline-flex items-center gap-2 px-6 sm:px-8 py-2.5 bg-gradient-to-l from-[#07332A] to-[#0F5C4D] hover:from-[#062922] hover:to-[#0A4237] disabled:opacity-40 text-white text-xs sm:text-sm font-extrabold rounded-2xl shadow-sm transition-colors"
                 >
-                  <CheckCircle2 className="w-4 h-4" />
+                  <CheckCircle2 className="w-4 h-4 text-[#F6DF9A]" />
                   <span>إنهاء وعرض التقرير</span>
                 </button>
               )}
@@ -639,10 +782,12 @@ export function QuizExamModal({
       {/* PHASE 3: Detailed Full-Screen Report */}
       {phase === 'report' && (
         <>
-          <header className="bg-white border-b border-[#E5E3DC] shrink-0">
-            <div className="max-w-3xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-2">
+          <header className="bg-white/95 backdrop-blur-sm border-b border-[#E5E3DC] shrink-0">
+            <div className="max-w-3xl mx-auto px-4 sm:px-6 h-15 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
-                <Award className="w-5 h-5 text-[#0F5C4D] shrink-0" />
+                <div className="w-8 h-8 rounded-xl bg-[#0F5C4D]/10 text-[#0F5C4D] flex items-center justify-center shrink-0">
+                  <Award className="w-4 h-4" />
+                </div>
                 <span className="text-sm font-extrabold text-[#141413] truncate">
                   التقرير النهائي للاختبار
                 </span>
@@ -650,9 +795,9 @@ export function QuizExamModal({
               <button
                 type="button"
                 onClick={onClose}
-                className="inline-flex items-center gap-1 px-3 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-xs font-bold rounded-lg transition-colors shrink-0"
+                className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] hover:border-[#0F5C4D] text-[#141413] text-xs font-extrabold rounded-xl transition-colors shrink-0"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-3.5 h-3.5 text-[#0F5C4D]" />
                 <span>العودة للفهرس</span>
               </button>
             </div>
@@ -660,10 +805,22 @@ export function QuizExamModal({
 
           <main className="flex-1 overflow-y-auto px-3 sm:px-6 py-5 sm:py-7">
             <div className="max-w-3xl mx-auto space-y-4 pb-8">
-              {/* Compact Score Hero Card with 1-Tap Actions */}
-              <div className="bg-white border border-[#E5E3DC] rounded-2xl p-5 text-center space-y-3">
+              {/* Cohesive Emerald Score Hero Card with 1-Tap Actions */}
+              <div
+                className={`rounded-3xl p-5 sm:p-6 text-center space-y-3.5 shadow-[0_12px_32px_rgba(7,51,42,0.12)] ${
+                  summary.pct >= PASS_THRESHOLD_PCT
+                    ? 'bg-gradient-to-bl from-[#07332A] via-[#0B4A3E] to-[#0F5C4D] text-white'
+                    : 'bg-white border border-[#E5E3DC] text-[#141413]'
+                }`}
+              >
                 {cleanedStudentName && (
-                  <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#0F5C4D]/10 text-[#0F5C4D] text-xs font-extrabold">
+                  <div
+                    className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-extrabold ${
+                      summary.pct >= PASS_THRESHOLD_PCT
+                        ? 'bg-[#D4AF37]/20 border border-[#D4AF37]/35 text-[#F6DF9A]'
+                        : 'bg-[#0F5C4D]/10 text-[#0F5C4D]'
+                    }`}
+                  >
                     <User className="w-3.5 h-3.5" />
                     <span>الطالب: {cleanedStudentName}</span>
                   </div>
@@ -671,16 +828,26 @@ export function QuizExamModal({
 
                 <div className="space-y-1">
                   <div
-                    className={`text-4xl font-extrabold font-mono-num ${
-                      summary.pct >= PASS_THRESHOLD_PCT ? 'text-[#0F5C4D]' : 'text-amber-700'
+                    className={`text-4xl sm:text-5xl font-extrabold font-mono-num ${
+                      summary.pct >= PASS_THRESHOLD_PCT
+                        ? 'text-[#F6DF9A]'
+                        : 'text-amber-700'
                     }`}
                   >
                     {summary.pct}%
                   </div>
-                  <div className="text-sm font-extrabold text-[#141413]">
+                  <div
+                    className={`text-sm sm:text-base font-extrabold ${
+                      summary.pct >= PASS_THRESHOLD_PCT ? 'text-white' : 'text-[#141413]'
+                    }`}
+                  >
                     {summary.levelLabel} · {summary.correct} من {summary.total}
                   </div>
-                  <div className="text-xs text-[#5C5A54]">
+                  <div
+                    className={`text-xs ${
+                      summary.pct >= PASS_THRESHOLD_PCT ? 'text-white/75' : 'text-[#5C5A54]'
+                    }`}
+                  >
                     {session.subject} · {session.grade} · {formatDurationArabic(finalSeconds)}
                   </div>
                 </div>
@@ -701,7 +868,11 @@ export function QuizExamModal({
                     )}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 min-h-[42px] px-4 py-2 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-extrabold rounded-xl transition-colors"
+                    className={`inline-flex items-center gap-1.5 min-h-[42px] px-4 py-2 text-xs font-extrabold rounded-xl transition-colors ${
+                      summary.pct >= PASS_THRESHOLD_PCT
+                        ? 'bg-white text-[#07332A] hover:bg-[#F7F6F1]'
+                        : 'bg-[#0F5C4D] hover:bg-[#0A4237] text-white'
+                    }`}
                   >
                     <MessageCircle className="w-4 h-4" />
                     <span>إرسال التقرير واتساب</span>
@@ -711,9 +882,9 @@ export function QuizExamModal({
                     <button
                       type="button"
                       onClick={() => setReportTab('certificate')}
-                      className="inline-flex items-center gap-1.5 min-h-[42px] px-4 py-2 bg-[#FCFBF7] border border-[#B78628]/70 hover:bg-amber-50 text-[#7A5900] text-xs font-extrabold rounded-xl transition-colors"
+                      className="inline-flex items-center gap-1.5 min-h-[42px] px-4 py-2 bg-[#D4AF37] hover:bg-[#C39E2B] text-[#07332A] text-xs font-extrabold rounded-xl transition-colors"
                     >
-                      <Award className="w-4 h-4 text-[#B78628]" />
+                      <Award className="w-4 h-4" />
                       <span>عرض الشهادة</span>
                     </button>
                   )}
@@ -722,11 +893,15 @@ export function QuizExamModal({
                     <button
                       type="button"
                       onClick={handleCopySingleLink}
-                      className="inline-flex items-center gap-1.5 min-h-[42px] px-3 py-2 bg-[#FAF9F6] border border-[#E5E3DC] hover:border-[#0F5C4D] text-[#5C5A54] text-xs font-bold rounded-xl transition-colors"
+                      className={`inline-flex items-center gap-1.5 min-h-[42px] px-3 py-2 text-xs font-bold rounded-xl transition-colors ${
+                        summary.pct >= PASS_THRESHOLD_PCT
+                          ? 'bg-white/10 border border-white/20 hover:bg-white/20 text-white'
+                          : 'bg-[#FAF9F6] border border-[#E5E3DC] hover:border-[#0F5C4D] text-[#5C5A54]'
+                      }`}
                       title="نسخ رابط الاختبار"
                     >
                       {copiedLink ? (
-                        <Check className="w-4 h-4 text-[#0F5C4D]" />
+                        <Check className="w-4 h-4" />
                       ) : (
                         <Link2 className="w-4 h-4" />
                       )}
