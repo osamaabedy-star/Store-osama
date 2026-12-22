@@ -1131,6 +1131,14 @@ export function FlipbookViewerModal({
                   <span className="whitespace-nowrap">{normalizeGradeLabel(note.grade)}</span>
                   <span aria-hidden="true">·</span>
                   <span className="whitespace-nowrap">{note.subject}</span>
+                  {(note.semester === 'first' || note.semester === 'second') && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="whitespace-nowrap font-semibold text-[#0F5C4D]">
+                        {note.semester === 'first' ? 'الفصل الأول' : 'الفصل الثاني'}
+                      </span>
+                    </>
+                  )}
                   <span aria-hidden="true">·</span>
                   <span className="font-mono-num inline-flex items-center gap-1.5 whitespace-nowrap">
                     {note.originalPrice && note.originalPrice > note.price && (

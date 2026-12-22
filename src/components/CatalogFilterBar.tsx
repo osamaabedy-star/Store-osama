@@ -373,6 +373,30 @@ export function CatalogFilterBar({
           <span>{hasActiveFilter ? 'عرض الكل' : 'الكل'}</span>
         </button>
 
+        {(openSemesters.length > 1 || selectedSemester !== 'all') && (
+          <>
+            {openSemesters.map((sem) => {
+              const active = selectedSemester === sem.id;
+              return (
+                <button
+                  key={sem.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => onSelectSemester(active ? 'all' : sem.id)}
+                  className={`px-2.5 py-1.5 text-[11px] font-bold rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
+                    active
+                      ? 'bg-[#0F5C4D] border-[#0F5C4D] text-white'
+                      : 'bg-[#FAF9F6] border-[#E5E3DC] hover:border-[#0F5C4D] text-[#5C5A54]'
+                  }`}
+                >
+                  {sem.id === 'first' ? 'الفصل الأول' : 'الفصل الثاني'}
+                </button>
+              );
+            })}
+            <span className="h-4 w-px bg-[#E5E3DC] shrink-0 mx-0.5" aria-hidden="true" />
+          </>
+        )}
+
         {hasFeaturedNotes && (
           <button
             type="button"
@@ -421,30 +445,6 @@ export function CatalogFilterBar({
             <Download className="w-3 h-3 shrink-0" />
             <span>مجاني ({freeNotesCount})</span>
           </button>
-        )}
-
-        {(openSemesters.length > 1 || selectedSemester !== 'all') && (
-          <>
-            <span className="h-4 w-px bg-[#E5E3DC] shrink-0 mx-0.5" aria-hidden="true" />
-            {openSemesters.map((sem) => {
-              const active = selectedSemester === sem.id;
-              return (
-                <button
-                  key={sem.id}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => onSelectSemester(active ? 'all' : sem.id)}
-                  className={`px-2.5 py-1.5 text-[11px] font-bold rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
-                    active
-                      ? 'bg-[#0F5C4D] border-[#0F5C4D] text-white'
-                      : 'bg-[#FAF9F6] border-[#E5E3DC] hover:border-[#0F5C4D] text-[#5C5A54]'
-                  }`}
-                >
-                  {sem.id === 'first' ? 'ف1' : 'ف2'}
-                </button>
-              );
-            })}
-          </>
         )}
       </div>
     </div>

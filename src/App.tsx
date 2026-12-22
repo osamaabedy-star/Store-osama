@@ -2318,6 +2318,11 @@ function StorefrontApp() {
                       <div className="p-2.5 sm:p-3 flex-1 flex flex-col">
                         <div className="text-[10px] sm:text-[11px] text-[#5C5A54] truncate mb-1">
                           {normalizeGradeLabel(note.grade)} · {note.subject}
+                          {note.semester === 'first'
+                            ? ' · الفصل الأول'
+                            : note.semester === 'second'
+                            ? ' · الفصل الثاني'
+                            : ''}
                           {isNafisNote(note) ? ' · نافس' : ''}
                         </div>
 

@@ -3111,6 +3111,14 @@ export function SellerDashboard({
                               <span>{normalizeGradeLabel(note.grade)}</span>
                               <span aria-hidden="true">·</span>
                               <span>{note.subject}</span>
+                              <span aria-hidden="true">·</span>
+                              <span className="font-semibold text-[#0F5C4D]">
+                                {note.semester === 'first'
+                                  ? 'الفصل الأول'
+                                  : note.semester === 'second'
+                                  ? 'الفصل الثاني'
+                                  : 'الفصلان'}
+                              </span>
                               {isNafisNote(note) && (
                                 <>
                                   <span aria-hidden="true">·</span>
@@ -4752,6 +4760,14 @@ export function SellerDashboard({
                                   <span>{normalizeGradeLabel(note.grade)}</span>
                                   <span aria-hidden="true">·</span>
                                   <span>{note.subject}</span>
+                                  <span aria-hidden="true">·</span>
+                                  <span className="font-semibold text-[#0F5C4D]">
+                                    {note.semester === 'first'
+                                      ? 'الفصل الأول'
+                                      : note.semester === 'second'
+                                      ? 'الفصل الثاني'
+                                      : 'الفصلان'}
+                                  </span>
                                   <span aria-hidden="true">·</span>
                                   <span className="font-mono-num tabular-nums">تحويل {noteConv}%</span>
                                 </div>
