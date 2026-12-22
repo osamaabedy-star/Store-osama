@@ -242,6 +242,9 @@ export function SellerDashboard({
   const [showNoteForm, setShowNoteForm] = useState(false);
   const [noteFilterSearch, setNoteFilterSearch] = useState('');
   const [noteFilterStatus, setNoteFilterStatus] = useState<'all' | 'published' | 'draft' | 'free' | 'paid' | 'nafis'>('all');
+  const [noteFilterSemester, setNoteFilterSemester] = useState<'all' | 'first' | 'second' | 'both'>('all');
+  const [noteFilterGrade, setNoteFilterGrade] = useState<string>('all');
+  const [noteFilterSubject, setNoteFilterSubject] = useState<string>('all');
   const [adminNotes, setAdminNotes] = useState<StudyNote[]>([]);
   const [noteDownloadCounts, setNoteDownloadCounts] = useState<Record<string, number>>({});
   const [noteViewCounts, setNoteViewCounts] = useState<Record<string, number>>({});
@@ -2952,78 +2955,199 @@ export function SellerDashboard({
                 </div>
               </div>
 
-              {adminNotes.length > 0 && (
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-1 p-1 bg-[#F2EFE9] rounded-lg overflow-x-auto w-fit max-w-full">
-                    {(
-                      [
-                        { id: 'all', label: 'الكل' },
-                        { id: 'published', label: 'منشورة' },
-                        { id: 'draft', label: 'مخفية' },
-                        { id: 'free', label: 'مجانية' },
-                        { id: 'paid', label: 'مدفوعة' },
-                        { id: 'nafis', label: 'نافس' },
-                      ] as const
-                    ).map((f) => (
-                      <button
-                        key={f.id}
-                        type="button"
-                        onClick={() => setNoteFilterStatus(f.id)}
-                        className={`px-2.5 py-1 text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap ${
-                          noteFilterStatus === f.id
-                            ? 'bg-white text-[#141413] shadow-sm'
-                            : 'text-[#5C5A54] hover:text-[#141413]'
+              {adminNotes.length > 0 && (() => {
+                const gradeOptions = Array.from(
+                  new Set(adminNotes.map((n) => normalizeGradeLabel(n.grade)).filter(Boolean))
+                ).sort((a, b) => a.localeCompare(b, 'ar'));
+                const subjectOptions = Array.from(
+                  new Set(adminNotes.map((n) => (n.subject || '').trim()).filter(Boolean))
+                ).sort((a, b) => a.localeCompare(b, 'ar'));
+                const hasExtraFilters =
+                  noteFilterSemester !== 'all' ||
+                  noteFilterGrade !== 'all' ||
+                  noteFilterSubject !== 'all' ||
+                  noteFilterStatus !== 'all' ||
+                  Boolean(noteFilterSearch.trim());
+                const matchingCount = adminNotes.filter((note) => {
+                  if (noteFilterStatus === 'published' && !note.isPublished) return false;
+                  if (noteFilterStatus === 'draft' && note.isPublished) return false;
+                  if (noteFilterStatus === 'free' && note.price > 0) return false;
+                  if (noteFilterStatus === 'paid' && note.price === 0) return false;
+                  if (noteFilterStatus === 'nafis' && !isNafisNote(note)) return false;
+                  const semVal = note.semester || 'both';
+                  if (noteFilterSemester !== 'all' && semVal !== noteFilterSemester) return false;
+                  if (
+                    noteFilterGrade !== 'all' &&
+                    normalizeGradeLabel(note.grade) !== noteFilterGrade
+                  ) {
+                    return false;
+                  }
+                  if (
+                    noteFilterSubject !== 'all' &&
+                    (note.subject || '').trim() !== noteFilterSubject
+                  ) {
+                    return false;
+                  }
+                  const q = noteFilterSearch.trim().toLowerCase();
+                  if (!q) return true;
+                  return (
+                    note.title.toLowerCase().includes(q) ||
+                    (note.description || '').toLowerCase().includes(q) ||
+                    normalizeGradeLabel(note.grade).toLowerCase().includes(q) ||
+                    note.subject.toLowerCase().includes(q)
+                  );
+                }).length;
+
+                return (
+                  <div className="space-y-2.5">
+                    {/* Semester, Grade & Subject Filters */}
+                    <div className="grid grid-cols-3 gap-2">
+                      <select
+                        aria-label="تصفية حسب الفصل الدراسي"
+                        value={noteFilterSemester}
+                        onChange={(e) =>
+                          setNoteFilterSemester(
+                            e.target.value as 'all' | 'first' | 'second' | 'both'
+                          )
+                        }
+                        className={`w-full min-w-0 px-2.5 py-2 rounded-lg border text-[11px] sm:text-xs font-bold focus:outline-none focus:border-[#0F5C4D] transition-colors ${
+                          noteFilterSemester !== 'all'
+                            ? 'bg-[#0F5C4D]/[0.08] border-[#0F5C4D]/45 text-[#0A4237]'
+                            : 'bg-[#FAF9F6] border-[#E5E3DC] text-[#141413]'
                         }`}
                       >
-                        {f.label}
-                      </button>
-                    ))}
-                  </div>
+                        <option value="all">كل الفصول</option>
+                        <option value="first">الفصل الأول</option>
+                        <option value="second">الفصل الثاني</option>
+                        <option value="both">الفصلان</option>
+                      </select>
 
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const url = `${window.location.origin}/?nafis=1`;
-                        void navigator.clipboard?.writeText(url).then(() => {
-                          setCopiedShareKey('nafis_section');
-                          setTimeout(() => setCopiedShareKey(''), 2000);
-                        });
-                      }}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#0F5C4D] text-[11px] font-semibold rounded-lg transition-colors whitespace-nowrap"
-                    >
-                      {copiedShareKey === 'nafis_section' ? (
-                        <Check className="w-3.5 h-3.5 shrink-0" />
-                      ) : (
-                        <Link2 className="w-3.5 h-3.5 shrink-0" />
-                      )}
-                      <span>
-                        {copiedShareKey === 'nafis_section' ? 'تم نسخ رابط نافس' : 'نسخ رابط نافس'}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const url = `${window.location.origin}/?free=1`;
-                        void navigator.clipboard?.writeText(url).then(() => {
-                          setCopiedShareKey('free_section');
-                          setTimeout(() => setCopiedShareKey(''), 2000);
-                        });
-                      }}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-[11px] font-semibold rounded-lg transition-colors whitespace-nowrap"
-                    >
-                      {copiedShareKey === 'free_section' ? (
-                        <Check className="w-3.5 h-3.5 text-[#0F5C4D] shrink-0" />
-                      ) : (
-                        <Link2 className="w-3.5 h-3.5 text-[#0F5C4D] shrink-0" />
-                      )}
-                      <span>
-                        {copiedShareKey === 'free_section' ? 'تم نسخ رابط المجانية' : 'نسخ رابط المجانية'}
-                      </span>
-                    </button>
+                      <select
+                        aria-label="تصفية حسب الصف الدراسي"
+                        value={noteFilterGrade}
+                        onChange={(e) => setNoteFilterGrade(e.target.value)}
+                        className={`w-full min-w-0 px-2.5 py-2 rounded-lg border text-[11px] sm:text-xs font-bold focus:outline-none focus:border-[#0F5C4D] transition-colors ${
+                          noteFilterGrade !== 'all'
+                            ? 'bg-[#0F5C4D]/[0.08] border-[#0F5C4D]/45 text-[#0A4237]'
+                            : 'bg-[#FAF9F6] border-[#E5E3DC] text-[#141413]'
+                        }`}
+                      >
+                        <option value="all">كل الصفوف</option>
+                        {gradeOptions.map((g) => (
+                          <option key={g} value={g}>
+                            {g.replace(/^الصف\s+/, '')}
+                          </option>
+                        ))}
+                      </select>
+
+                      <select
+                        aria-label="تصفية حسب المادة"
+                        value={noteFilterSubject}
+                        onChange={(e) => setNoteFilterSubject(e.target.value)}
+                        className={`w-full min-w-0 px-2.5 py-2 rounded-lg border text-[11px] sm:text-xs font-bold focus:outline-none focus:border-[#0F5C4D] transition-colors ${
+                          noteFilterSubject !== 'all'
+                            ? 'bg-[#B45309]/[0.08] border-[#B45309]/45 text-[#92400E]'
+                            : 'bg-[#FAF9F6] border-[#E5E3DC] text-[#141413]'
+                        }`}
+                      >
+                        <option value="all">كل المواد</option>
+                        {subjectOptions.map((subj) => (
+                          <option key={subj} value={subj}>
+                            {subj}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-1 p-1 bg-[#F2EFE9] rounded-lg overflow-x-auto w-fit max-w-full">
+                        {(
+                          [
+                            { id: 'all', label: 'الكل' },
+                            { id: 'published', label: 'منشورة' },
+                            { id: 'draft', label: 'مخفية' },
+                            { id: 'free', label: 'مجانية' },
+                            { id: 'paid', label: 'مدفوعة' },
+                            { id: 'nafis', label: 'نافس' },
+                          ] as const
+                        ).map((f) => (
+                          <button
+                            key={f.id}
+                            type="button"
+                            onClick={() => setNoteFilterStatus(f.id)}
+                            className={`px-2.5 py-1 text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap ${
+                              noteFilterStatus === f.id
+                                ? 'bg-white text-[#141413] shadow-sm'
+                                : 'text-[#5C5A54] hover:text-[#141413]'
+                            }`}
+                          >
+                            {f.label}
+                          </button>
+                        ))}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {hasExtraFilters && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setNoteFilterSearch('');
+                              setNoteFilterStatus('all');
+                              setNoteFilterSemester('all');
+                              setNoteFilterGrade('all');
+                              setNoteFilterSubject('all');
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#0F5C4D]/10 hover:bg-[#0F5C4D]/20 text-[#0F5C4D] text-[11px] font-bold rounded-lg transition-colors whitespace-nowrap"
+                          >
+                            <X className="w-3 h-3 shrink-0" />
+                            <span>إعادة تعيين ({matchingCount})</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const url = `${window.location.origin}/?nafis=1`;
+                            void navigator.clipboard?.writeText(url).then(() => {
+                              setCopiedShareKey('nafis_section');
+                              setTimeout(() => setCopiedShareKey(''), 2000);
+                            });
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#0F5C4D] text-[11px] font-semibold rounded-lg transition-colors whitespace-nowrap"
+                        >
+                          {copiedShareKey === 'nafis_section' ? (
+                            <Check className="w-3.5 h-3.5 shrink-0" />
+                          ) : (
+                            <Link2 className="w-3.5 h-3.5 shrink-0" />
+                          )}
+                          <span>
+                            {copiedShareKey === 'nafis_section' ? 'تم نسخ رابط نافس' : 'نسخ رابط نافس'}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const url = `${window.location.origin}/?free=1`;
+                            void navigator.clipboard?.writeText(url).then(() => {
+                              setCopiedShareKey('free_section');
+                              setTimeout(() => setCopiedShareKey(''), 2000);
+                            });
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-[11px] font-semibold rounded-lg transition-colors whitespace-nowrap"
+                        >
+                          {copiedShareKey === 'free_section' ? (
+                            <Check className="w-3.5 h-3.5 text-[#0F5C4D] shrink-0" />
+                          ) : (
+                            <Link2 className="w-3.5 h-3.5 text-[#0F5C4D] shrink-0" />
+                          )}
+                          <span>
+                            {copiedShareKey === 'free_section' ? 'تم نسخ رابط المجانية' : 'نسخ رابط المجانية'}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
                   </div>
-                </div>
-              )}
+                );
+              })()}
             </div>
 
             {loadingNotes ? (
@@ -3056,6 +3180,20 @@ export function SellerDashboard({
                 if (noteFilterStatus === 'free' && note.price > 0) return false;
                 if (noteFilterStatus === 'paid' && note.price === 0) return false;
                 if (noteFilterStatus === 'nafis' && !isNafisNote(note)) return false;
+                const semVal = note.semester || 'both';
+                if (noteFilterSemester !== 'all' && semVal !== noteFilterSemester) return false;
+                if (
+                  noteFilterGrade !== 'all' &&
+                  normalizeGradeLabel(note.grade) !== noteFilterGrade
+                ) {
+                  return false;
+                }
+                if (
+                  noteFilterSubject !== 'all' &&
+                  (note.subject || '').trim() !== noteFilterSubject
+                ) {
+                  return false;
+                }
                 const q = noteFilterSearch.trim().toLowerCase();
                 if (!q) return true;
                 return (
@@ -3068,8 +3206,21 @@ export function SellerDashboard({
 
               if (filteredAdminNotes.length === 0) {
                 return (
-                  <div className="bg-white border border-[#E5E3DC] rounded-xl p-8 text-center">
-                    <p className="text-sm font-medium text-[#141413]">لا توجد نتائج مطابقة للبحث</p>
+                  <div className="bg-white border border-[#E5E3DC] rounded-xl p-8 text-center space-y-2.5">
+                    <p className="text-sm font-medium text-[#141413]">لا توجد مذكرات مطابقة للتصفية الحالية</p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNoteFilterSearch('');
+                        setNoteFilterStatus('all');
+                        setNoteFilterSemester('all');
+                        setNoteFilterGrade('all');
+                        setNoteFilterSubject('all');
+                      }}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-semibold rounded-lg transition-colors"
+                    >
+                      عرض كل المذكرات
+                    </button>
                   </div>
                 );
               }
