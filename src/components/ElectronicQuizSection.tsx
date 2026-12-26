@@ -39,7 +39,7 @@ import {
   type StudyStreakRecord,
 } from '../lib/studentProgress';
 import { ElegantSelect } from './ElegantSelect';
-import { GradeThreeReadingPractice } from './GradeThreeReadingPractice';
+import { isGradeThreeReadingLessonId, loadGradeThreeReadingBank } from '../lib/gradeThreeReadingBank';
 import {
   QuizExamModal,
   type QuizModalSession,
@@ -137,14 +137,14 @@ export function ElectronicQuizSection({
   onBackToNotes,
 }: ElectronicQuizSectionProps) {
   const isUsingDemo = !loading && lessons.length === 0;
-  const activeCatalog = isUsingDemo ? DEMO_FALLBACK_LESSONS : lessons;
+  const existingCatalog = isUsingDemo ? DEMO_FALLBACK_LESSONS : lessons;
 
   const studentStages = useMemo(
     () => EDUCATION_STAGES.filter((s) => s.id !== 'staff'),
     []
   );
 
-  const initialLesson = activeCatalog[0] || speedReadingLessons[0];
+  const initialLesson = existingCatalog[0] || speedReadingLessons[0];
   const [subTab, setSubTab] = useState<'quiz' | 'speed'>(
     initialReadingLessonId ? 'speed' : 'quiz'
   );
@@ -158,6 +158,29 @@ export function ElectronicQuizSection({
   const [subject, setSubject] = useState<string>(
     initialLesson?.subject || DEFAULT_SUBJECTS[0]
   );
+
+  const gradeThreeReadingScope =
+    subTab === 'quiz' && semester === 'first' && grade === 'الصف الثالث الابتدائي' && subject === 'لغتي';
+  const needsGradeThreeReadingBank = gradeThreeReadingScope || isGradeThreeReadingLessonId(initialQuizLessonId);
+  const [gradeThreeReadingBank, setGradeThreeReadingBank] = useState<QuizLesson[] | null>(null);
+  const [gradeThreeReadingError, setGradeThreeReadingError] = useState(false);
+  const [gradeThreeReadingAttempt, setGradeThreeReadingAttempt] = useState(0);
+
+  useEffect(() => {
+    if (!needsGradeThreeReadingBank || gradeThreeReadingBank) return;
+    const controller = new AbortController();
+    setGradeThreeReadingError(false);
+    void loadGradeThreeReadingBank(controller.signal)
+      .then((bank) => { if (!controller.signal.aborted) setGradeThreeReadingBank(bank); })
+      .catch(() => { if (!controller.signal.aborted) setGradeThreeReadingError(true); });
+    return () => controller.abort();
+  }, [needsGradeThreeReadingBank, gradeThreeReadingBank, gradeThreeReadingAttempt]);
+
+  const activeCatalog = useMemo(() => {
+    if (!needsGradeThreeReadingBank || !gradeThreeReadingBank) return existingCatalog;
+    const existingIds = new Set(existingCatalog.map((lesson) => lesson.id));
+    return [...existingCatalog, ...gradeThreeReadingBank.filter((lesson) => !existingIds.has(lesson.id))];
+  }, [existingCatalog, gradeThreeReadingBank, needsGradeThreeReadingBank]);
 
   const [didInitFromLive, setDidInitFromLive] = useState(false);
   useEffect(() => {
@@ -382,8 +405,6 @@ export function ElectronicQuizSection({
   }, [activeCatalog, matchingLessons, progressMap, readingProgressMap]);
 
   const semesterLabel = semester === 'first' ? 'الفصل الأول' : 'الفصل الثاني';
-  const showGradeThreeReading =
-    semester === 'first' && grade === 'الصف الثالث الابتدائي' && subject === 'لغتي';
 
   const handleGradeChange = (nextGrade: string) => {
     const norm = normalizeGradeLabel(nextGrade);
@@ -894,15 +915,21 @@ export function ElectronicQuizSection({
         </div>
       ) : (
         <div className="space-y-4">
-          {showGradeThreeReading && <GradeThreeReadingPractice />}
 
-          {isUsingDemo && (
+          {isUsingDemo && !gradeThreeReadingScope && (
             <div className="text-xs text-[#5C5A54] bg-white border border-[#E5E3DC] rounded-xl px-3.5 py-2.5">
               يظهر حالياً درس تجريبي للمعاينة حتى ترفع أسئلة الوحدات والدروس من لوحة الإدارة.
             </div>
           )}
 
-          {loading ? (
+          {gradeThreeReadingScope && gradeThreeReadingError && (
+            <div role="alert" className="rounded-xl border border-[#E5E3DC] bg-white p-4 text-sm">
+              <p>تعذّر تحميل أسئلة القراءة.</p>
+              <button type="button" className="mt-2 rounded-lg border px-3 py-2 font-bold"
+                onClick={() => setGradeThreeReadingAttempt((n) => n + 1)}>إعادة المحاولة</button>
+            </div>
+          )}
+          {loading || (gradeThreeReadingScope && !gradeThreeReadingBank && !gradeThreeReadingError) ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {[1, 2, 3, 4].map((i) => (
                 <div
@@ -912,7 +939,7 @@ export function ElectronicQuizSection({
               ))}
             </div>
           ) : groupedUnits.length === 0 ? (
-            showGradeThreeReading ? null : <div className="bg-white border border-[#E5E3DC] rounded-2xl p-8 text-center space-y-3">
+            gradeThreeReadingScope && gradeThreeReadingError ? null : <div className="bg-white border border-[#E5E3DC] rounded-2xl p-8 text-center space-y-3">
               <div className="w-14 h-14 rounded-2xl bg-[#FAF9F6] border border-[#E5E3DC] flex items-center justify-center mx-auto">
                 <BookOpen className="w-7 h-7 text-[#8E8B82]" />
               </div>
