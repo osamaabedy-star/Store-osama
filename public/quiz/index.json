@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "entries": [
+    {
+      "id": "lughati-grade3-term1-reading-v1",
+      "title": "تدريب القراءة — لغتي — الصف الثالث الابتدائي — الفصل الأول",
+      "subject": "لغتي",
+      "grade": "الصف الثالث الابتدائي",
+      "semester": "الفصل الأول",
+      "track": "تدريب القراءة",
+      "version": "v1",
+      "status": "مسودة",
+      "readyForImport": false,
+      "visibleToStudents": false,
+      "file": "/quiz/lughati-grade3-term1-reading-v1.json"
+    }
+  ]
+}
