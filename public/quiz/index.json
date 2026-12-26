@@ -9,9 +9,9 @@
       "semester": "الفصل الأول",
       "track": "تدريب القراءة",
       "version": "v1",
-      "status": "مسودة",
+      "status": "منشور",
       "readyForImport": false,
-      "visibleToStudents": false,
+      "visibleToStudents": true,
       "file": "/quiz/lughati-grade3-term1-reading-v1.json"
     }
   ]
