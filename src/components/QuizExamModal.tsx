@@ -52,6 +52,7 @@ export interface QuizModalSession {
   lessons: Array<{ id: string; lessonTitle: string; unitTitle: string; questionCount: number }>;
   questions: TaggedQuizQuestion[];
   isRetryWrong?: boolean;
+  isQuickChallenge?: boolean;
   isMultiLesson?: boolean;
   sourceLessons?: QuizLesson[];
 }
@@ -83,6 +84,7 @@ interface QuizExamModalProps {
   onStartRetryWrong: (questions: TaggedQuizQuestion[], studentName: string) => void;
   onStartReviewLessons: (lessons: QuizLesson[], studentName: string) => void;
   onStartNextLesson: (lesson: QuizLesson) => void;
+  onRestartQuickChallenge?: () => void;
   onOpenNotePreview?: (note: StudyNote) => void;
   onBrowseSubjectNotes?: (grade: string, subject: string) => void;
 }
@@ -107,6 +109,7 @@ export function QuizExamModal({
   onStartRetryWrong,
   onStartReviewLessons,
   onStartNextLesson,
+  onRestartQuickChallenge,
   onOpenNotePreview,
   onBrowseSubjectNotes,
 }: QuizExamModalProps) {
@@ -287,7 +290,7 @@ export function QuizExamModal({
       playQuizTone('finish');
     }
 
-    if (session.isRetryWrong) return;
+    if (session.isRetryWrong || session.isQuickChallenge) return;
 
     let latestMap: Record<string, QuizProgressRecord> | null = null;
     for (const row of summary.lessonRows) {
@@ -298,7 +301,7 @@ export function QuizExamModal({
     if (latestMap) {
       onProgressUpdated(latestMap);
     }
-  }, [answers, finalSeconds, onProgressUpdated, phase, questions, session.grade, session.id, session.isRetryWrong, session.semesterLabel, session.subject, summary.lessonRows, summary.pct]);
+  }, [answers, finalSeconds, onProgressUpdated, phase, questions, session.grade, session.id, session.isQuickChallenge, session.isRetryWrong, session.semesterLabel, session.subject, summary.lessonRows, summary.pct]);
 
   const handleStartAfterName = (e: React.FormEvent) => {
     e.preventDefault();
@@ -324,6 +327,10 @@ export function QuizExamModal({
   };
 
   const handleRestartSame = () => {
+    if (session.isQuickChallenge && onRestartQuickChallenge) {
+      onRestartQuickChallenge();
+      return;
+    }
     setAnswers({});
     setCurrentIdx(0);
     setElapsedSeconds(0);
@@ -789,7 +796,9 @@ export function QuizExamModal({
                   <Award className="w-4 h-4" />
                 </div>
                 <span className="text-sm font-extrabold text-[#141413] truncate">
-                  التقرير النهائي للاختبار
+                  {session.isQuickChallenge
+                    ? 'نتيجة التحدي التدريبي'
+                    : 'التقرير النهائي للاختبار'}
                 </span>
               </div>
               <button
@@ -841,7 +850,8 @@ export function QuizExamModal({
                       summary.pct >= PASS_THRESHOLD_PCT ? 'text-white' : 'text-[#141413]'
                     }`}
                   >
-                    {summary.levelLabel} · {summary.correct} من {summary.total}
+                    {session.isQuickChallenge ? 'تحدٍّ تدريبي' : summary.levelLabel} ·{' '}
+                    {summary.correct} من {summary.total}
                   </div>
                   <div
                     className={`text-xs ${
@@ -852,17 +862,32 @@ export function QuizExamModal({
                   </div>
                 </div>
 
+                {session.isQuickChallenge && (
+                  <div
+                    className={`text-[11px] font-bold ${
+                      summary.pct >= PASS_THRESHOLD_PCT
+                        ? 'text-[#F6DF9A]'
+                        : 'text-[#0F5C4D]'
+                    }`}
+                  >
+                    تحدٍّ تدريبي — عيّنة لا تؤثر على إتقان الدروس أو الشهادات
+                  </div>
+                )}
+
                 <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
                   <a
                     href={`https://wa.me/?text=${encodeURIComponent(
                       [
-                        `تقرير اختبار — ${storeName}`,
+                        `${session.isQuickChallenge ? 'تقرير تحدٍّ تدريبي' : 'تقرير اختبار'} — ${storeName}`,
                         ...(cleanedStudentName ? [`الطالب: ${cleanedStudentName}`] : []),
                         `${session.subject} | ${session.grade}`,
-                        `النتيجة: ${summary.correct} من ${summary.total} (${summary.pct}%) — ${summary.levelLabel}`,
-                        ...summary.lessonRows.map(
-                          (r) =>
-                            `• ${r.lessonTitle}: ${r.pct}% (${r.passed ? 'متقَن' : 'مراجعة'})`
+                        `النتيجة: ${summary.correct} من ${summary.total} (${summary.pct}%) — ${
+                          session.isQuickChallenge ? 'تحدٍّ تدريبي' : summary.levelLabel
+                        }`,
+                        ...summary.lessonRows.map((r) =>
+                          session.isQuickChallenge
+                            ? `• ${r.lessonTitle}: ${r.correct}/${r.total} صحيح`
+                            : `• ${r.lessonTitle}: ${r.pct}% (${r.passed ? 'متقَن' : 'مراجعة'})`
                         ),
                       ].join('\n')
                     )}`}
@@ -878,7 +903,7 @@ export function QuizExamModal({
                     <span>إرسال التقرير واتساب</span>
                   </a>
 
-                  {summary.pct >= PASS_THRESHOLD_PCT && (
+                  {!session.isQuickChallenge && summary.pct >= PASS_THRESHOLD_PCT && (
                     <button
                       type="button"
                       onClick={() => setReportTab('certificate')}
@@ -911,14 +936,23 @@ export function QuizExamModal({
                 </div>
               </div>
 
-              {/* Clean 3-Tab Switcher: Report / Certificate / Review */}
-              <div className="grid grid-cols-3 gap-1.5 bg-[#EAE7DF] rounded-xl p-1">
+              {/* Clean Tab Switcher: Hide Certificate Tab for Quick Training Challenge */}
+              <div
+                className={`grid gap-1.5 bg-[#EAE7DF] rounded-xl p-1 ${
+                  session.isQuickChallenge ? 'grid-cols-2' : 'grid-cols-3'
+                }`}
+              >
                 {(
-                  [
-                    { id: 'summary', label: 'التقرير' },
-                    { id: 'certificate', label: 'الشهادة' },
-                    { id: 'review', label: `الأسئلة (${questions.length})` },
-                  ] as const
+                  session.isQuickChallenge
+                    ? ([
+                        { id: 'summary', label: 'التقرير' },
+                        { id: 'review', label: `الأسئلة (${questions.length})` },
+                      ] as const)
+                    : ([
+                        { id: 'summary', label: 'التقرير' },
+                        { id: 'certificate', label: 'الشهادة' },
+                        { id: 'review', label: `الأسئلة (${questions.length})` },
+                      ] as const)
                 ).map((t) => {
                   const active = reportTab === t.id;
                   return (
@@ -941,8 +975,8 @@ export function QuizExamModal({
               {/* Tab 1: Report Summary */}
               {reportTab === 'summary' && (
                 <div className="space-y-4">
-                  {/* Unpassed Lessons Review Alert */}
-                  {summary.failedLessons.length > 0 && (
+                  {/* Unpassed Lessons Review Alert (skip for Quick Challenge sample) */}
+                  {!session.isQuickChallenge && summary.failedLessons.length > 0 && (
                     <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 space-y-3">
                       <div className="flex items-start gap-2.5">
                         <AlertTriangle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
@@ -976,10 +1010,14 @@ export function QuizExamModal({
                   <div className="bg-white border border-[#E5E3DC] rounded-2xl p-4 space-y-2.5">
                     <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#F0EDE6]">
                       <h3 className="text-xs sm:text-sm font-extrabold text-[#141413]">
-                        الدرجات حسب الدرس
+                        {session.isQuickChallenge
+                          ? 'إجابات التحدي حسب الدرس'
+                          : 'الدرجات حسب الدرس'}
                       </h3>
                       <span className="text-[11px] font-bold text-[#5C5A54]">
-                        الاجتياز: {PASS_THRESHOLD_PCT}%
+                        {session.isQuickChallenge
+                          ? 'تحدٍّ تدريبي'
+                          : `الاجتياز: ${PASS_THRESHOLD_PCT}%`}
                       </span>
                     </div>
 
@@ -1007,7 +1045,9 @@ export function QuizExamModal({
 
                             <div className="flex items-center gap-2 shrink-0">
                               <span className="text-xs font-extrabold font-mono-num text-[#141413]">
-                                {row.pct}%
+                                {session.isQuickChallenge
+                                  ? `${row.correct}/${row.total}`
+                                  : `${row.pct}%`}
                               </span>
                               <span
                                 className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold ${
@@ -1016,7 +1056,13 @@ export function QuizExamModal({
                                     : 'bg-red-600 text-white'
                                 }`}
                               >
-                                {row.passed ? 'متقَن' : 'راجع'}
+                                {session.isQuickChallenge
+                                  ? row.correct === row.total
+                                    ? 'صحيح'
+                                    : 'للمراجعة'
+                                  : row.passed
+                                  ? 'متقَن'
+                                  : 'راجع'}
                               </span>
                             </div>
                           </div>
@@ -1040,20 +1086,29 @@ export function QuizExamModal({
                     buildReportText={(nameFromBox) => {
                       const displayName = nameFromBox || cleanedStudentName;
                       const lines = [
-                        `تقرير اختبار إلكتروني — ${storeName}`,
+                        `${
+                          session.isQuickChallenge
+                            ? 'تقرير تحدٍّ تدريبي'
+                            : 'تقرير اختبار إلكتروني'
+                        } — ${storeName}`,
                         ...(displayName ? [`اسم الطالب: ${displayName}`] : []),
                         `المادة: ${session.subject} | الصف: ${session.grade} | ${session.semesterLabel}`,
-                        `النتيجة الكلية: ${summary.correct} من ${summary.total} (${summary.pct}%) — ${summary.levelLabel}`,
+                        `النتيجة: ${summary.correct} من ${summary.total} (${summary.pct}%) — ${
+                          session.isQuickChallenge ? 'تحدٍّ تدريبي' : summary.levelLabel
+                        }`,
                         `الزمن المستغرق: ${formatDurationArabic(finalSeconds)}`,
                         '',
-                        'الدرجات في الدروس:',
-                        ...summary.lessonRows.map(
-                          (r) =>
-                            `• ${r.lessonTitle}: ${r.correct}/${r.total} (${r.pct}%) — ${
-                              r.passed ? 'متقَن' : 'يحتاج مراجعة'
-                            }`
+                        session.isQuickChallenge
+                          ? 'توزيع الأسئلة التي ظهرت:'
+                          : 'الدرجات في الدروس:',
+                        ...summary.lessonRows.map((r) =>
+                          session.isQuickChallenge
+                            ? `• ${r.lessonTitle}: ${r.correct}/${r.total} صحيح`
+                            : `• ${r.lessonTitle}: ${r.correct}/${r.total} (${r.pct}%) — ${
+                                r.passed ? 'متقَن' : 'يحتاج مراجعة'
+                              }`
                         ),
-                        ...(summary.failedLessons.length > 0
+                        ...(!session.isQuickChallenge && summary.failedLessons.length > 0
                           ? [
                               '',
                               `توصية: يرجى مراجعة ${summary.failedLessons
@@ -1083,8 +1138,9 @@ export function QuizExamModal({
                 </div>
               )}
 
-              {/* Tab 2: Mastery Certificate */}
-              {reportTab === 'certificate' &&
+              {/* Tab 2: Mastery Certificate (never shown for Quick Training Challenge) */}
+              {!session.isQuickChallenge &&
+                reportTab === 'certificate' &&
                 (summary.pct >= PASS_THRESHOLD_PCT ? (
                   <MasteryCertificateCard
                     storeName={storeName}
@@ -1188,7 +1244,7 @@ export function QuizExamModal({
                   className="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2.5 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-bold rounded-xl transition-colors"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
-                  <span>إعادة الاختبار</span>
+                  <span>{session.isQuickChallenge ? 'تحدٍّ جديد' : 'إعادة الاختبار'}</span>
                 </button>
 
                 {nextLesson && !session.isMultiLesson && (

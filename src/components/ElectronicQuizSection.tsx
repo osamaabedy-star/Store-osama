@@ -45,6 +45,14 @@ import {
   type TaggedQuizQuestion,
 } from './QuizExamModal';
 import { SpeedReadingPanel } from './SpeedReadingPanel';
+import {
+  QUICK_CHALLENGE_SIZE,
+  countUniqueQuickChallengeQuestions,
+  getQuickChallengeScopeKey,
+  loadPreviousQuickChallengeKeys,
+  savePreviousQuickChallengeKeys,
+  selectQuickChallengeQuestions,
+} from '../lib/quickChallenge';
 
 const DEMO_FALLBACK_LESSONS: QuizLesson[] = [
   {
@@ -298,6 +306,11 @@ export function ElectronicQuizSection({
     [matchingLessons]
   );
 
+  const quickChallengeAvailableCount = useMemo(
+    () => countUniqueQuickChallengeQuestions(activeCatalog, semester, grade, subject),
+    [activeCatalog, grade, semester, subject]
+  );
+
   const masteredInSubject = useMemo(
     () => matchingLessons.filter((l) => (progressMap[l.id]?.bestPct || 0) >= 70).length,
     [matchingLessons, progressMap]
@@ -418,26 +431,50 @@ export function ElectronicQuizSection({
   };
 
   const startQuickChallenge = () => {
-    if (matchingLessons.length === 0) return;
-    const picked = buildBalancedQuestions(matchingLessons, 10, true);
-    if (picked.length === 0) return;
-    const first = matchingLessons[0];
+    const scopeKey = getQuickChallengeScopeKey(semester, grade, subject);
+    const prevPromptKeys = loadPreviousQuickChallengeKeys(scopeKey);
+    const result = selectQuickChallengeQuestions({
+      lessons: activeCatalog,
+      semester,
+      grade,
+      subject,
+      targetCount: QUICK_CHALLENGE_SIZE,
+      previousPromptKeys: prevPromptKeys,
+    });
+    if (result.questions.length === 0) return;
+
+    savePreviousQuickChallengeKeys(scopeKey, result.promptKeys);
+
+    const lessonsInSample = new Map<
+      string,
+      { id: string; lessonTitle: string; unitTitle: string; questionCount: number }
+    >();
+    for (const q of result.questions) {
+      const existing = lessonsInSample.get(q.lessonId);
+      if (existing) {
+        existing.questionCount += 1;
+      } else {
+        lessonsInSample.set(q.lessonId, {
+          id: q.lessonId,
+          lessonTitle: q.lessonTitle,
+          unitTitle: q.unitTitle,
+          questionCount: 1,
+        });
+      }
+    }
+    const sampleLessons = Array.from(lessonsInSample.values());
+
     setModalSession({
-      id: `quick10_${Date.now()}`,
-      title: `تحدي سريع (${picked.length} أسئلة)`,
-      semesterLabel: first.semester === 'first' ? 'الفصل الأول' : 'الفصل الثاني',
-      grade: normalizeGradeLabel(first.grade),
-      subject: first.subject,
-      lessons: matchingLessons.map((l) => ({
-        id: l.id,
-        lessonTitle: l.lessonTitle,
-        unitTitle: l.unitTitle,
-        questionCount: l.questionCount,
-      })),
-      questions: picked,
-      isMultiLesson: matchingLessons.length > 1,
+      id: `quick_${Date.now()}`,
+      title: `تحدي تدريبي سريع (${result.questions.length})`,
+      semesterLabel,
+      grade: normalizeGradeLabel(grade),
+      subject,
+      lessons: sampleLessons,
+      questions: result.questions,
+      isMultiLesson: sampleLessons.length > 1,
       isRetryWrong: true,
-      sourceLessons: matchingLessons,
+      isQuickChallenge: true,
     });
   };
 
@@ -928,8 +965,8 @@ export function ElectronicQuizSection({
                     </span>
                   </button>
 
-                  {/* Card 2: Quick 10 Daily Challenge */}
-                  {totalMatchingQuestions >= 10 && (
+                  {/* Card 2: Quick Training Challenge (5 unique questions, or available < 5) */}
+                  {quickChallengeAvailableCount > 0 && (
                     <button
                       type="button"
                       onClick={startQuickChallenge}
@@ -939,7 +976,15 @@ export function ElectronicQuizSection({
                         <div className="text-xs sm:text-sm font-extrabold text-[#141413]">
                           تحدي سريع
                         </div>
-                        <div className="text-[11px] text-[#0F5C4D] font-bold">10 أسئلة متنوعة</div>
+                        <div className="text-[11px] text-[#0F5C4D] font-bold">
+                          {quickChallengeAvailableCount >= QUICK_CHALLENGE_SIZE
+                            ? `${QUICK_CHALLENGE_SIZE} أسئلة متنوعة`
+                            : quickChallengeAvailableCount === 1
+                            ? 'سؤال واحد متاح'
+                            : quickChallengeAvailableCount === 2
+                            ? 'سؤالان متاحان'
+                            : `${quickChallengeAvailableCount} أسئلة متاحة`}
+                        </div>
                       </div>
                       <span className="w-9 h-9 rounded-xl bg-[#0F5C4D]/10 text-[#0F5C4D] flex items-center justify-center shrink-0">
                         <Shuffle className="w-4 h-4" />
@@ -1269,8 +1314,9 @@ export function ElectronicQuizSection({
           isUsingDemo={isUsingDemo}
           notes={notes}
           currency={currency}
-          nextLesson={nextLessonInUnit}
+          nextLesson={modalSession.isQuickChallenge ? null : nextLessonInUnit}
           onChangeMode={setQuizMode}
+          onRestartQuickChallenge={modalSession.isQuickChallenge ? startQuickChallenge : undefined}
           onClose={() => {
             setSavedStudentName(loadStudentReportPrefs().studentName || '');
             setWrongBankTick((t) => t + 1);
