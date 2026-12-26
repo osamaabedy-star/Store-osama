@@ -78,6 +78,7 @@ import {
 type NoteSortOption = 'featured' | 'newest' | 'priceAsc' | 'priceDesc' | 'freeFirst';
 import { CatalogFilterBar } from './components/CatalogFilterBar';
 import { ElectronicQuizSection } from './components/ElectronicQuizSection';
+import { GradeThreeReadingPractice } from './components/GradeThreeReadingPractice';
 import { ElegantSelect } from './components/ElegantSelect';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FlipbookViewerModal } from './components/FlipbookViewerModal';
@@ -306,6 +307,7 @@ function StorefrontApp() {
   const [settings, setSettings] = useState<StoreSettings>(
     initialOfflineSnapshot?.settings || DEFAULT_STORE_SETTINGS
   );
+  const [quizSettingsReady, setQuizSettingsReady] = useState(false);
   const [liveNotes, setLiveNotes] = useState<StudyNote[]>(initialOfflineSnapshot?.notes || []);
   const [liveBundles, setLiveBundles] = useState<StoreBundle[]>(
     initialOfflineSnapshot?.bundles || []
@@ -841,16 +843,18 @@ function StorefrontApp() {
 
     const unsubSettings = onSnapshot(
       doc(db, 'storeSettings', 'main'),
+      { includeMetadataChanges: true },
       (settingsSnap) => {
         if (settingsSnap.exists()) {
           setSettings({
             ...DEFAULT_STORE_SETTINGS,
             ...(settingsSnap.data() as Partial<StoreSettings>),
           });
+          if (!settingsSnap.metadata.fromCache) setQuizSettingsReady(true);
         }
       },
       () => {
-        // Keep initial fetch fallback on transient network issues
+        // The static practice remains usable; do not guess that the legacy bank is open.
       }
     );
 
@@ -915,7 +919,7 @@ function StorefrontApp() {
 
   // Only read quiz & speed reading collections when the user opens the quiz section (saves daily Firestore reads)
   useEffect(() => {
-    if (viewMode !== 'store' || storeSection !== 'quiz') return;
+    if (viewMode !== 'store' || storeSection !== 'quiz' || !quizSettingsReady || settings.isQuizClosed) return;
 
     const quizQuery = query(
       collection(db, 'quizLessons'),
@@ -961,7 +965,7 @@ function StorefrontApp() {
       unsubQuiz();
       unsubSpeed();
     };
-  }, [viewMode, storeSection]);
+  }, [viewMode, storeSection, quizSettingsReady, settings.isQuizClosed]);
 
   useEffect(() => {
     if (
@@ -1886,6 +1890,8 @@ function StorefrontApp() {
                 </div>
               </div>
 
+              {storeSection === 'quiz' && <GradeThreeReadingPractice />}
+
               {storeSection === 'quiz' ? (
                 settings.isQuizClosed ? (
                   <section className="max-w-xl mx-auto px-3 sm:px-6 pb-10">
@@ -1908,6 +1914,8 @@ function StorefrontApp() {
                       </button>
                     </div>
                   </section>
+                ) : !quizSettingsReady ? (
+                  <p role="status" className="mx-auto max-w-xl px-3 text-sm text-[#5C5A54]">جارٍ التحقق من توفر بقية الأسئلة...</p>
                 ) : (
                   <ElectronicQuizSection
                     lessons={liveQuizLessons}
