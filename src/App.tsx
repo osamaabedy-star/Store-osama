@@ -78,7 +78,6 @@ import {
 type NoteSortOption = 'featured' | 'newest' | 'priceAsc' | 'priceDesc' | 'freeFirst';
 import { CatalogFilterBar } from './components/CatalogFilterBar';
 import { ElectronicQuizSection } from './components/ElectronicQuizSection';
-import { GradeThreeReadingPractice } from './components/GradeThreeReadingPractice';
 import { ElegantSelect } from './components/ElegantSelect';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FlipbookViewerModal } from './components/FlipbookViewerModal';
@@ -1889,8 +1888,6 @@ function StorefrontApp() {
                   </button>
                 </div>
               </div>
-
-              {storeSection === 'quiz' && <GradeThreeReadingPractice />}
 
               {storeSection === 'quiz' ? (
                 settings.isQuizClosed ? (

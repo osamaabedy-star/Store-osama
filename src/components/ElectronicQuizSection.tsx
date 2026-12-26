@@ -39,6 +39,7 @@ import {
   type StudyStreakRecord,
 } from '../lib/studentProgress';
 import { ElegantSelect } from './ElegantSelect';
+import { GradeThreeReadingPractice } from './GradeThreeReadingPractice';
 import {
   QuizExamModal,
   type QuizModalSession,
@@ -381,6 +382,8 @@ export function ElectronicQuizSection({
   }, [activeCatalog, matchingLessons, progressMap, readingProgressMap]);
 
   const semesterLabel = semester === 'first' ? 'الفصل الأول' : 'الفصل الثاني';
+  const showGradeThreeReading =
+    semester === 'first' && grade === 'الصف الثالث الابتدائي' && subject === 'لغتي';
 
   const handleGradeChange = (nextGrade: string) => {
     const norm = normalizeGradeLabel(nextGrade);
@@ -891,6 +894,8 @@ export function ElectronicQuizSection({
         </div>
       ) : (
         <div className="space-y-4">
+          {showGradeThreeReading && <GradeThreeReadingPractice />}
+
           {isUsingDemo && (
             <div className="text-xs text-[#5C5A54] bg-white border border-[#E5E3DC] rounded-xl px-3.5 py-2.5">
               يظهر حالياً درس تجريبي للمعاينة حتى ترفع أسئلة الوحدات والدروس من لوحة الإدارة.
@@ -907,7 +912,7 @@ export function ElectronicQuizSection({
               ))}
             </div>
           ) : groupedUnits.length === 0 ? (
-            <div className="bg-white border border-[#E5E3DC] rounded-2xl p-8 text-center space-y-3">
+            showGradeThreeReading ? null : <div className="bg-white border border-[#E5E3DC] rounded-2xl p-8 text-center space-y-3">
               <div className="w-14 h-14 rounded-2xl bg-[#FAF9F6] border border-[#E5E3DC] flex items-center justify-center mx-auto">
                 <BookOpen className="w-7 h-7 text-[#8E8B82]" />
               </div>
