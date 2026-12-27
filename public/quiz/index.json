@@ -26,6 +26,19 @@
       "readyForImport": false,
       "visibleToStudents": true,
       "file": "/quiz/science-grade6-term1-v1.json"
+    },
+    {
+      "id": "math-grade6-term1-v1",
+      "title": "بنك أسئلة الرياضيات — الصف السادس الابتدائي — الفصل الأول",
+      "subject": "الرياضيات",
+      "grade": "الصف السادس الابتدائي",
+      "semester": "الفصل الأول",
+      "track": "تدريب",
+      "version": "v1",
+      "status": "منشور",
+      "readyForImport": false,
+      "visibleToStudents": true,
+      "file": "/quiz/math-grade6-term1-v1.json"
     }
   ]
 }
