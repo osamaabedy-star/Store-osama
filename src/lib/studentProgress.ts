@@ -5,6 +5,12 @@ export interface QuizProgressRecord {
   updatedAtMs: number;
 }
 
+export interface SpeedReadingAttemptPoint {
+  wpm: number;
+  comprehensionPct: number;
+  ts: number;
+}
+
 export interface SpeedReadingProgressRecord {
   bestWpm: number;
   lastWpm: number;
@@ -12,7 +18,37 @@ export interface SpeedReadingProgressRecord {
   lastComprehensionPct: number;
   attempts: number;
   updatedAtMs: number;
+  history?: SpeedReadingAttemptPoint[];
 }
+
+export type SpeedReadingTheme = 'light' | 'sepia' | 'dark';
+export type SpeedReadingMode = 'timed' | 'guided' | 'rsvp';
+export type SpeedReadingFontScale = 'md' | 'lg' | 'xl';
+export type SpeedReadingLineHeight = 'normal' | 'relaxed';
+export type SpeedReadingPace = 'slow' | 'medium' | 'fast';
+export type SpeedReadingChunkSize = 1 | 2 | 3;
+
+export interface SpeedReadingPrefs {
+  theme: SpeedReadingTheme;
+  fontScale: SpeedReadingFontScale;
+  lineHeight: SpeedReadingLineHeight;
+  mode: SpeedReadingMode;
+  chunkSize: SpeedReadingChunkSize;
+  guidedPace: SpeedReadingPace;
+  focusRuler: boolean;
+  hideTimer: boolean;
+}
+
+export const DEFAULT_SPEED_READING_PREFS: SpeedReadingPrefs = {
+  theme: 'light',
+  fontScale: 'md',
+  lineHeight: 'relaxed',
+  mode: 'timed',
+  chunkSize: 2,
+  guidedPace: 'medium',
+  focusRuler: false,
+  hideTimer: false,
+};
 
 interface StudentProfilePrefs {
   studentName: string;
@@ -21,7 +57,9 @@ interface StudentProfilePrefs {
 
 const QUIZ_PROGRESS_KEY = 'osama_quiz_progress_v1';
 const READING_PROGRESS_KEY = 'osama_speed_reading_progress_v1';
+const READING_PREFS_KEY = 'osama_speed_reading_prefs_v1';
 const STUDENT_PREFS_KEY = 'osama_student_report_prefs_v1';
+const MAX_READING_HISTORY = 8;
 
 function readJson<T>(key: string, fallback: T): T {
   if (typeof window === 'undefined') return fallback;
@@ -72,17 +110,62 @@ export function saveSpeedReadingAttempt(
 ): Record<string, SpeedReadingProgressRecord> {
   const current = loadAllSpeedReadingProgress();
   const prev = current[lessonId];
+  const now = Date.now();
+  const existingHistory = Array.isArray(prev?.history)
+    ? prev.history.filter(
+        (h) => h && typeof h.wpm === 'number' && typeof h.comprehensionPct === 'number'
+      )
+    : prev && typeof prev.lastWpm === 'number'
+    ? [{ wpm: prev.lastWpm, comprehensionPct: prev.lastComprehensionPct, ts: prev.updatedAtMs || now }]
+    : [];
+  const nextHistory = [...existingHistory, { wpm, comprehensionPct, ts: now }].slice(
+    -MAX_READING_HISTORY
+  );
+
   const nextRecord: SpeedReadingProgressRecord = {
     bestWpm: prev ? Math.max(prev.bestWpm, wpm) : wpm,
     lastWpm: wpm,
-    bestComprehensionPct: prev ? Math.max(prev.bestComprehensionPct, comprehensionPct) : comprehensionPct,
+    bestComprehensionPct: prev
+      ? Math.max(prev.bestComprehensionPct, comprehensionPct)
+      : comprehensionPct,
     lastComprehensionPct: comprehensionPct,
     attempts: (prev?.attempts || 0) + 1,
-    updatedAtMs: Date.now(),
+    updatedAtMs: now,
+    history: nextHistory,
   };
   const updated = { ...current, [lessonId]: nextRecord };
   writeJson(READING_PROGRESS_KEY, updated);
   return updated;
+}
+
+export function loadSpeedReadingPrefs(): SpeedReadingPrefs {
+  const raw = readJson<Partial<SpeedReadingPrefs>>(READING_PREFS_KEY, {});
+  const theme: SpeedReadingTheme =
+    raw.theme === 'sepia' || raw.theme === 'dark' ? raw.theme : 'light';
+  const mode: SpeedReadingMode =
+    raw.mode === 'guided' || raw.mode === 'rsvp' ? raw.mode : 'timed';
+  const fontScale: SpeedReadingFontScale =
+    raw.fontScale === 'lg' || raw.fontScale === 'xl' ? raw.fontScale : 'md';
+  const lineHeight: SpeedReadingLineHeight =
+    raw.lineHeight === 'normal' ? 'normal' : 'relaxed';
+  const guidedPace: SpeedReadingPace =
+    raw.guidedPace === 'slow' || raw.guidedPace === 'fast' ? raw.guidedPace : 'medium';
+  const chunkSize: SpeedReadingChunkSize =
+    raw.chunkSize === 1 || raw.chunkSize === 3 ? raw.chunkSize : 2;
+  return {
+    theme,
+    fontScale,
+    lineHeight,
+    mode,
+    chunkSize,
+    guidedPace,
+    focusRuler: Boolean(raw.focusRuler),
+    hideTimer: Boolean(raw.hideTimer),
+  };
+}
+
+export function saveSpeedReadingPrefs(prefs: SpeedReadingPrefs): void {
+  writeJson(READING_PREFS_KEY, prefs);
 }
 
 export function loadStudentReportPrefs(): StudentProfilePrefs {
