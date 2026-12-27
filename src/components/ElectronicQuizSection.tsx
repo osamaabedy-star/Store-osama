@@ -23,6 +23,7 @@ import {
   getStageForGrade,
   normalizeGradeLabel,
   type QuizLesson,
+  type QuizQuestion,
   type SpeedReadingLesson,
   type StageId,
   type StudyNote,
@@ -136,8 +137,83 @@ export function ElectronicQuizSection({
   onBrowseSubjectNotes,
   onBackToNotes,
 }: ElectronicQuizSectionProps) {
-  const isUsingDemo = !loading && lessons.length === 0;
-  const existingCatalog = isUsingDemo ? DEMO_FALLBACK_LESSONS : lessons;
+  // Static question banks: the questions page reads the fixed files in /public/quiz
+  // first, so it never depends on Firestore for questions.
+  const [staticLessons, setStaticLessons] = useState<QuizLesson[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    const base = (import.meta.env.BASE_URL || '/').replace(/\/$/, '');
+    const stageForGrade = (grade: string): 'primary' | 'prep' | 'secondary' =>
+      /ثانوي/.test(grade) ? 'secondary' : /متوسط/.test(grade) ? 'prep' : 'primary';
+    (async () => {
+      try {
+        const manifestRes = await fetch(`${base}/quiz/index.json`, { cache: 'no-cache' });
+        if (!manifestRes.ok) return;
+        const manifest = (await manifestRes.json()) as { entries?: Array<Record<string, unknown>> };
+        const entries = Array.isArray(manifest?.entries)
+          ? manifest.entries.filter(
+              (e) => e && typeof e.file === 'string' && e.visibleToStudents !== false && e.status !== 'مسودة'
+            )
+          : [];
+        const banks = await Promise.all(
+          entries.map(async (entry) => {
+            try {
+              const res = await fetch(`${base}${String(entry.file)}`, { cache: 'no-cache' });
+              return res.ok ? ((await res.json()) as Record<string, unknown>) : null;
+            } catch {
+              return null;
+            }
+          })
+        );
+        const mapped: QuizLesson[] = [];
+        banks.forEach((bank, index) => {
+          const entry = entries[index];
+          const units = (bank?.units as Array<Record<string, unknown>>) || [];
+          if (!Array.isArray(units)) return;
+          const semester: 'first' | 'second' = /الثاني/.test(String(bank?.semester || entry.semester || '')) ? 'second' : 'first';
+          const grade = String(bank?.grade || entry.grade || '');
+          const subject = String(bank?.subject || entry.subject || '');
+          const entryId = String(entry.id || index);
+          units.forEach((unit, unitIdx) => {
+            const unitOrder = Number(unit.unitOrder ?? unitIdx + 1);
+            const lessonsList = (unit.lessons as Array<Record<string, unknown>>) || [];
+            lessonsList.forEach((lesson, lessonIdx) => {
+              const questions = ((lesson.questions as QuizQuestion[]) || []).filter(
+                (q) => q && typeof q.prompt === 'string' && Array.isArray(q.options)
+              );
+              if (questions.length === 0) return;
+              const lessonOrder = Number(lesson.lessonOrder ?? lessonIdx + 1);
+              mapped.push({
+                id: `${entryId}::${unitOrder}-${lessonOrder}`,
+                semester,
+                stage: stageForGrade(grade),
+                grade,
+                subject,
+                unitOrder,
+                unitTitle: String(unit.unitTitle || ''),
+                lessonOrder,
+                lessonTitle: String(lesson.lessonTitle || ''),
+                questions,
+                questionCount: questions.length,
+                isPublished: true,
+                ownerUid: 'static',
+              });
+            });
+          });
+        });
+        if (!cancelled && mapped.length > 0) setStaticLessons(mapped);
+      } catch {
+        // static banks are optional; fall back to whatever was passed in
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const catalogSource = staticLessons.length > 0 ? staticLessons : lessons;
+  const isUsingDemo = !loading && catalogSource.length === 0 && staticLessons.length === 0;
+  const existingCatalog = isUsingDemo ? DEMO_FALLBACK_LESSONS : catalogSource;
 
   const studentStages = useMemo(
     () => EDUCATION_STAGES.filter((s) => s.id !== 'staff'),
@@ -184,15 +260,25 @@ export function ElectronicQuizSection({
 
   const [didInitFromLive, setDidInitFromLive] = useState(false);
   useEffect(() => {
-    if (!didInitFromLive && lessons.length > 0) {
-      const first = lessons[0];
+    if (!didInitFromLive && catalogSource.length > 0) {
+      const first = catalogSource[0];
       setSemester(first.semester);
       setStage(first.stage);
       setGrade(normalizeGradeLabel(first.grade));
       setSubject(first.subject);
       setDidInitFromLive(true);
     }
-  }, [didInitFromLive, lessons]);
+  }, [didInitFromLive, catalogSource]);
+
+  useEffect(() => {
+    if (didInitFromLive || catalogSource.length === 0) return;
+    const first = catalogSource[0];
+    setSemester(first.semester);
+    setStage(first.stage);
+    setGrade(normalizeGradeLabel(first.grade));
+    setSubject(first.subject);
+    setDidInitFromLive(true);
+  }, [didInitFromLive, catalogSource]);
 
   const [quizMode, setQuizMode] = useState<'practice' | 'exam'>('practice');
   const [progressMap, setProgressMap] = useState<Record<string, QuizProgressRecord>>(() =>
