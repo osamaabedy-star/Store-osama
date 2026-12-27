@@ -821,12 +821,12 @@ export function ElectronicQuizSection({
         </button>
       </div>
 
-      {/* 3. Filter toolbar */}
-      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+      {/* 3. Filters: semester on its own row, then grade and subject */}
+      <div className="space-y-2">
         <div
           role="tablist"
           aria-label="اختيار الفصل الدراسي"
-          className="flex items-center gap-0.5 p-0.5 bg-[#F2EFE9] border border-[#E5E3DC] rounded-xl shrink-0"
+          className="flex items-center gap-1 p-1 bg-[#F2EFE9] border border-[#E5E3DC] rounded-xl"
         >
           {(['first', 'second'] as const).map((semId) => {
             const active = semester === semId;
@@ -837,7 +837,7 @@ export function ElectronicQuizSection({
                 role="tab"
                 aria-selected={active}
                 onClick={() => setSemester(semId)}
-                className={`px-3 py-1.5 rounded-lg text-[11px] font-extrabold transition-colors whitespace-nowrap ${
+                className={`flex-1 px-3 py-1.5 rounded-lg text-[11px] font-extrabold transition-colors whitespace-nowrap ${
                   active
                     ? 'bg-[#0F5C4D] text-white shadow-xs'
                     : 'text-[#5C5A54] hover:text-[#141413]'
@@ -849,7 +849,8 @@ export function ElectronicQuizSection({
           })}
         </div>
 
-        <div className="w-[106px] sm:w-[150px] shrink-0">
+        <div className="flex items-center gap-1.5">
+        <div className="flex-1 min-w-0">
           <ElegantSelect
             ariaLabel="اختيار الصف"
             align="right"
@@ -864,7 +865,7 @@ export function ElectronicQuizSection({
           />
         </div>
 
-        <div className="w-[86px] sm:w-[120px] shrink-0">
+        <div className="flex-1 min-w-0">
           <ElegantSelect
             ariaLabel="اختيار المادة"
             align="left"
@@ -876,6 +877,7 @@ export function ElectronicQuizSection({
               label: subj,
             }))}
           />
+        </div>
         </div>
       </div>
 
