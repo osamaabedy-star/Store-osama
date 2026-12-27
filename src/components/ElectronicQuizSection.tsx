@@ -622,265 +622,260 @@ export function ElectronicQuizSection({
   const ringDashOffset = ringCircumference * (1 - masteryPct / 100);
 
   return (
-    <section className="max-w-5xl mx-auto px-3 sm:px-6 pb-20 space-y-4">
-      {/* 1. Modern Deep Emerald Learning Hub Hero */}
-      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-l from-[#07332A] via-[#0B4A3E] to-[#0F5C4D] text-white p-4 sm:p-6 shadow-md">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -top-16 -left-16 w-48 h-48 rounded-full bg-[#C59B38]/15 blur-2xl"
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -bottom-20 -right-12 w-56 h-56 rounded-full bg-white/5 blur-2xl"
-        />
-
-        <div className="relative space-y-4">
-          {/* Top Row: Brand Title + Back to Notes */}
-          <div className="flex items-start justify-between gap-3">
-            <div className="space-y-1 min-w-0">
-              <div className="text-[11px] font-bold text-[#F3DFA0]">
+    <section className="max-w-5xl mx-auto px-3 sm:px-6 pb-20 space-y-3">
+      {/* 1. Header card: slim brand band + subject stats */}
+      <div className="rounded-3xl overflow-hidden bg-white border border-[#E5E3DC] shadow-[0_2px_10px_rgba(20,20,19,0.05)]">
+        <div className="relative bg-gradient-to-l from-[#07332A] via-[#0B4A3E] to-[#0F5C4D] text-white px-4 pt-3 pb-4">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -top-16 -left-12 w-44 h-44 rounded-full bg-[#C59B38]/20 blur-2xl"
+          />
+          <div className="relative space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] font-bold tracking-wide text-[#E8CE82]">
                 {storeName} · التعلّم التفاعلي
-              </div>
-              <h2 className="text-lg sm:text-2xl font-extrabold tracking-tight leading-snug">
-                {subTab === 'speed' ? 'القراءة السريعة والفهم' : 'بنك الأسئلة والتحديات'}
-              </h2>
+              </span>
+              <button
+                type="button"
+                onClick={onBackToNotes}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-bold text-white/90 transition-colors whitespace-nowrap"
+              >
+                <ArrowRight className="w-3.5 h-3.5" />
+                <span>المذكرات</span>
+              </button>
             </div>
 
-            <button
-              type="button"
-              onClick={onBackToNotes}
-              className="inline-flex items-center gap-1.5 px-3 py-2 bg-white/10 hover:bg-white/20 border border-white/20 text-white text-xs font-bold rounded-xl transition-colors whitespace-nowrap shrink-0 backdrop-blur-xs"
-            >
-              <ArrowRight className="w-3.5 h-3.5" />
-              <span>المذكرات</span>
-            </button>
-          </div>
+            <div className="flex items-end justify-between gap-3">
+              <div className="min-w-0">
+                <h2 className="text-[19px] sm:text-2xl font-extrabold leading-tight tracking-tight">
+                  {subTab === 'speed' ? 'القراءة السريعة والفهم' : 'بنك الأسئلة والتحديات'}
+                </h2>
 
-          {/* Middle Row: Student Greeting + Mastery Ring */}
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-            <div className="flex-1 min-w-[200px] space-y-2">
-              {editingStudentName ? (
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    const next = studentNameDraft.trim();
-                    const prefs = loadStudentReportPrefs();
-                    saveStudentReportPrefs({
-                      studentName: next,
-                      recipientPhone: prefs.recipientPhone || '',
-                    });
-                    setSavedStudentName(next);
-                    setEditingStudentName(false);
-                  }}
-                  className="flex items-center gap-1.5 max-w-sm"
-                >
-                  <input
-                    type="text"
-                    value={studentNameDraft}
-                    onChange={(e) => setStudentNameDraft(e.target.value)}
-                    placeholder="اكتب اسم الطالب"
-                    className="flex-1 min-w-0 px-3 py-2 bg-white text-[#141413] rounded-xl text-xs sm:text-sm font-bold focus:outline-none"
-                    autoFocus
-                  />
-                  <button
-                    type="submit"
-                    className="px-3.5 py-2 bg-[#C59B38] hover:bg-[#b3892d] text-[#07332A] text-xs font-extrabold rounded-xl shrink-0"
-                  >
-                    حفظ
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setEditingStudentName(false)}
-                    className="px-2 py-2 text-xs text-white/80 hover:text-white shrink-0"
-                  >
-                    إلغاء
-                  </button>
-                </form>
-              ) : (
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-sm sm:text-base font-extrabold text-white">
-                    {savedStudentName.trim()
-                      ? `أهلاً ${savedStudentName.trim()}`
-                      : 'جاهز لتحدي اليوم؟'}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setStudentNameDraft(savedStudentName.trim());
-                      setEditingStudentName(true);
-                    }}
-                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-bold text-[#F3DFA0] transition-colors"
-                  >
-                    <Pencil className="w-3 h-3" />
-                    <span>{savedStudentName.trim() ? 'تغيير الاسم' : 'سجّل اسمك'}</span>
-                  </button>
-                </div>
-              )}
+                <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
+                  {editingStudentName ? (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const next = studentNameDraft.trim();
+                        const prefs = loadStudentReportPrefs();
+                        saveStudentReportPrefs({
+                          studentName: next,
+                          recipientPhone: prefs.recipientPhone || '',
+                        });
+                        setSavedStudentName(next);
+                        setEditingStudentName(false);
+                      }}
+                      className="flex items-center gap-1.5"
+                    >
+                      <input
+                        type="text"
+                        value={studentNameDraft}
+                        onChange={(e) => setStudentNameDraft(e.target.value)}
+                        placeholder="اكتب اسم الطالب"
+                        className="w-32 px-2 py-1 bg-white text-[#141413] rounded-md text-[11px] font-bold focus:outline-none"
+                        autoFocus
+                      />
+                      <button
+                        type="submit"
+                        className="px-2 py-1 bg-[#C59B38] hover:bg-[#b3892d] text-[#07332A] text-[11px] font-extrabold rounded-md"
+                      >
+                        حفظ
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingStudentName(false)}
+                        className="px-1 py-1 text-[11px] text-white/70 hover:text-white"
+                      >
+                        إلغاء
+                      </button>
+                    </form>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setStudentNameDraft(savedStudentName.trim());
+                        setEditingStudentName(true);
+                      }}
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-white/75 hover:text-white transition-colors"
+                    >
+                      <Pencil className="w-3 h-3" />
+                      <span>
+                        {savedStudentName.trim()
+                          ? `أهلاً ${savedStudentName.trim()}`
+                          : 'سجّل اسمك ليُحفظ تقدمك'}
+                      </span>
+                    </button>
+                  )}
 
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] sm:text-xs text-white/85 font-semibold">
-                {subTab === 'quiz' && matchingLessons.length > 0 && (
-                  <span className="font-mono-num">
-                    أتقنت <strong className="text-white">{masteredInSubject}</strong> من{' '}
-                    <strong className="text-white">{matchingLessons.length}</strong> درس
-                  </span>
-                )}
-                {studyStreak.currentStreak > 0 && (
-                  <span className="inline-flex items-center gap-1 text-[#FDE68A] font-extrabold">
-                    <Flame className="w-3.5 h-3.5" />
-                    <span>
-                      سلسلة {studyStreak.currentStreak}{' '}
-                      {studyStreak.currentStreak === 1
-                        ? 'يوم'
-                        : studyStreak.currentStreak === 2
-                        ? 'يومان'
-                        : 'أيام'}
+                  {studyStreak.currentStreak > 0 && (
+                    <span className="inline-flex items-center gap-1 text-[10.5px] font-extrabold text-[#FDE68A]">
+                      <Flame className="w-3 h-3" />
+                      <span className="font-mono-num">{studyStreak.currentStreak}</span>
+                      <span>يوم متتابع</span>
                     </span>
-                  </span>
-                )}
-                {studentSummary.avgPct !== null && (
-                  <span className="inline-flex items-center gap-1 text-emerald-200 font-bold font-mono-num">
-                    <Award className="w-3.5 h-3.5" />
-                    متوسطك {studentSummary.avgPct}%
-                  </span>
-                )}
-              </div>
-            </div>
+                  )}
 
-            {subTab === 'quiz' && matchingLessons.length > 0 && (
-              <div className="flex items-center gap-2.5 bg-white/10 border border-white/15 rounded-2xl px-3.5 py-2 shrink-0">
-                <svg className="w-12 h-12 -rotate-90" viewBox="0 0 56 56" aria-hidden="true">
-                  <circle
-                    cx="28"
-                    cy="28"
-                    r="22"
-                    fill="none"
-                    stroke="rgba(255,255,255,0.2)"
-                    strokeWidth="5"
-                  />
-                  <circle
-                    cx="28"
-                    cy="28"
-                    r="22"
-                    fill="none"
-                    stroke="#E8CE82"
-                    strokeWidth="5"
-                    strokeLinecap="round"
-                    strokeDasharray={ringCircumference}
-                    strokeDashoffset={ringDashOffset}
-                    className="transition-all duration-500"
-                  />
-                </svg>
-                <div className="leading-tight">
-                  <div className="text-lg font-extrabold font-mono-num text-white">
-                    {masteryPct}%
-                  </div>
-                  <div className="text-[10px] font-bold text-[#F3DFA0]">إتقان المادة</div>
+                  {studentSummary.avgPct !== null && (
+                    <span className="inline-flex items-center gap-1 text-[10.5px] font-bold text-emerald-200 font-mono-num">
+                      <Award className="w-3 h-3" />
+                      متوسطك {studentSummary.avgPct}%
+                    </span>
+                  )}
                 </div>
               </div>
-            )}
-          </div>
 
-          {/* Embedded Clean Mode Switcher */}
-          <div className="grid grid-cols-2 gap-1.5 bg-black/20 p-1 rounded-2xl">
-            <button
-              type="button"
-              onClick={() => setSubTab('quiz')}
-              className={`min-h-[42px] inline-flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-xs sm:text-sm font-extrabold transition-all ${
-                subTab === 'quiz'
-                  ? 'bg-white text-[#0B4A3E] shadow-sm'
-                  : 'text-white/80 hover:text-white hover:bg-white/10'
-              }`}
-            >
-              <ClipboardCheck className="w-4 h-4" />
-              <span>الاختبارات والتحديات</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setSubTab('speed')}
-              className={`min-h-[42px] inline-flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-xs sm:text-sm font-extrabold transition-all ${
-                subTab === 'speed'
-                  ? 'bg-white text-[#0B4A3E] shadow-sm'
-                  : 'text-white/80 hover:text-white hover:bg-white/10'
-              }`}
-            >
-              {isSpeedReadingClosed ? (
-                <Lock className="w-3.5 h-3.5" />
-              ) : (
-                <Gauge className="w-4 h-4" />
+              {subTab === 'quiz' && matchingLessons.length > 0 && (
+                <div className="shrink-0 text-center">
+                  <div className="relative w-12 h-12 mx-auto">
+                    <svg className="w-12 h-12 -rotate-90" viewBox="0 0 56 56" aria-hidden="true">
+                      <circle
+                        cx="28"
+                        cy="28"
+                        r="24"
+                        fill="none"
+                        stroke="rgba(255,255,255,0.18)"
+                        strokeWidth="4.5"
+                      />
+                      {masteryPct > 0 && (
+                        <circle
+                          cx="28"
+                          cy="28"
+                          r="24"
+                          fill="none"
+                          stroke="#E8CE82"
+                          strokeWidth="4.5"
+                          strokeLinecap="round"
+                          strokeDasharray={ringCircumference}
+                          strokeDashoffset={ringDashOffset}
+                          className="transition-all duration-500"
+                        />
+                      )}
+                    </svg>
+                    <span className="absolute inset-0 flex items-center justify-center text-[11px] font-extrabold font-mono-num">
+                      {masteryPct}%
+                    </span>
+                  </div>
+                  <div className="mt-1 text-[9px] font-bold text-[#E8CE82]">إتقان المادة</div>
+                </div>
               )}
-              <span>القراءة السريعة</span>
-            </button>
+            </div>
           </div>
         </div>
+
+        {subTab === 'quiz' && matchingLessons.length > 0 && (
+          <div className="grid grid-cols-3 divide-x divide-x-reverse divide-[#F0EDE6]">
+            <div className="px-2 py-2.5 text-center">
+              <div className="text-[15px] font-extrabold text-[#141413] font-mono-num">
+                {matchingLessons.length}
+              </div>
+              <div className="text-[10px] font-bold text-[#8E8B82]">درس</div>
+            </div>
+            <div className="px-2 py-2.5 text-center">
+              <div className="text-[15px] font-extrabold text-[#141413] font-mono-num">
+                {totalMatchingQuestions}
+              </div>
+              <div className="text-[10px] font-bold text-[#8E8B82]">سؤال متاح</div>
+            </div>
+            <div className="px-2 py-2.5 text-center">
+              <div className="text-[15px] font-extrabold text-[#0F5C4D] font-mono-num">
+                {masteredInSubject}
+              </div>
+              <div className="text-[10px] font-bold text-[#8E8B82]">درس مُتقن</div>
+            </div>
+          </div>
+        )}
       </div>
 
-      {/* 2. Distinct Semester + 2-Color Curriculum Selector Card */}
-      <div className="bg-white border border-[#E5E3DC] rounded-2xl p-3 sm:p-4 shadow-[0_1px_4px_rgba(20,20,19,0.03)] space-y-3">
-        <div className="space-y-1.5">
-          <label className="block text-[11px] font-extrabold text-[#4A4842]">
-            الفصل الدراسي
-          </label>
-          <div
-            role="tablist"
-            aria-label="اختيار الفصل الدراسي"
-            className="grid grid-cols-2 gap-1.5 bg-[#F4F2EC] p-1 rounded-xl border border-[#E5E3DC]"
-          >
-            {(['first', 'second'] as const).map((semId) => {
-              const active = semester === semId;
-              return (
-                <button
-                  key={semId}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => setSemester(semId)}
-                  className={`min-h-[40px] px-3 py-2 rounded-lg text-xs sm:text-sm font-extrabold transition-all ${
-                    active
-                      ? 'bg-[#0F5C4D] text-white shadow-xs'
-                      : 'text-[#5C5A54] hover:text-[#141413] hover:bg-white/70'
-                  }`}
-                >
-                  {semId === 'first' ? 'الفصل الأول' : 'الفصل الثاني'}
-                </button>
-              );
-            })}
-          </div>
+      {/* 2. Section tabs */}
+      <div className="flex items-stretch gap-5 border-b border-[#E5E3DC] px-1">
+        <button
+          type="button"
+          onClick={() => setSubTab('quiz')}
+          className={`relative inline-flex items-center gap-1.5 pb-2 pt-1 text-[12px] font-extrabold transition-colors ${
+            subTab === 'quiz' ? 'text-[#0F5C4D]' : 'text-[#8E8B82] hover:text-[#5C5A54]'
+          }`}
+        >
+          <ClipboardCheck className="w-3.5 h-3.5" />
+          <span>الاختبارات والتحديات</span>
+          {subTab === 'quiz' && (
+            <span className="absolute inset-x-0 -bottom-px h-[2px] rounded-full bg-[#0F5C4D]" />
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setSubTab('speed')}
+          className={`relative inline-flex items-center gap-1.5 pb-2 pt-1 text-[12px] font-extrabold transition-colors ${
+            subTab === 'speed' ? 'text-[#0F5C4D]' : 'text-[#8E8B82] hover:text-[#5C5A54]'
+          }`}
+        >
+          {isSpeedReadingClosed ? (
+            <Lock className="w-3.5 h-3.5" />
+          ) : (
+            <Gauge className="w-3.5 h-3.5" />
+          )}
+          <span>القراءة السريعة</span>
+          {subTab === 'speed' && (
+            <span className="absolute inset-x-0 -bottom-px h-[2px] rounded-full bg-[#0F5C4D]" />
+          )}
+        </button>
+      </div>
+
+      {/* 3. Filter toolbar */}
+      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+        <div
+          role="tablist"
+          aria-label="اختيار الفصل الدراسي"
+          className="flex items-center gap-0.5 p-0.5 bg-[#F2EFE9] border border-[#E5E3DC] rounded-xl shrink-0"
+        >
+          {(['first', 'second'] as const).map((semId) => {
+            const active = semester === semId;
+            return (
+              <button
+                key={semId}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setSemester(semId)}
+                className={`px-3 py-1.5 rounded-lg text-[11px] font-extrabold transition-colors whitespace-nowrap ${
+                  active
+                    ? 'bg-[#0F5C4D] text-white shadow-xs'
+                    : 'text-[#5C5A54] hover:text-[#141413]'
+                }`}
+              >
+                {semId === 'first' ? 'الفصل الأول' : 'الفصل الثاني'}
+              </button>
+            );
+          })}
         </div>
 
-        <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
-          <div className="space-y-1">
-            <label className="block text-[11px] font-extrabold text-[#0A4237]">
-              الصف الدراسي
-            </label>
-            <ElegantSelect
-              ariaLabel="اختيار الصف"
-              align="right"
-              value={grade}
-              isActiveFilter
-              onChange={handleGradeChange}
-              buttonClassName="min-h-[46px] bg-[#0F5C4D]/[0.07] border-[#0F5C4D]/35 text-[#0A4237] font-extrabold rounded-xl"
-              options={allStudentGrades.map((g) => ({
-                value: g,
-                label: g.replace(/^الصف\s+/, ''),
-              }))}
-            />
-          </div>
+        <div className="w-[106px] sm:w-[150px] shrink-0">
+          <ElegantSelect
+            ariaLabel="اختيار الصف"
+            align="right"
+            value={grade}
+            isActiveFilter
+            onChange={handleGradeChange}
+            buttonClassName="min-h-[34px] bg-[#0F5C4D]/[0.07] border-[#0F5C4D]/30 text-[#0A4237] font-extrabold rounded-xl"
+            options={allStudentGrades.map((g) => ({
+              value: g,
+              label: g.replace(/^الصف\s+/, ''),
+            }))}
+          />
+        </div>
 
-          <div className="space-y-1">
-            <label className="block text-[11px] font-extrabold text-[#92400E]">المادة</label>
-            <ElegantSelect
-              ariaLabel="اختيار المادة"
-              align="left"
-              value={subject}
-              onChange={(val) => setSubject(val)}
-              buttonClassName="min-h-[46px] bg-[#B45309]/[0.07] border-[#B45309]/35 text-[#92400E] font-extrabold rounded-xl"
-              options={availableSubjects.map((subj) => ({
-                value: subj,
-                label: subj,
-              }))}
-            />
-          </div>
+        <div className="w-[86px] sm:w-[120px] shrink-0">
+          <ElegantSelect
+            ariaLabel="اختيار المادة"
+            align="left"
+            value={subject}
+            onChange={(val) => setSubject(val)}
+            buttonClassName="min-h-[34px] bg-[#B45309]/[0.07] border-[#B45309]/30 text-[#92400E] font-extrabold rounded-xl"
+            options={availableSubjects.map((subj) => ({
+              value: subj,
+              label: subj,
+            }))}
+          />
         </div>
       </div>
 
@@ -914,7 +909,7 @@ export function ElectronicQuizSection({
           />
         </div>
       ) : (
-        <div className="space-y-4">
+        <div className="space-y-3">
 
           {isUsingDemo && !gradeThreeReadingScope && (
             <div className="text-xs text-[#5C5A54] bg-white border border-[#E5E3DC] rounded-xl px-3.5 py-2.5">
@@ -974,98 +969,85 @@ export function ElectronicQuizSection({
               )}
             </div>
           ) : (
-            <div className="space-y-5">
-              {/* Hero Challenge Launch Cards */}
+            <div className="space-y-3">
+              {/* Primary exam action + secondary challenge tiles */}
               {!selectionMode && (
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
-                  {/* Card 1: Full Subject Exam */}
+                <div className="space-y-2">
                   <button
                     type="button"
                     onClick={() => startLessonsQuiz(matchingLessons)}
-                    className="col-span-2 lg:col-span-1 text-right bg-gradient-to-l from-[#0B4A3E] to-[#0F5C4D] hover:brightness-105 text-white rounded-2xl p-4 shadow-sm transition-all flex items-center justify-between gap-3"
+                    className="w-full text-right bg-gradient-to-l from-[#0B4A3E] to-[#0F5C4D] hover:brightness-110 text-white rounded-2xl pr-4 pl-3 py-3 shadow-[0_4px_14px_rgba(15,92,77,0.22)] transition-all flex items-center justify-between gap-3"
                   >
-                    <div className="space-y-1 min-w-0">
-                      <div className="text-sm font-extrabold">اختبار شامل</div>
-                      <div className="text-[11px] text-white/80 font-mono-num">
+                    <span className="min-w-0">
+                      <span className="block text-[13.5px] font-extrabold">اختبار شامل</span>
+                      <span className="mt-0.5 block text-[11px] text-white/75 font-mono-num">
                         {matchingLessons.length}{' '}
                         {matchingLessons.length === 1 ? 'درس' : 'دروس'} ·{' '}
                         {Math.min(60, totalMatchingQuestions)} سؤال
-                      </div>
-                    </div>
-                    <span className="w-10 h-10 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
-                      <Play className="w-5 h-5 fill-current" />
+                      </span>
+                    </span>
+                    <span className="w-9 h-9 rounded-full bg-white/15 flex items-center justify-center shrink-0">
+                      <Play className="w-4 h-4 fill-current" />
                     </span>
                   </button>
 
-                  {/* Card 2: Quick Training Challenge (5 unique questions, or available < 5) */}
-                  {quickChallengeAvailableCount > 0 && (
-                    <button
-                      type="button"
-                      onClick={startQuickChallenge}
-                      className="text-right bg-white border border-[#0F5C4D]/25 hover:border-[#0F5C4D] hover:bg-[#0F5C4D]/[0.03] rounded-2xl p-3.5 sm:p-4 transition-all flex items-center justify-between gap-2.5"
-                    >
-                      <div className="space-y-0.5 min-w-0">
-                        <div className="text-xs sm:text-sm font-extrabold text-[#141413]">
+                  <div className="flex items-stretch gap-2 lg:max-w-lg">
+                    {quickChallengeAvailableCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={startQuickChallenge}
+                        className="flex-1 min-w-0 bg-white border border-[#E5E3DC] hover:border-[#0F5C4D]/50 hover:shadow-[0_2px_8px_rgba(20,20,19,0.06)] rounded-2xl px-2 py-2.5 transition-all flex flex-col items-center gap-1"
+                      >
+                        <span className="w-8 h-8 rounded-xl bg-[#0F5C4D]/10 text-[#0F5C4D] flex items-center justify-center">
+                          <Shuffle className="w-4 h-4" />
+                        </span>
+                        <span className="text-[11px] font-extrabold text-[#141413] whitespace-nowrap">
                           تحدي سريع
-                        </div>
-                        <div className="text-[11px] text-[#0F5C4D] font-bold">
+                        </span>
+                        <span className="text-[10px] font-bold text-[#8E8B82] font-mono-num whitespace-nowrap">
                           {quickChallengeAvailableCount >= QUICK_CHALLENGE_SIZE
-                            ? `${QUICK_CHALLENGE_SIZE} أسئلة متنوعة`
-                            : quickChallengeAvailableCount === 1
-                            ? 'سؤال واحد متاح'
-                            : quickChallengeAvailableCount === 2
-                            ? 'سؤالان متاحان'
-                            : `${quickChallengeAvailableCount} أسئلة متاحة`}
-                        </div>
-                      </div>
-                      <span className="w-9 h-9 rounded-xl bg-[#0F5C4D]/10 text-[#0F5C4D] flex items-center justify-center shrink-0">
-                        <Shuffle className="w-4 h-4" />
-                      </span>
-                    </button>
-                  )}
+                            ? `${QUICK_CHALLENGE_SIZE} أسئلة`
+                            : `${quickChallengeAvailableCount} أسئلة`}
+                        </span>
+                      </button>
+                    )}
 
-                  {/* Card 3: Personal Mistakes Bank */}
-                  {savedMistakesForSubject.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={startMistakesBankQuiz}
-                      className="text-right bg-amber-50 border border-amber-300 hover:bg-amber-100/80 rounded-2xl p-3.5 sm:p-4 transition-all flex items-center justify-between gap-2.5"
-                    >
-                      <div className="space-y-0.5 min-w-0">
-                        <div className="text-xs sm:text-sm font-extrabold text-amber-950">
+                    {savedMistakesForSubject.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={startMistakesBankQuiz}
+                        className="flex-1 min-w-0 bg-amber-50 border border-amber-300 hover:bg-amber-100/70 rounded-2xl px-2 py-2.5 transition-all flex flex-col items-center gap-1"
+                      >
+                        <span className="w-8 h-8 rounded-xl bg-amber-200/70 text-amber-900 flex items-center justify-center">
+                          <Target className="w-4 h-4" />
+                        </span>
+                        <span className="text-[11px] font-extrabold text-amber-950 whitespace-nowrap">
                           تحدي أخطائي
-                        </div>
-                        <div className="text-[11px] text-amber-800 font-bold font-mono-num">
-                          {savedMistakesForSubject.length}{' '}
-                          {savedMistakesForSubject.length === 1 ? 'سؤال للمراجعة' : 'أسئلة للمراجعة'}
-                        </div>
-                      </div>
-                      <span className="w-9 h-9 rounded-xl bg-amber-200/70 text-amber-900 flex items-center justify-center shrink-0">
-                        <Target className="w-4 h-4" />
-                      </span>
-                    </button>
-                  )}
+                        </span>
+                        <span className="text-[10px] font-bold text-amber-800 font-mono-num whitespace-nowrap">
+                          {savedMistakesForSubject.length} سؤال
+                        </span>
+                      </button>
+                    )}
 
-                  {/* Card 4: Custom Multi-Lesson Selection */}
-                  {matchingLessons.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => setSelectionMode(true)}
-                      className="text-right bg-white border border-[#E5E3DC] hover:border-[#0F5C4D] hover:bg-[#FAF9F6] rounded-2xl p-3.5 sm:p-4 transition-all flex items-center justify-between gap-2.5"
-                    >
-                      <div className="space-y-0.5 min-w-0">
-                        <div className="text-xs sm:text-sm font-extrabold text-[#141413]">
+                    {matchingLessons.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectionMode(true)}
+                        className="flex-1 min-w-0 bg-white border border-[#E5E3DC] hover:border-[#0F5C4D]/50 hover:shadow-[0_2px_8px_rgba(20,20,19,0.06)] rounded-2xl px-2 py-2.5 transition-all flex flex-col items-center gap-1"
+                      >
+                        <span className="w-8 h-8 rounded-xl bg-[#F2EFE9] text-[#5C5A54] flex items-center justify-center">
+                          <ListChecks className="w-4 h-4" />
+                        </span>
+                        <span className="text-[11px] font-extrabold text-[#141413] whitespace-nowrap">
                           اختيار دروس
-                        </div>
-                        <div className="text-[11px] text-[#5C5A54] font-semibold">
-                          حدّد ما تريد
-                        </div>
-                      </div>
-                      <span className="w-9 h-9 rounded-xl bg-[#FAF9F6] border border-[#E5E3DC] text-[#5C5A54] flex items-center justify-center shrink-0">
-                        <ListChecks className="w-4 h-4" />
-                      </span>
-                    </button>
-                  )}
+                        </span>
+                        <span className="text-[10px] font-bold text-[#8E8B82] whitespace-nowrap">
+                          حدّد الدروس
+                        </span>
+                      </button>
+                    )}
+                  </div>
                 </div>
               )}
 
@@ -1109,8 +1091,8 @@ export function ElectronicQuizSection({
                 const displayUnitTitle =
                   groupedUnits.length === 1 ? `دروس ${subject}` : unit.unitTitle;
                 return (
-                  <div key={`${unit.unitOrder}-${unit.unitTitle}`} className="space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+                  <div key={`${unit.unitOrder}-${unit.unitTitle}`} className="space-y-2">
+                    <div className="flex items-center justify-between gap-2 px-1">
                       {selectionMode ? (
                         <button
                           type="button"
@@ -1133,10 +1115,10 @@ export function ElectronicQuizSection({
                         </button>
                       ) : (
                         <div className="flex items-center gap-2 min-w-0">
-                          <span className="w-7 h-7 rounded-lg bg-[#0F5C4D]/10 text-[#0F5C4D] flex items-center justify-center shrink-0">
-                            <Layers className="w-4 h-4" />
+                          <span className="w-6 h-6 rounded-lg bg-[#0F5C4D]/10 text-[#0F5C4D] flex items-center justify-center shrink-0">
+                            <Layers className="w-3.5 h-3.5" />
                           </span>
-                          <h3 className="text-sm sm:text-base font-extrabold text-[#141413] truncate">
+                          <h3 className="text-[12.5px] sm:text-sm font-extrabold text-[#4A4842] truncate">
                             {displayUnitTitle}
                           </h3>
                         </div>
@@ -1147,13 +1129,13 @@ export function ElectronicQuizSection({
                           <button
                             type="button"
                             onClick={() => startUnitExam(unit)}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-[#0F5C4D]/30 hover:bg-[#0F5C4D] hover:text-white text-[#0F5C4D] text-xs font-extrabold rounded-xl transition-colors whitespace-nowrap"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 bg-white border border-[#0F5C4D]/30 hover:bg-[#0F5C4D] hover:text-white text-[#0F5C4D] text-[11px] font-extrabold rounded-lg transition-colors whitespace-nowrap"
                           >
                             <ClipboardCheck className="w-3.5 h-3.5" />
                             <span>اختبار الوحدة</span>
                           </button>
                         )}
-                        <span className="text-[11px] font-bold text-[#5C5A54] font-mono-num">
+                        <span className="text-[10px] font-bold text-[#8E8B82] font-mono-num">
                           {unit.lessons.length}{' '}
                           {unit.lessons.length === 1
                             ? 'درس'
@@ -1164,7 +1146,13 @@ export function ElectronicQuizSection({
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3">
+                    <div
+                      className={
+                        selectionMode
+                          ? 'grid grid-cols-2 sm:grid-cols-3 gap-2'
+                          : 'grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-1.5 sm:gap-2.5'
+                      }
+                    >
                       {unit.lessons.map((lesson) => {
                         const record = progressMap[lesson.id];
                         const isMastered = Boolean(record && record.bestPct >= 70);
@@ -1177,27 +1165,28 @@ export function ElectronicQuizSection({
                               type="button"
                               aria-pressed={isChecked}
                               onClick={() => toggleLessonSelected(lesson.id)}
-                              className={`text-right rounded-2xl border-2 p-4 transition-all flex items-center gap-3 ${
+                              className={`text-right rounded-2xl border-2 p-2.5 transition-all flex flex-col items-start gap-1.5 ${
                                 isChecked
                                   ? 'bg-[#0F5C4D]/[0.07] border-[#0F5C4D] shadow-xs'
                                   : 'bg-white border-[#E5E3DC] hover:border-[#0F5C4D]/50'
                               }`}
                             >
                               <span
-                                className={`w-7 h-7 rounded-full border-2 flex items-center justify-center shrink-0 transition-colors ${
+                                className={`w-6 h-6 rounded-full border-2 flex items-center justify-center shrink-0 transition-colors ${
                                   isChecked
                                     ? 'bg-[#0F5C4D] border-[#0F5C4D] text-white'
                                     : 'bg-white border-[#D5D2C8]'
                                 }`}
                               >
-                                {isChecked && <Check className="w-4 h-4 stroke-[3]" />}
+                                {isChecked && <Check className="w-3.5 h-3.5 stroke-[3]" />}
                               </span>
-                              <div className="min-w-0 flex-1 space-y-0.5">
-                                <div className="text-sm font-extrabold text-[#141413] leading-snug">
+                              <div className="min-w-0 w-full space-y-0.5">
+                                <div className="text-[12px] font-extrabold text-[#141413] leading-snug line-clamp-2">
                                   {lesson.lessonTitle}
                                 </div>
-                                <div className="text-[11px] font-semibold text-[#5C5A54] font-mono-num">
-                                  الدرس {lesson.lessonOrder} · {lesson.questionCount} سؤال
+                                <div className="text-[10px] font-semibold text-[#8E8B82] font-mono-num">
+                                  الدرس {lesson.lessonOrder} · 
+                                  {lesson.questionCount} سؤال
                                 </div>
                               </div>
                             </button>
@@ -1207,88 +1196,78 @@ export function ElectronicQuizSection({
                         return (
                           <div
                             key={lesson.id}
-                            className={`relative overflow-hidden rounded-2xl border bg-white transition-all hover:shadow-sm ${
-                              isMastered
-                                ? 'border-[#0F5C4D]/35 hover:border-[#0F5C4D]'
-                                : 'border-[#E5E3DC] hover:border-[#0F5C4D]/55'
-                            }`}
+                            className="relative bg-white border border-[#E5E3DC] rounded-2xl overflow-hidden hover:border-[#0F5C4D]/45 hover:shadow-[0_4px_14px_rgba(20,20,19,0.07)] transition-all min-h-[122px] sm:min-h-[132px]"
                           >
-                            <div className="p-3.5 sm:p-4 flex items-center justify-between gap-2.5">
-                              <button
-                                type="button"
-                                onClick={() => startLessonQuiz(lesson)}
-                                className="flex items-center gap-3 min-w-0 flex-1 text-right"
+                            <button
+                              type="button"
+                              onClick={() => startLessonQuiz(lesson)}
+                              aria-label={`ابدأ ${lesson.lessonTitle}`}
+                              className="w-full h-full text-right p-2 flex flex-col gap-1"
+                            >
+                              <span
+                                className={`w-6 h-6 rounded-md flex items-center justify-center shrink-0 font-mono-num font-extrabold text-[10px] ${
+                                  isMastered
+                                    ? 'bg-[#0F5C4D] text-white'
+                                    : record
+                                    ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                                    : 'bg-[#FAF9F6] text-[#5C5A54] border border-[#E5E3DC]'
+                                }`}
                               >
-                                <span
-                                  className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 font-mono-num font-extrabold text-sm transition-colors ${
-                                    isMastered
-                                      ? 'bg-[#0F5C4D] text-white'
-                                      : record
-                                      ? 'bg-amber-100 text-amber-800 border border-amber-200'
-                                      : 'bg-[#FAF9F6] text-[#0F5C4D] border border-[#E5E3DC]'
-                                  }`}
-                                >
-                                  {isMastered ? (
-                                    <CheckCircle2 className="w-5 h-5" />
-                                  ) : (
-                                    String(lesson.lessonOrder).padStart(2, '0')
+                                {isMastered ? (
+                                  <CheckCircle2 className="w-3 h-3" />
+                                ) : (
+                                  String(lesson.lessonOrder).padStart(2, '0')
+                                )}
+                              </span>
+
+                              <span className="flex-1 flex items-center">
+                                <span className="text-[11.5px] font-extrabold text-[#141413] leading-snug line-clamp-2">
+                                  {lesson.lessonTitle}
+                                </span>
+                              </span>
+
+                              <span className="mt-auto flex items-center justify-between gap-1">
+                                <span className="text-[10px] font-bold text-[#8E8B82] font-mono-num">
+                                  {lesson.questionCount} سؤال
+                                  {record && (
+                                    <span
+                                      className={
+                                        isMastered ? ' text-[#0F5C4D]' : ' text-amber-700'
+                                      }
+                                    >
+                                      {' · '}
+                                      {record.bestPct}%
+                                    </span>
                                   )}
                                 </span>
+                                <span className="w-6 h-6 rounded-full bg-[#0F5C4D] text-white flex items-center justify-center shrink-0">
+                                  <Play className="w-2.5 h-2.5 fill-current" />
+                                </span>
+                              </span>
+                            </button>
 
-                                <div className="min-w-0 flex-1 space-y-1">
-                                  <div className="text-xs sm:text-sm font-extrabold text-[#141413] leading-snug line-clamp-2">
-                                    {lesson.lessonTitle}
-                                  </div>
-                                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-semibold text-[#5C5A54] font-mono-num">
-                                    <span>{lesson.questionCount} سؤال</span>
-                                    {record && (
-                                      <span
-                                        className={
-                                          isMastered
-                                            ? 'text-[#0F5C4D] font-extrabold'
-                                            : 'text-amber-700 font-extrabold'
-                                        }
-                                      >
-                                        · أفضل {record.bestPct}%
-                                      </span>
-                                    )}
-                                  </div>
-                                </div>
-                              </button>
-
-                              <div className="flex items-center gap-1.5 shrink-0">
-                                {!isUsingDemo && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleCopyQuizLink(lesson.id)}
-                                    title="نسخ رابط الدرس"
-                                    aria-label="نسخ رابط الدرس"
-                                    className={`w-9 h-9 rounded-xl border inline-flex items-center justify-center transition-colors ${
-                                      copiedQuizId === lesson.id
-                                        ? 'bg-[#0F5C4D]/10 border-[#0F5C4D]/35 text-[#0F5C4D]'
-                                        : 'bg-[#FAF9F6] border-[#E5E3DC] text-[#5C5A54] hover:text-[#141413]'
-                                    }`}
-                                  >
-                                    {copiedQuizId === lesson.id ? (
-                                      <Check className="w-4 h-4" />
-                                    ) : (
-                                      <Link2 className="w-4 h-4" />
-                                    )}
-                                  </button>
+                            {!isUsingDemo && (
+                              <button
+                                type="button"
+                                onClick={() => handleCopyQuizLink(lesson.id)}
+                                title="نسخ رابط الدرس"
+                                aria-label="نسخ رابط الدرس"
+                                className={`absolute top-1.5 left-1.5 z-10 w-5 h-5 rounded border inline-flex items-center justify-center transition-colors ${
+                                  copiedQuizId === lesson.id
+                                    ? 'bg-[#0F5C4D]/10 border-[#0F5C4D]/35 text-[#0F5C4D]'
+                                    : 'bg-white/95 border-[#E5E3DC] text-[#8E8B82] hover:text-[#141413]'
+                                }`}
+                              >
+                                {copiedQuizId === lesson.id ? (
+                                  <Check className="w-2.5 h-2.5" />
+                                ) : (
+                                  <Link2 className="w-2.5 h-2.5" />
                                 )}
-                                <button
-                                  type="button"
-                                  onClick={() => startLessonQuiz(lesson)}
-                                  aria-label={`ابدأ ${lesson.lessonTitle}`}
-                                  className="w-10 h-10 rounded-xl bg-[#0F5C4D] hover:bg-[#0A4237] text-white inline-flex items-center justify-center transition-colors shadow-xs"
-                                >
-                                  <Play className="w-4 h-4 fill-current" />
-                                </button>
-                              </div>
-                            </div>
+                              </button>
+                            )}
 
                             {record && (
-                              <div className="w-full h-1 bg-[#F2EFE9]">
+                              <div className="absolute bottom-0 inset-x-0 h-[2px] bg-[#F2EFE9]">
                                 <div
                                   className={`h-full transition-all duration-300 ${
                                     isMastered ? 'bg-[#0F5C4D]' : 'bg-amber-500'
@@ -1397,4 +1376,4 @@ export function ElectronicQuizSection({
       )}
     </section>
   );
-}
+      }

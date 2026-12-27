@@ -12,6 +12,7 @@ import {
   MessageCircle,
   Play,
   RotateCcw,
+  Target,
   Timer,
   User,
   Volume2,
@@ -574,10 +575,11 @@ export function QuizExamModal({
               <button
                 type="button"
                 onClick={onClose}
-                className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] hover:border-[#0F5C4D] hover:bg-[#0F5C4D]/[0.05] text-[#141413] text-xs font-bold rounded-lg transition-colors duration-150 shrink-0"
+                aria-label="خروج من الاختبار"
+                title="خروج"
+                className="w-10 h-10 inline-flex items-center justify-center bg-white border border-[#E5E3DC] hover:border-[#0F5C4D] hover:bg-[#0F5C4D]/[0.05] text-[#141413] rounded-full transition-colors duration-150 shrink-0"
               >
-                <X className="w-3.5 h-3.5 text-[#0F5C4D]" />
-                <span>خروج</span>
+                <X className="w-4 h-4 text-[#0F5C4D]" />
               </button>
 
               <div className="min-w-0 text-center flex flex-col items-center">
@@ -612,7 +614,7 @@ export function QuizExamModal({
                   )}
                 </button>
                 <div
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold tabular-nums text-[#3C3A36] pl-0.5"
+                  className="inline-flex items-center gap-1.5 text-xs font-bold tabular-nums text-[#3C3A36] px-2.5 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] rounded-full"
                   aria-label="الوقت المنقضي"
                 >
                   <Clock className="w-3.5 h-3.5 text-[#0F5C4D]" />
@@ -652,8 +654,8 @@ export function QuizExamModal({
                           type="button"
                           onClick={() => setCurrentIdx(idx)}
                           aria-label={`الانتقال إلى السؤال ${idx + 1}`}
-                          className={`h-1.5 flex-1 rounded-[2px] transition-colors duration-150 hover:opacity-80 cursor-pointer ${segCls} ${
-                            isCurrent ? 'ring-1 ring-[#07332A]/30' : ''
+                          className={`h-2 flex-1 rounded-full transition-all duration-150 hover:opacity-80 cursor-pointer ${segCls} ${
+                            isCurrent ? 'ring-2 ring-[#07332A]/25 ring-offset-1 ring-offset-white' : ''
                           }`}
                         />
                       );
@@ -661,17 +663,17 @@ export function QuizExamModal({
                     return (
                       <span
                         key={idx}
-                        className={`h-1.5 flex-1 rounded-[2px] transition-colors duration-150 ${segCls} ${
-                          isCurrent ? 'ring-1 ring-[#B78628]/40' : ''
+                        className={`h-2 flex-1 rounded-full transition-all duration-150 ${segCls} ${
+                          isCurrent ? 'ring-2 ring-[#B78628]/35 ring-offset-1 ring-offset-white' : ''
                         }`}
                       />
                     );
                   })}
                 </div>
               ) : (
-                <div className="w-full h-1.5 bg-[#E9E6DE] rounded-[2px] overflow-hidden">
+                <div className="w-full h-2 bg-[#E9E6DE] rounded-full overflow-hidden">
                   <div
-                    className="h-full bg-[#0F5C4D] rounded-[2px] transition-all duration-200"
+                    className="h-full bg-[#0F5C4D] rounded-full transition-all duration-200"
                     style={{ width: `${((currentIdx + 1) / questions.length) * 100}%` }}
                   />
                 </div>
@@ -682,7 +684,7 @@ export function QuizExamModal({
           <main className="flex-1 overflow-y-auto px-3.5 sm:px-6 py-5 sm:py-10">
             <div className="max-w-[740px] mx-auto">
               {/* Single-elevation editorial exam sheet card */}
-              <article className="bg-white border border-[#E5E3DC] rounded-2xl sm:rounded-[22px] shadow-[0_8px_30px_rgba(7,51,42,0.045)] p-5 sm:p-9 space-y-6 sm:space-y-7">
+              <article className="relative overflow-hidden bg-white border border-[#E5E3DC] border-t-[3px] border-t-[#0F5C4D] rounded-2xl sm:rounded-[22px] shadow-[0_10px_34px_rgba(7,51,42,0.06)] p-5 sm:p-9 space-y-6 sm:space-y-7">
                 {/* Quiet unboxed metadata header row */}
                 <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 pb-4 border-b border-[#ECE9E2]">
                   <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs">
@@ -736,7 +738,7 @@ export function QuizExamModal({
                 </div>
 
                 {/* Question Prompt — crisp editorial display scale */}
-                <h2 className="text-[19px] sm:text-[24px] font-bold text-[#141413] leading-[1.78] tracking-[-0.01em] [text-wrap:balance]">
+                <h2 className="text-[20px] sm:text-[26px] font-extrabold text-[#141413] leading-[1.72] tracking-[-0.01em] [text-wrap:balance]">
                   {currentQuestion.prompt}
                 </h2>
 
@@ -791,13 +793,13 @@ export function QuizExamModal({
                         aria-checked={isChosen}
                         disabled={showInstant}
                         onClick={() => selectOption(idx)}
-                        className={`w-full min-h-[58px] text-right px-3.5 sm:px-4 py-3 rounded-xl border text-[15px] sm:text-base font-semibold transition-colors transition-shadow duration-150 flex items-center justify-between gap-3 ${
-                          showInstant ? 'cursor-default' : 'cursor-pointer'
+                        className={`w-full min-h-[64px] text-right px-4 py-3.5 rounded-2xl border text-[15px] sm:text-base font-semibold transition-all duration-150 flex items-center justify-between gap-3 ${
+                          showInstant ? 'cursor-default' : 'cursor-pointer hover:-translate-y-px hover:shadow-[0_6px_18px_rgba(7,51,42,0.08)]'
                         } ${cardCls}`}
                       >
                         <div className="flex items-center gap-3 min-w-0">
                           <span
-                            className={`w-8 h-8 sm:w-9 sm:h-9 rounded-lg text-[13px] font-extrabold flex items-center justify-center shrink-0 transition-colors duration-150 ${tileCls}`}
+                            className={`w-9 h-9 rounded-full text-[13px] font-extrabold flex items-center justify-center shrink-0 transition-colors duration-150 ${tileCls}`}
                           >
                             {OPTION_LETTERS[idx] || idx + 1}
                           </span>
@@ -977,16 +979,48 @@ export function QuizExamModal({
                   </div>
                 )}
 
-                <div className="space-y-1">
-                  <div
-                    className={`text-4xl sm:text-5xl font-extrabold font-mono-num ${
-                      summary.pct >= PASS_THRESHOLD_PCT
-                        ? 'text-[#F6DF9A]'
-                        : 'text-amber-700'
-                    }`}
-                  >
-                    {summary.pct}%
+                <div className="space-y-2">
+                  <div className="relative w-[124px] h-[124px] mx-auto">
+                    <svg viewBox="0 0 120 120" className="w-[124px] h-[124px] -rotate-90" aria-hidden="true">
+                      <circle
+                        cx="60"
+                        cy="60"
+                        r="52"
+                        fill="none"
+                        strokeWidth="9"
+                        stroke="currentColor"
+                        className={summary.pct >= PASS_THRESHOLD_PCT ? 'text-white/15' : 'text-[#EDEAE3]'}
+                      />
+                      <circle
+                        cx="60"
+                        cy="60"
+                        r="52"
+                        fill="none"
+                        strokeWidth="9"
+                        strokeLinecap="round"
+                        stroke="currentColor"
+                        strokeDasharray={`${(summary.pct / 100) * 326.73} 326.73`}
+                        className={summary.pct >= PASS_THRESHOLD_PCT ? 'text-[#F6DF9A]' : 'text-amber-600'}
+                      />
+                    </svg>
+                    <div className="absolute inset-0 flex flex-col items-center justify-center leading-none">
+                      <span
+                        className={`text-[34px] font-extrabold font-mono-num ${
+                          summary.pct >= PASS_THRESHOLD_PCT ? 'text-[#F6DF9A]' : 'text-amber-700'
+                        }`}
+                      >
+                        {summary.pct}%
+                      </span>
+                      <span
+                        className={`mt-1 text-[10px] font-bold tracking-wide ${
+                          summary.pct >= PASS_THRESHOLD_PCT ? 'text-white/70' : 'text-[#86837C]'
+                        }`}
+                      >
+                        النتيجة
+                      </span>
+                    </div>
                   </div>
+
                   <div
                     className={`text-sm sm:text-base font-extrabold ${
                       summary.pct >= PASS_THRESHOLD_PCT ? 'text-white' : 'text-[#141413]'
@@ -1002,6 +1036,38 @@ export function QuizExamModal({
                   >
                     {session.subject} · {session.grade} · {formatDurationArabic(finalSeconds)}
                   </div>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2 pt-1">
+                  {[
+                    { label: 'صحيحة', value: summary.correct },
+                    { label: 'خاطئة', value: summary.wrongQuestions.length },
+                    { label: 'بدون إجابة', value: Math.max(0, questions.length - answeredCount) },
+                  ].map((stat) => (
+                    <div
+                      key={stat.label}
+                      className={`rounded-xl border px-2 py-2 ${
+                        summary.pct >= PASS_THRESHOLD_PCT
+                          ? 'bg-white/10 border-white/15'
+                          : 'bg-[#FAF9F6] border-[#E5E3DC]'
+                      }`}
+                    >
+                      <div
+                        className={`text-lg font-extrabold font-mono-num leading-none ${
+                          summary.pct >= PASS_THRESHOLD_PCT ? 'text-white' : 'text-[#141413]'
+                        }`}
+                      >
+                        {stat.value}
+                      </div>
+                      <div
+                        className={`mt-1 text-[10px] font-bold ${
+                          summary.pct >= PASS_THRESHOLD_PCT ? 'text-white/65' : 'text-[#6B6861]'
+                        }`}
+                      >
+                        {stat.label}
+                      </div>
+                    </div>
+                  ))}
                 </div>
 
                 {session.isQuickChallenge && (
@@ -1117,6 +1183,25 @@ export function QuizExamModal({
               {/* Tab 1: Report Summary */}
               {reportTab === 'summary' && (
                 <div className="space-y-4">
+                  {summary.weakSkills.length > 0 && (
+                    <div className="bg-white border border-[#E5E3DC] rounded-2xl p-4 space-y-2.5">
+                      <h4 className="text-xs sm:text-sm font-extrabold text-[#141413] flex items-center gap-2">
+                        <Target className="w-4 h-4 text-[#0F5C4D]" />
+                        <span>مهارات تحتاج تركيزًا أكبر</span>
+                      </h4>
+                      <div className="flex flex-wrap gap-2">
+                        {summary.weakSkills.slice(0, 6).map((s) => (
+                          <span
+                            key={s.skill}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#0F5C4D]/[0.06] border border-[#0F5C4D]/15 text-[11px] sm:text-xs font-bold text-[#0A4237]"
+                          >
+                            <span>{s.skill}</span>
+                            <span className="text-[#0F5C4D]/70 font-mono-num">{s.count}</span>
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                   {/* Unpassed Lessons Review Alert (skip for Quick Challenge sample) */}
                   {!session.isQuickChallenge && summary.failedLessons.length > 0 && (
                     <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 space-y-3">
