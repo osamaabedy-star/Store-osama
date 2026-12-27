@@ -1,0 +1,18 @@
+{
+ "schemaVersion": 1,
+ "entries": [
+  {
+   "id": "science-grade6-term1-v1",
+   "title": "بنك أسئلة العلوم — الصف السادس الابتدائي — الفصل الأول",
+   "subject": "العلوم",
+   "grade": "الصف السادس الابتدائي",
+   "semester": "الفصل الأول",
+   "track": "تدريب",
+   "version": "v1",
+   "status": "منشور",
+   "readyForImport": false,
+   "visibleToStudents": true,
+   "file": "/quiz/science-grade6-term1-v1.json"
+  }
+ ]
+}
