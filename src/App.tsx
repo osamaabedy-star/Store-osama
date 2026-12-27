@@ -840,6 +840,9 @@ function StorefrontApp() {
   useEffect(() => {
     if (viewMode !== 'store') return;
 
+    // Safety net: never leave the quiz section gated on the settings listener.
+    const quizReadyTimer = window.setTimeout(() => setQuizSettingsReady(true), 4000);
+
     const unsubSettings = onSnapshot(
       doc(db, 'storeSettings', 'main'),
       { includeMetadataChanges: true },
@@ -849,7 +852,10 @@ function StorefrontApp() {
             ...DEFAULT_STORE_SETTINGS,
             ...(settingsSnap.data() as Partial<StoreSettings>),
           });
-          if (!settingsSnap.metadata.fromCache) setQuizSettingsReady(true);
+          // Cached settings are enough to open the quiz section. Waiting for a
+          // server-confirmed snapshot left the section stuck on the checking message
+          // whenever the listener kept serving cache.
+          setQuizSettingsReady(true);
         }
       },
       () => {
@@ -910,6 +916,7 @@ function StorefrontApp() {
     );
 
     return () => {
+      window.clearTimeout(quizReadyTimer);
       unsubSettings();
       unsubNotes();
       unsubBundles();
