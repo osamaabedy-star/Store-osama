@@ -20,7 +20,7 @@ function createFirestoreDb(): Firestore {
       return initializeFirestore(
         app,
         {
-          experimentalAutoDetectLongPolling: true,
+          experimentalForceLongPolling: true,
           localCache: persistentLocalCache({
             tabManager: persistentMultipleTabManager(),
           }),
@@ -31,7 +31,7 @@ function createFirestoreDb(): Firestore {
       try {
         return initializeFirestore(
           app,
-          { experimentalAutoDetectLongPolling: true },
+          { experimentalForceLongPolling: true },
           firebaseConfig.firestoreDatabaseId
         );
       } catch {
