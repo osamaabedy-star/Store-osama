@@ -213,7 +213,27 @@ export function ElectronicQuizSection({
 
   const catalogSource = staticLessons.length > 0 ? staticLessons : lessons;
   const isUsingDemo = !loading && catalogSource.length === 0 && staticLessons.length === 0;
-  const existingCatalog = isUsingDemo ? DEMO_FALLBACK_LESSONS : catalogSource;
+  // The same lesson can arrive from more than one source (a static bank, the dedicated
+  // grade-three reading bank, or Firestore), so keep one card per lesson.
+  const existingCatalog = useMemo(() => {
+    const source = isUsingDemo ? DEMO_FALLBACK_LESSONS : catalogSource;
+    const seen = new Set<string>();
+    const unique: QuizLesson[] = [];
+    source.forEach((lesson) => {
+      const key = [
+        normalizeGradeLabel(lesson.grade),
+        lesson.subject,
+        lesson.semester,
+        lesson.unitOrder,
+        lesson.lessonOrder,
+        lesson.lessonTitle,
+      ].join('|');
+      if (seen.has(key)) return;
+      seen.add(key);
+      unique.push(lesson);
+    });
+    return unique;
+  }, [isUsingDemo, catalogSource]);
 
   const studentStages = useMemo(
     () => EDUCATION_STAGES.filter((s) => s.id !== 'staff'),
@@ -253,9 +273,27 @@ export function ElectronicQuizSection({
   }, [needsGradeThreeReadingBank, gradeThreeReadingBank, gradeThreeReadingAttempt]);
 
   const activeCatalog = useMemo(() => {
-    if (!needsGradeThreeReadingBank || !gradeThreeReadingBank) return existingCatalog;
-    const existingIds = new Set(existingCatalog.map((lesson) => lesson.id));
-    return [...existingCatalog, ...gradeThreeReadingBank.filter((lesson) => !existingIds.has(lesson.id))];
+    const merged = !needsGradeThreeReadingBank || !gradeThreeReadingBank
+      ? existingCatalog
+      : (() => {
+          const existingIds = new Set(existingCatalog.map((lesson) => lesson.id));
+          return [...existingCatalog, ...gradeThreeReadingBank.filter((lesson) => !existingIds.has(lesson.id))];
+        })();
+    // One card per lesson even when the same lesson arrives from two sources.
+    const seen = new Set<string>();
+    return merged.filter((lesson) => {
+      const key = [
+        normalizeGradeLabel(lesson.grade),
+        lesson.subject,
+        lesson.semester,
+        lesson.unitOrder,
+        lesson.lessonOrder,
+        lesson.lessonTitle,
+      ].join('|');
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
   }, [existingCatalog, gradeThreeReadingBank, needsGradeThreeReadingBank]);
 
   const [didInitFromLive, setDidInitFromLive] = useState(false);
@@ -1464,4 +1502,4 @@ export function ElectronicQuizSection({
       )}
     </section>
   );
-      }
+}
