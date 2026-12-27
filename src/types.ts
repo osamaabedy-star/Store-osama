@@ -332,9 +332,9 @@ export interface SpeedReadingLesson {
 }
 
 export const DEFAULT_STORE_SETTINGS: StoreSettings = {
-  storeName: 'متجر أستاذ أسامة إبراهيم',
+  storeName: 'مكتبة أسامة إبراهيم',
   tagline: 'مذكرات وملخصات',
-  tiktokHandle: '@notes_academy',
+  tiktokHandle: '@osam.ibrahem',
   whatsappNumber: '966541334071',
   currency: 'ر.س',
   transferTitle: 'واتساب مباشر',
@@ -349,20 +349,19 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   closedSemesters: [],
   closedSubjects: [],
   bundlePromoMode: 'tiered',
-  tier2Percent: 15,
-  tier3Percent: 30,
-  tier4Percent: 40,
-  flatBundlePercent: 30,
-  fullGradeBundlePercent: 35,
-  promoBannerEnabled: true,
-  promoBannerText:
-    'عروض الباقات: خصم يصل إلى 40% عند طلب أكثر من مذكرة\nخصم خاص عند شراء باقة الصف الكامل\nتمت إضافة ملخصات ومراجعات جديدة — تصفحها الآن',
+  tier2Percent: 0,
+  tier3Percent: 0,
+  tier4Percent: 0,
+  flatBundlePercent: 0,
+  fullGradeBundlePercent: 0,
+  promoBannerEnabled: false,
+  promoBannerText: '',
   promoBannerStyle: 'emerald',
   hiddenAutoBundleGrades: [],
   appIconUrl: '',
   isQuizClosed: false,
   closedQuizMessage: 'قسم الأسئلة الإلكترونية مغلق حالياً للتجهيز، نعود قريباً.',
-  isSpeedReadingClosed: false,
+  isSpeedReadingClosed: true,
   closedSpeedReadingMessage: 'قسم القراءة السريعة مغلق حالياً للتجهيز، نعود قريباً.',
 };
 
