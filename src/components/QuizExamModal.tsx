@@ -36,6 +36,7 @@ import {
 } from '../lib/studentProgress';
 import { MasteryCertificateCard } from './MasteryCertificateCard';
 import { RelatedNoteCard } from './RelatedNoteCard';
+import { MathText } from './MathText';
 import { ShareReportBox } from './ShareReportBox';
 
 export interface TaggedQuizQuestion extends QuizQuestion {
@@ -739,7 +740,7 @@ export function QuizExamModal({
 
                 {/* Question Prompt — crisp editorial display scale */}
                 <h2 className="text-[20px] sm:text-[26px] font-extrabold text-[#141413] leading-[1.72] tracking-[-0.01em] [text-wrap:balance]">
-                  {currentQuestion.prompt}
+                  <MathText text={currentQuestion.prompt} />
                 </h2>
 
                 {/* Smart Responsive Answer Options */}
@@ -803,7 +804,7 @@ export function QuizExamModal({
                           >
                             {OPTION_LETTERS[idx] || idx + 1}
                           </span>
-                          <span className="leading-[1.55] break-words">{opt}</span>
+                          <span className="leading-[1.55] break-words"><MathText text={opt} /></span>
                         </div>
 
                         {showInstant && isCorrectOpt ? (
@@ -859,7 +860,7 @@ export function QuizExamModal({
                     {currentQuestion.explanation && (
                       <p className="text-[#2C2B28] pr-6 pt-1 border-t border-black/[0.06]">
                         <span className="font-bold text-[#0F5C4D]">الشرح: </span>
-                        {currentQuestion.explanation}
+                        <MathText text={currentQuestion.explanation} />
                       </p>
                     )}
                   </div>
@@ -1491,7 +1492,7 @@ export function QuizExamModal({
                           </div>
 
                           <p className="text-[15px] sm:text-base font-bold text-[#141413] leading-[1.7]">
-                            {q.prompt}
+                            <MathText text={q.prompt} />
                           </p>
 
                           {isCorrect ? (
@@ -1534,7 +1535,7 @@ export function QuizExamModal({
                           {q.explanation && (
                             <p className="text-xs sm:text-[13px] text-[#4E4C47] leading-[1.75] pt-2.5 border-t border-[#F2EFE9]">
                               <span className="font-bold text-[#0F5C4D]">الشرح: </span>
-                              {q.explanation}
+                              <MathText text={q.explanation} />
                             </p>
                           )}
                         </article>
