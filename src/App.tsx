@@ -1684,7 +1684,6 @@ function StorefrontApp() {
             (settings.promoBannerText || '').trim().length > 0 &&
             dismissedPromoText !== (settings.promoBannerText || '').trim() && (
               <PromoMarqueeBanner
-                sticky
                 text={settings.promoBannerText || ''}
                 bannerStyle={settings.promoBannerStyle}
                 onDismiss={() => {
