@@ -568,6 +568,14 @@ export function QuizAdminTab({ user, onQuizLessonsChanged }: QuizAdminTabProps) 
 
   return (
     <div className="space-y-4">
+      <div className="flex items-start gap-2.5 bg-[#B45309]/[0.07] border border-[#B45309]/30 rounded-xl px-4 py-3">
+        <AlertTriangle className="w-4 h-4 text-[#92400E] shrink-0 mt-0.5" />
+        <p className="text-[11px] sm:text-xs font-semibold text-[#92400E] leading-relaxed">
+          أسئلة الطلاب تُقرأ الآن من ملفات ثابتة داخل المتجر، فما يتغيّر هنا ما يوصل للطلاب
+          مباشرة. أي تعديل ينحفظ هنا للمراجعة فقط، ويُنشر للطلاب بملف جديد.
+        </p>
+      </div>
+
       {/* Sub-tab Switcher: Electronic Quizzes vs Speed Reading */}
       <div className="inline-flex items-center gap-1 p-1 bg-[#F2EFE9] border border-[#E5E3DC] rounded-xl">
         <button
