@@ -8,11 +8,14 @@ export const isGradeThreeReadingLessonId = (id: string) => id.startsWith(LESSON_
 
 export function parseGradeThreeReading(raw: string) {
   const result = parseQuizJsonInput(raw);
+  // The bank grows over time (it now holds ten questions per lesson), so validate the
+  // shape that matters - grade, subject, semester and that every lesson has questions -
+  // instead of pinning the old lesson and question counts.
   if (
-    result.errors.length || result.unitCount !== 4 || result.lessons.length !== 8 ||
-    result.totalQuestions !== 40 || result.lessons.some((lesson) =>
+    result.errors.length || result.lessons.length === 0 ||
+    result.lessons.some((lesson) =>
       lesson.grade !== 'الصف الثالث الابتدائي' || lesson.subject !== 'لغتي' ||
-      lesson.semester !== 'first' || lesson.questions.length !== 5)
+      lesson.semester !== 'first' || lesson.questions.length === 0)
   ) throw new Error('Unexpected reading practice file');
   return result.lessons;
 }
