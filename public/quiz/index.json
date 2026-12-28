@@ -104,6 +104,19 @@
       "readyForImport": false,
       "visibleToStudents": true,
       "file": "/quiz/math-grade5-term1-v1.json"
+    },
+    {
+      "id": "science-grade4-term1-v1",
+      "title": "بنك أسئلة العلوم — الصف الرابع الابتدائي — الفصل الأول",
+      "subject": "العلوم",
+      "grade": "الصف الرابع الابتدائي",
+      "semester": "الفصل الأول",
+      "track": "تدريب",
+      "version": "v1",
+      "status": "منشور",
+      "readyForImport": false,
+      "visibleToStudents": true,
+      "file": "/quiz/science-grade4-term1-v1.json"
     }
   ]
 }
