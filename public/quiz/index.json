@@ -65,6 +65,19 @@
       "readyForImport": false,
       "visibleToStudents": true,
       "file": "/quiz/lughati-grade5-term1-v1.json"
+    },
+    {
+      "id": "math-grade2-term1-v1",
+      "title": "بنك أسئلة الرياضيات — الصف الثاني الابتدائي — الفصل الأول",
+      "subject": "الرياضيات",
+      "grade": "الصف الثاني الابتدائي",
+      "semester": "الفصل الأول",
+      "track": "تدريب",
+      "version": "v1",
+      "status": "منشور",
+      "readyForImport": false,
+      "visibleToStudents": true,
+      "file": "/quiz/math-grade2-term1-v1.json"
     }
   ]
 }
