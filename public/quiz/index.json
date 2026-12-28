@@ -208,6 +208,32 @@
       "readyForImport": false,
       "visibleToStudents": true,
       "file": "/quiz/lughati-grade9-term1-v1.json"
+    },
+    {
+      "id": "nafis-skills-grade6-term1-v1",
+      "title": "بنك أسئلة فهم المقروء (نافس) — مهارات القراءة — الصف السادس الابتدائي",
+      "subject": "فهم المقروء (نافس)",
+      "grade": "الصف السادس الابتدائي",
+      "semester": "الفصل الأول",
+      "track": "تدريب",
+      "version": "v1",
+      "status": "منشور",
+      "readyForImport": false,
+      "visibleToStudents": true,
+      "file": "/quiz/nafis-skills-grade6-term1-v1.json"
+    },
+    {
+      "id": "nafis-skills-grade3-term1-v1",
+      "title": "بنك أسئلة فهم المقروء (نافس) — مهارات القراءة — الصف الثالث الابتدائي",
+      "subject": "فهم المقروء (نافس)",
+      "grade": "الصف الثالث الابتدائي",
+      "semester": "الفصل الأول",
+      "track": "تدريب",
+      "version": "v1",
+      "status": "منشور",
+      "readyForImport": false,
+      "visibleToStudents": true,
+      "file": "/quiz/nafis-skills-grade3-term1-v1.json"
     }
   ]
 }
