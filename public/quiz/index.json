@@ -143,6 +143,58 @@
       "readyForImport": false,
       "visibleToStudents": true,
       "file": "/quiz/lughati-grade4-term1-v1.json"
+    },
+    {
+      "id": "lughati-grade1-term1-v1",
+      "title": "بنك أسئلة لغتي — الصف الأول الابتدائي — الفصل الأول",
+      "subject": "لغتي",
+      "grade": "الصف الأول الابتدائي",
+      "semester": "الفصل الأول",
+      "track": "تدريب",
+      "version": "v1",
+      "status": "منشور",
+      "readyForImport": false,
+      "visibleToStudents": true,
+      "file": "/quiz/lughati-grade1-term1-v1.json"
+    },
+    {
+      "id": "lughati-grade2-term1-v1",
+      "title": "بنك أسئلة لغتي — الصف الثاني الابتدائي — الفصل الأول",
+      "subject": "لغتي",
+      "grade": "الصف الثاني الابتدائي",
+      "semester": "الفصل الأول",
+      "track": "تدريب",
+      "version": "v1",
+      "status": "منشور",
+      "readyForImport": false,
+      "visibleToStudents": true,
+      "file": "/quiz/lughati-grade2-term1-v1.json"
+    },
+    {
+      "id": "lughati-grade7-term1-v1",
+      "title": "بنك أسئلة لغتي — الصف الأول المتوسط — الفصل الأول",
+      "subject": "لغتي",
+      "grade": "الصف الأول المتوسط",
+      "semester": "الفصل الأول",
+      "track": "تدريب",
+      "version": "v1",
+      "status": "منشور",
+      "readyForImport": false,
+      "visibleToStudents": true,
+      "file": "/quiz/lughati-grade7-term1-v1.json"
+    },
+    {
+      "id": "lughati-grade8-term1-v1",
+      "title": "بنك أسئلة لغتي — الصف الثاني المتوسط — الفصل الأول",
+      "subject": "لغتي",
+      "grade": "الصف الثاني المتوسط",
+      "semester": "الفصل الأول",
+      "track": "تدريب",
+      "version": "v1",
+      "status": "منشور",
+      "readyForImport": false,
+      "visibleToStudents": true,
+      "file": "/quiz/lughati-grade8-term1-v1.json"
     }
   ]
 }
