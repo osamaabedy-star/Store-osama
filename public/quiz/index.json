@@ -195,6 +195,19 @@
       "readyForImport": false,
       "visibleToStudents": true,
       "file": "/quiz/lughati-grade8-term1-v1.json"
+    },
+    {
+      "id": "lughati-grade9-term1-v1",
+      "title": "بنك أسئلة لغتي — الصف الثالث المتوسط — الفصل الأول",
+      "subject": "لغتي",
+      "grade": "الصف الثالث المتوسط",
+      "semester": "الفصل الأول",
+      "track": "تدريب",
+      "version": "v1",
+      "status": "منشور",
+      "readyForImport": false,
+      "visibleToStudents": true,
+      "file": "/quiz/lughati-grade9-term1-v1.json"
     }
   ]
 }
