@@ -363,8 +363,20 @@ export function ElectronicQuizSection({
     const fromSpeed = speedReadingLessons
       .filter((l) => l.semester === semester && normalizeGradeLabel(l.grade) === grade)
       .map((l) => l.subject);
-    return Array.from(new Set([...DEFAULT_SUBJECTS, ...fromQuiz, ...fromSpeed]));
-  }, [activeCatalog, grade, semester, speedReadingLessons]);
+    // Keep the subject the student picked in the list even when it has no lessons in
+    // this semester, so the picker never silently shows a different subject.
+    return Array.from(new Set([subject, ...DEFAULT_SUBJECTS, ...fromQuiz, ...fromSpeed]));
+  }, [activeCatalog, grade, semester, speedReadingLessons, subject]);
+
+  const otherSemesterLessonCount = useMemo(() => {
+    const other = semester === 'first' ? 'second' : 'first';
+    return activeCatalog.filter(
+      (l) =>
+        l.semester === other &&
+        normalizeGradeLabel(l.grade) === grade &&
+        l.subject === subject
+    ).length;
+  }, [activeCatalog, grade, semester, subject]);
 
   const matchingLessons = useMemo(() => {
     return activeCatalog
@@ -1091,6 +1103,17 @@ export function ElectronicQuizSection({
               <div className="text-sm font-extrabold text-[#141413]">
                 لا توجد دروس مضافة لـ {subject} ({grade}) في {semesterLabel} حتى الآن
               </div>
+              {otherSemesterLessonCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setSemester(semester === 'first' ? 'second' : 'first')}
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-extrabold rounded-xl transition-colors"
+                >
+                  <span>
+                    {otherSemesterLessonCount} درساً لـ {subject} في {semester === 'first' ? 'الفصل الثاني' : 'الفصل الأول'} — افتحها
+                  </span>
+                </button>
+              )}
 
               {availableShortcuts.length > 0 && (
                 <div className="pt-2 space-y-2">
