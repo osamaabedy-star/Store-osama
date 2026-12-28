@@ -63,6 +63,7 @@ import {
   isRecentlyUpdatedNote,
   isSemesterOpen,
   isStageOpen,
+  canonicalSubject,
   isSubjectOpen,
   normalizeGradeLabel,
   SEMESTERS,
@@ -1129,7 +1130,10 @@ function StorefrontApp() {
       if (selectedGrade !== 'الكل' && normalizeGradeLabel(note.grade) !== selectedGrade) {
         return false;
       }
-      if (selectedSubject !== 'الكل' && note.subject.trim() !== selectedSubject) {
+      if (
+        selectedSubject !== 'الكل' &&
+        canonicalSubject(note.subject) !== canonicalSubject(selectedSubject)
+      ) {
         return false;
       }
       return true;
@@ -1276,7 +1280,7 @@ function StorefrontApp() {
   }, [selectedStage, settings]);
 
   const availableSubjects = useMemo(() => {
-    const subjects = new Set<string>(DEFAULT_SUBJECTS);
+    const collected: string[] = [];
     displayedNotes.forEach((note) => {
       const noteSem = note.semester || 'both';
       const matchesSemester =
@@ -1287,11 +1291,22 @@ function StorefrontApp() {
       const matchesGrade =
         selectedGrade === 'الكل' || normalizeGradeLabel(note.grade) === selectedGrade;
       if (matchesSemester && matchesStage && matchesGrade && note.subject.trim()) {
-        subjects.add(note.subject.trim());
+        collected.push(note.subject.trim());
       }
     });
-    return Array.from(subjects);
-  }, [displayedNotes, selectedSemester, selectedStage, selectedGrade]);
+    // One chip per subject however it is spelled, and the chip keeps the spelling the
+    // student is already filtering by so the selection stays visible.
+    const byKey = new Map<string, string>();
+    for (const item of [...collected, ...DEFAULT_SUBJECTS]) {
+      const key = canonicalSubject(item);
+      if (!key) continue;
+      if (byKey.has(key)) continue;
+      byKey.set(key, item);
+    }
+    const selectedKey = selectedSubject === 'الكل' ? '' : canonicalSubject(selectedSubject);
+    if (selectedKey && byKey.has(selectedKey)) byKey.set(selectedKey, selectedSubject);
+    return Array.from(byKey.values());
+  }, [displayedNotes, selectedSemester, selectedStage, selectedGrade, selectedSubject]);
 
   const closedSelectionLabel = useMemo(() => {
     if (selectedSemester !== 'all' && !isSemesterOpen(selectedSemester, settings)) {
@@ -1355,7 +1370,8 @@ function StorefrontApp() {
         const matchesGrade =
           selectedGrade === 'الكل' || normalizeGradeLabel(note.grade) === selectedGrade;
         const matchesSubject =
-          selectedSubject === 'الكل' || note.subject.trim() === selectedSubject;
+          selectedSubject === 'الكل' ||
+          canonicalSubject(note.subject) === canonicalSubject(selectedSubject);
         const matchesSearch =
           !term ||
           note.title.toLowerCase().includes(term) ||
@@ -1916,6 +1932,9 @@ function StorefrontApp() {
                     logoUrl={settings.appIconUrl}
                     initialQuizLessonId={initialUrlFilters.quizId}
                     initialReadingLessonId={initialUrlFilters.readingId}
+                    initialSemester={selectedSemester === 'all' ? undefined : selectedSemester}
+                    initialGrade={selectedGrade === 'الكل' ? undefined : selectedGrade}
+                    initialSubject={selectedSubject === 'الكل' ? undefined : selectedSubject}
                     onOpenNotePreview={handleOpenPreviewNote}
                     onBrowseSubjectNotes={(targetGrade, targetSubject) => {
                       const stageMatch = getStageForGrade(targetGrade);
