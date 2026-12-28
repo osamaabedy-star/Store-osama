@@ -578,6 +578,27 @@ export function ElectronicQuizSection({
     return shufflePerBucket ? shuffleArr(picked) : picked;
   };
 
+  // Comprehensive exam: a fixed number of random questions per lesson, fresh on every
+  // attempt, so the whole-subject test is not just the first few questions of each lesson.
+  const buildRandomPerLessonQuestions = (
+    targetLessons: QuizLesson[],
+    perLesson: number
+  ): TaggedQuizQuestion[] => {
+    const shuffleArr = <T,>(arr: T[]): T[] => {
+      const copy = [...arr];
+      for (let i = copy.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [copy[i], copy[j]] = [copy[j], copy[i]];
+      }
+      return copy;
+    };
+    const picked: TaggedQuizQuestion[] = [];
+    for (const lesson of targetLessons) {
+      picked.push(...shuffleArr(tagLessonQuestions(lesson)).slice(0, perLesson));
+    }
+    return shuffleArr(picked);
+  };
+
   const startQuickChallenge = () => {
     const scopeKey = getQuickChallengeScopeKey(semester, grade, subject);
     const prevPromptKeys = loadPreviousQuickChallengeKeys(scopeKey);
@@ -673,13 +694,16 @@ export function ElectronicQuizSection({
   const startLessonsQuiz = (
     targetLessons: QuizLesson[],
     customTitle?: string,
-    customId?: string
+    customId?: string,
+    options?: { perLesson?: number }
   ) => {
     if (targetLessons.length === 0) return;
     const isSingle = targetLessons.length === 1;
     const combinedQuestions = isSingle
       ? tagLessonQuestions(targetLessons[0]).slice(0, 60)
-      : buildBalancedQuestions(targetLessons, 60);
+      : options?.perLesson
+        ? buildRandomPerLessonQuestions(targetLessons, options.perLesson)
+        : buildBalancedQuestions(targetLessons, 60);
     if (combinedQuestions.length === 0) return;
     const first = targetLessons[0];
     setModalSession({
@@ -1101,7 +1125,7 @@ export function ElectronicQuizSection({
                 <div className="space-y-2">
                   <button
                     type="button"
-                    onClick={() => startLessonsQuiz(matchingLessons)}
+                    onClick={() => startLessonsQuiz(matchingLessons, undefined, undefined, { perLesson: 5 })}
                     className="w-full text-right bg-gradient-to-l from-[#0B4A3E] to-[#0F5C4D] hover:brightness-110 text-white rounded-2xl pr-4 pl-3 py-3 shadow-[0_4px_14px_rgba(15,92,77,0.22)] transition-all flex items-center justify-between gap-3"
                   >
                     <span className="min-w-0">
@@ -1109,7 +1133,13 @@ export function ElectronicQuizSection({
                       <span className="mt-0.5 block text-[11px] text-white/75 font-mono-num">
                         {matchingLessons.length}{' '}
                         {matchingLessons.length === 1 ? 'درس' : 'دروس'} ·{' '}
-                        {Math.min(60, totalMatchingQuestions)} سؤال
+                        {Math.min(
+                          matchingLessons.length === 1
+                            ? 60
+                            : matchingLessons.reduce((sum, l) => sum + Math.min(5, l.questionCount), 0),
+                          totalMatchingQuestions
+                        )}{' '}
+                        سؤال
                       </span>
                     </span>
                     <span className="w-9 h-9 rounded-full bg-white/15 flex items-center justify-center shrink-0">
