@@ -18,6 +18,7 @@ import {
   Target,
 } from 'lucide-react';
 import {
+  canonicalSubject,
   DEFAULT_SUBJECTS,
   EDUCATION_STAGES,
   getStageForGrade,
@@ -113,10 +114,14 @@ interface ElectronicQuizSectionProps {
   logoUrl?: string;
   initialQuizLessonId?: string;
   initialReadingLessonId?: string;
+  initialSemester?: 'first' | 'second';
+  initialGrade?: string;
+  initialSubject?: string;
   onOpenNotePreview?: (note: StudyNote) => void;
   onBrowseSubjectNotes?: (grade: string, subject: string) => void;
   onBackToNotes: () => void;
 }
+
 
 export function ElectronicQuizSection({
   lessons,
@@ -133,6 +138,9 @@ export function ElectronicQuizSection({
   logoUrl = '',
   initialQuizLessonId = '',
   initialReadingLessonId = '',
+  initialSemester,
+  initialGrade,
+  initialSubject,
   onOpenNotePreview,
   onBrowseSubjectNotes,
   onBackToNotes,
@@ -244,15 +252,32 @@ export function ElectronicQuizSection({
   const [subTab, setSubTab] = useState<'quiz' | 'speed'>(
     initialReadingLessonId ? 'speed' : 'quiz'
   );
+  // The grade and subject the student was already browsing in the catalog, from the
+  // props or from the shared link, outrank the first entry in the question banks.
+  const urlSelection = useMemo(() => {
+    if (typeof window === 'undefined') return { grade: '', subject: '' };
+    const params = new URLSearchParams(window.location.search);
+    return {
+      grade: (params.get('grade') || '').trim(),
+      subject: (params.get('subject') || '').trim(),
+    };
+  }, []);
+  const startingGrade = initialGrade
+    ? normalizeGradeLabel(initialGrade)
+    : urlSelection.grade
+      ? normalizeGradeLabel(urlSelection.grade)
+      : initialLesson
+        ? normalizeGradeLabel(initialLesson.grade)
+        : EDUCATION_STAGES[0].grades[4];
   const [semester, setSemester] = useState<'first' | 'second'>(
-    initialLesson?.semester || 'first'
+    initialSemester || initialLesson?.semester || 'first'
   );
-  const [stage, setStage] = useState<StageId>(initialLesson?.stage || 'primary');
-  const [grade, setGrade] = useState<string>(
-    initialLesson ? normalizeGradeLabel(initialLesson.grade) : EDUCATION_STAGES[0].grades[4]
+  const [stage, setStage] = useState<StageId>(
+    getStageForGrade(startingGrade)?.id || initialLesson?.stage || 'primary'
   );
+  const [grade, setGrade] = useState<string>(startingGrade);
   const [subject, setSubject] = useState<string>(
-    initialLesson?.subject || DEFAULT_SUBJECTS[0]
+    initialSubject || urlSelection.subject || initialLesson?.subject || DEFAULT_SUBJECTS[0]
   );
 
   const gradeThreeReadingScope =
@@ -298,25 +323,48 @@ export function ElectronicQuizSection({
 
   const [didInitFromLive, setDidInitFromLive] = useState(false);
   useEffect(() => {
-    if (!didInitFromLive && catalogSource.length > 0) {
-      const first = catalogSource[0];
-      setSemester(first.semester);
-      setStage(first.stage);
-      setGrade(normalizeGradeLabel(first.grade));
-      setSubject(first.subject);
-      setDidInitFromLive(true);
-    }
-  }, [didInitFromLive, catalogSource]);
-
-  useEffect(() => {
     if (didInitFromLive || catalogSource.length === 0) return;
+    setDidInitFromLive(true);
+    // Only fall back to the first bank when the student did not arrive with a
+    // grade, subject or lesson of their own.
+    if (
+      initialQuizLessonId ||
+      initialReadingLessonId ||
+      initialGrade ||
+      initialSubject ||
+      initialSemester ||
+      urlSelection.grade ||
+      urlSelection.subject
+    ) {
+      return;
+    }
     const first = catalogSource[0];
     setSemester(first.semester);
     setStage(first.stage);
     setGrade(normalizeGradeLabel(first.grade));
     setSubject(first.subject);
-    setDidInitFromLive(true);
-  }, [didInitFromLive, catalogSource]);
+  }, [
+    didInitFromLive,
+    catalogSource,
+    initialQuizLessonId,
+    initialReadingLessonId,
+    initialGrade,
+    initialSubject,
+    initialSemester,
+    urlSelection,
+  ]);
+
+  // If the selected subject came in spelled differently from the banks («رياضيات»
+  // from a note or a shared link), settle it on the bank's spelling so the picker and
+  // the lesson list agree.
+  useEffect(() => {
+    const key = canonicalSubject(subject);
+    const bankSubject = activeCatalog
+      .filter((l) => l.semester === semester && normalizeGradeLabel(l.grade) === grade)
+      .map((l) => l.subject)
+      .find((candidate) => candidate !== subject && canonicalSubject(candidate) === key);
+    if (bankSubject) setSubject(bankSubject);
+  }, [activeCatalog, grade, semester, subject]);
 
   const [quizMode, setQuizMode] = useState<'practice' | 'exam'>('practice');
   const [progressMap, setProgressMap] = useState<Record<string, QuizProgressRecord>>(() =>
@@ -363,10 +411,19 @@ export function ElectronicQuizSection({
     const fromSpeed = speedReadingLessons
       .filter((l) => l.semester === semester && normalizeGradeLabel(l.grade) === grade)
       .map((l) => l.subject);
-    // Keep the subject the student picked in the list even when it has no lessons in
-    // this semester, so the picker never silently shows a different subject.
-    return Array.from(new Set([subject, ...DEFAULT_SUBJECTS, ...fromQuiz, ...fromSpeed]));
+    // One entry per subject however it is spelled, labelled with the bank's spelling
+    // when a bank has it, and never dropping the subject the student is looking at.
+    const ordered = [...fromQuiz, ...fromSpeed, subject, ...DEFAULT_SUBJECTS];
+    const byKey = new Map<string, string>();
+    for (const item of ordered) {
+      const key = canonicalSubject(item);
+      if (!key || byKey.has(key)) continue;
+      byKey.set(key, item);
+    }
+    return Array.from(byKey.values());
   }, [activeCatalog, grade, semester, speedReadingLessons, subject]);
+
+  const subjectKey = canonicalSubject(subject);
 
   const otherSemesterLessonCount = useMemo(() => {
     const other = semester === 'first' ? 'second' : 'first';
@@ -374,9 +431,9 @@ export function ElectronicQuizSection({
       (l) =>
         l.semester === other &&
         normalizeGradeLabel(l.grade) === grade &&
-        l.subject === subject
+        canonicalSubject(l.subject) === subjectKey
     ).length;
-  }, [activeCatalog, grade, semester, subject]);
+  }, [activeCatalog, grade, semester, subjectKey]);
 
   const matchingLessons = useMemo(() => {
     return activeCatalog
@@ -384,7 +441,7 @@ export function ElectronicQuizSection({
         (l) =>
           l.semester === semester &&
           normalizeGradeLabel(l.grade) === grade &&
-          l.subject === subject
+          canonicalSubject(l.subject) === subjectKey
       )
       .sort((a, b) => {
         if (a.unitOrder !== b.unitOrder) return a.unitOrder - b.unitOrder;
