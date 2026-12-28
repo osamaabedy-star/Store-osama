@@ -130,6 +130,19 @@
       "readyForImport": false,
       "visibleToStudents": true,
       "file": "/quiz/math-grade4-term1-v1.json"
+    },
+    {
+      "id": "lughati-grade4-term1-v1",
+      "title": "بنك أسئلة لغتي — الصف الرابع الابتدائي — الفصل الأول",
+      "subject": "لغتي",
+      "grade": "الصف الرابع الابتدائي",
+      "semester": "الفصل الأول",
+      "track": "تدريب",
+      "version": "v1",
+      "status": "منشور",
+      "readyForImport": false,
+      "visibleToStudents": true,
+      "file": "/quiz/lughati-grade4-term1-v1.json"
     }
   ]
 }
