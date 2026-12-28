@@ -50,7 +50,6 @@ import {
   getStorePromoHeadline,
   resolveCartPricingWithBundles,
 } from './lib/whatsapp';
-import { SAMPLE_NOTES } from './data/sampleNotes';
 import {
   ALL_GRADES,
   COVER_PRESETS,
@@ -314,9 +313,8 @@ function StorefrontApp() {
   const [liveQuizLessons, setLiveQuizLessons] = useState<QuizLesson[]>(
     initialOfflineSnapshot?.quizLessons || []
   );
-  const [loadingQuizLessons, setLoadingQuizLessons] = useState(
-    !(initialOfflineSnapshot?.quizLessons?.length)
-  );
+  // Questions come from the static quiz files, so this is never "loading" from Firestore.
+  const [loadingQuizLessons, setLoadingQuizLessons] = useState(false);
   const [liveSpeedReadingLessons, setLiveSpeedReadingLessons] = useState<SpeedReadingLesson[]>(
     initialOfflineSnapshot?.speedReadingLessons || []
   );
@@ -923,29 +921,11 @@ function StorefrontApp() {
     };
   }, [viewMode]);
 
-  // Only read quiz & speed reading collections when the user opens the quiz section (saves daily Firestore reads)
+  // Questions come from the static files in public/quiz, so no quiz listener runs here.
+  // Speed reading is still a Firestore collection, and only reads when its section is used.
   useEffect(() => {
     if (viewMode !== 'store' || storeSection !== 'quiz' || !quizSettingsReady || settings.isQuizClosed) return;
-
-    const quizQuery = query(
-      collection(db, 'quizLessons'),
-      where('isPublished', '==', true),
-      limit(500)
-    );
-    const unsubQuiz = onSnapshot(
-      quizQuery,
-      (qSnap) => {
-        const loadedQuiz = qSnap.docs.map((d) => ({
-          id: d.id,
-          ...(d.data() as Omit<QuizLesson, 'id'>),
-        }));
-        setLiveQuizLessons(loadedQuiz);
-        setLoadingQuizLessons(false);
-      },
-      () => {
-        setLoadingQuizLessons(false);
-      }
-    );
+    if (settings.isSpeedReadingClosed) return;
 
     const speedQuery = query(
       collection(db, 'speedReadingLessons'),
@@ -968,10 +948,9 @@ function StorefrontApp() {
     );
 
     return () => {
-      unsubQuiz();
       unsubSpeed();
     };
-  }, [viewMode, storeSection, quizSettingsReady, settings.isQuizClosed]);
+  }, [viewMode, storeSection, quizSettingsReady, settings.isQuizClosed, settings.isSpeedReadingClosed]);
 
   useEffect(() => {
     if (
@@ -1024,7 +1003,9 @@ function StorefrontApp() {
   }, [liveNotes, resolvedCovers]);
 
   const displayedNotes = useMemo(() => {
-    return liveNotes.length > 0 ? liveNotes : SAMPLE_NOTES;
+    // Never stand in sample products for the real catalog: if the catalog cannot be
+    // read, show the outage state instead of products a student could try to order.
+    return liveNotes;
   }, [liveNotes]);
 
   useEffect(() => {
@@ -2143,6 +2124,15 @@ function StorefrontApp() {
                       className="bg-white border border-[#E5E3DC] rounded-lg p-2.5 h-64 animate-pulse"
                     />
                   ))}
+                </div>
+              ) : displayedNotes.length === 0 ? (
+                <div className="bg-white border border-[#E5E3DC] rounded-xl p-8 text-center space-y-2">
+                  <p className="text-sm font-bold text-[#141413]">
+                    المذكرات راجعة قريباً بإذن الله
+                  </p>
+                  <p className="text-xs text-[#5C5A54]">
+                    نحدّث المكتبة الآن. تقدر تتواصل معنا على واتساب لأي طلب مستعجل.
+                  </p>
                 </div>
               ) : filteredNotes.length === 0 ? (
                 <div className="bg-white border border-[#E5E3DC] rounded-xl p-8 text-center">
