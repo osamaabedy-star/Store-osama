@@ -234,6 +234,19 @@
       "readyForImport": false,
       "visibleToStudents": true,
       "file": "/quiz/nafis-skills-grade3-term1-v1.json"
+    },
+    {
+      "id": "math-grade3-term1-v1",
+      "title": "بنك أسئلة الرياضيات — الصف الثالث الابتدائي — الفصل الأول",
+      "subject": "الرياضيات",
+      "grade": "الصف الثالث الابتدائي",
+      "semester": "الفصل الأول",
+      "track": "تدريب",
+      "version": "v1",
+      "status": "منشور",
+      "readyForImport": false,
+      "visibleToStudents": true,
+      "file": "/quiz/math-grade3-term1-v1.json"
     }
   ]
 }
