@@ -1,0 +1,44 @@
+[
+ {
+  "id": "bundle_1797271484323",
+  "title": "باقة الصف السادس الابتدائي",
+  "subtitle": "مذكرة لغتي كاملة  / مذكرة رياضيات كاملة / مذكرة علوم",
+  "noteIds": [
+   "note_1797261409469",
+   "note_1796894534718",
+   "note_1797150452811"
+  ],
+  "discountMode": "percent",
+  "discountPercent": 35,
+  "customPrice": 0,
+  "isActive": true
+ },
+ {
+  "id": "bundle_1797273913659",
+  "title": "باقة صف ثالث ابتدائي",
+  "subtitle": "مذكرة فهم المقروء / مذكرة لغتي / مذكرة رياضيات",
+  "noteIds": [
+   "note_1797150960771",
+   "note_1797061593619",
+   "note_1796894147069"
+  ],
+  "discountMode": "percent",
+  "discountPercent": 32,
+  "customPrice": 0,
+  "isFeatured": true,
+  "isActive": true
+ },
+ {
+  "id": "bundle_1797274004313",
+  "title": "صف رابع ابتدائي",
+  "subtitle": "مذكرة لغتي/ مذكرة الرياضيات",
+  "noteIds": [
+   "note_1797173176132",
+   "note_1796919292735"
+  ],
+  "discountMode": "percent",
+  "discountPercent": 30,
+  "customPrice": 0,
+  "isActive": true
+ }
+]
