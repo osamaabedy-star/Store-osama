@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -699,14 +699,47 @@ export function SellerDashboard({
     }
   };
 
+  // Firestore bills per document returned, so the panel loads only the tab the owner
+  // opened, once per session, instead of reading notes, bundles, codes and analytics
+  // together on every open.
+  const loadedTabsRef = useRef({ notes: false, bundles: false, codes: false, analytics: false });
+
+  const loadTabData = (tab: 'analytics' | 'notes' | 'bundles' | 'quiz' | 'codes' | 'settings') => {
+    if (tab === 'notes') {
+      if (loadedTabsRef.current.notes) return;
+      loadedTabsRef.current.notes = true;
+      void loadAdminNotes();
+      return;
+    }
+    if (tab === 'bundles') {
+      if (loadedTabsRef.current.bundles) return;
+      loadedTabsRef.current.bundles = true;
+      void loadAdminBundles();
+      return;
+    }
+    if (tab === 'codes') {
+      if (!loadedTabsRef.current.notes) {
+        loadedTabsRef.current.notes = true;
+        void loadAdminNotes();
+      }
+      if (loadedTabsRef.current.codes) return;
+      loadedTabsRef.current.codes = true;
+      void loadDownloadCodes();
+      return;
+    }
+    if (tab === 'analytics') {
+      if (loadedTabsRef.current.analytics) return;
+      loadedTabsRef.current.analytics = true;
+      void loadAnalytics();
+    }
+  };
+
   useEffect(() => {
     if (authReady && isVerifiedAdmin) {
-      loadAdminNotes();
-      loadAdminBundles();
-      loadDownloadCodes();
-      loadAnalytics();
+      loadTabData(activeTab);
       setDeviceExcluded(isDeviceExcludedFromAnalytics());
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authReady, isVerifiedAdmin]);
 
   useEffect(() => {
@@ -2339,9 +2372,7 @@ export function SellerDashboard({
 
   const handleSelectNavTab = (tabId: typeof activeTab) => {
     setActiveTab(tabId);
-    if (tabId === 'analytics') {
-      loadAnalytics();
-    }
+    loadTabData(tabId);
   };
 
   return (
