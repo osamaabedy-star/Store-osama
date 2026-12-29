@@ -78,6 +78,7 @@ import {
 type NoteSortOption = 'featured' | 'newest' | 'priceAsc' | 'priceDesc' | 'freeFirst';
 import { CatalogFilterBar } from './components/CatalogFilterBar';
 import { ElectronicQuizSection } from './components/ElectronicQuizSection';
+import { loadStaticCatalog } from './lib/staticCatalog';
 import { ElegantSelect } from './components/ElegantSelect';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FlipbookViewerModal } from './components/FlipbookViewerModal';
@@ -715,115 +716,32 @@ function StorefrontApp() {
     };
   }, [canPopCurrentHistory, commitStoreNav, openHiddenAdmin]);
 
+  const hasLiveSettingsRef = useRef(false);
+
   const fetchStoreData = useCallback(async () => {
-    setLoadingCatalog((prev) => (liveNotes.length > 0 ? false : prev));
-    try {
-      const settingsSnap = await getDoc(doc(db, 'storeSettings', 'main'));
-      if (settingsSnap.exists()) {
-        setSettings({
-          ...DEFAULT_STORE_SETTINGS,
-          ...(settingsSnap.data() as Partial<StoreSettings>),
-        });
-      }
-    } catch {
-      // Fallback gracefully to cached/default settings when offline
+    // The storefront reads its catalog from the static files in public/catalog, so
+    // browsing costs no Firestore reads and the store survives the daily quota.
+    const staticCatalog = await loadStaticCatalog();
+    if (staticCatalog.settings && !hasLiveSettingsRef.current) {
+      setSettings({ ...DEFAULT_STORE_SETTINGS, ...staticCatalog.settings });
     }
-
-    try {
-      const q = query(
-        collection(db, 'notes'),
-        where('isPublished', '==', true),
-        limit(500)
-      );
-      const snap = await getDocs(q);
-      const loaded: StudyNote[] = snap.docs.map((d) => {
-        const raw = d.data() as Omit<StudyNote, 'id'> & {
-          updatedAt?: { toMillis?: () => number };
-          createdAt?: { toMillis?: () => number };
-        };
-        const updatedAtMs =
-          typeof raw.updatedAt?.toMillis === 'function' ? raw.updatedAt.toMillis() : undefined;
-        const createdAtMs =
-          typeof raw.createdAt?.toMillis === 'function' ? raw.createdAt.toMillis() : undefined;
-        return {
-          id: d.id,
-          ...raw,
-          updatedAtMs,
-          createdAtMs,
-        };
-      });
-      if (loaded.length > 0 || navigator.onLine !== false) {
-        setLiveNotes(loaded);
-      }
-    } catch (err) {
-      const isOffline =
-        (typeof navigator !== 'undefined' && navigator.onLine === false) ||
-        (err instanceof Error &&
-          /offline|unavailable|network|failed to get/i.test(err.message));
-      if (!isOffline) {
-        console.warn('Could not refresh notes catalog:', err);
-      }
-    } finally {
-      setLoadingCatalog(false);
+    if (staticCatalog.notes.length > 0) setLiveNotes(staticCatalog.notes);
+    if (staticCatalog.bundles.length > 0) setLiveBundles(staticCatalog.bundles);
+    if (staticCatalog.quizLessons.length > 0) setLiveQuizLessons(staticCatalog.quizLessons);
+    if (staticCatalog.speedReadingLessons.length > 0) {
+      setLiveSpeedReadingLessons(staticCatalog.speedReadingLessons);
     }
-
-    try {
-      const bq = query(
-        collection(db, 'bundles'),
-        where('isActive', '==', true),
-        limit(200)
-      );
-      const bSnap = await getDocs(bq);
-      const loadedBundles = bSnap.docs.map((d) => ({
-        id: d.id,
-        ...(d.data() as Omit<StoreBundle, 'id'>),
-      }));
-      setLiveBundles(loadedBundles);
-    } catch (err) {
-      console.warn('Could not load bundles:', err);
-      setLiveBundles([]);
-    }
-
-    try {
-      const qq = query(
-        collection(db, 'quizLessons'),
-        where('isPublished', '==', true),
-        limit(500)
-      );
-      const qSnap = await getDocs(qq);
-      const loadedQuiz = qSnap.docs.map((d) => ({
-        id: d.id,
-        ...(d.data() as Omit<QuizLesson, 'id'>),
-      }));
-      if (loadedQuiz.length > 0 || navigator.onLine !== false) {
-        setLiveQuizLessons(loadedQuiz);
-      }
-    } catch {
-      // Fallback gracefully when offline
-    } finally {
-      setLoadingQuizLessons(false);
-    }
-
-    try {
-      const srq = query(
-        collection(db, 'speedReadingLessons'),
-        where('isPublished', '==', true),
-        limit(500)
-      );
-      const srSnap = await getDocs(srq);
-      const loadedSpeed = srSnap.docs.map((d) => ({
-        id: d.id,
-        ...(d.data() as Omit<SpeedReadingLesson, 'id'>),
-      }));
-      if (loadedSpeed.length > 0 || navigator.onLine !== false) {
-        setLiveSpeedReadingLessons(loadedSpeed);
-      }
-    } catch {
-      // Fallback gracefully when offline
-    } finally {
-      setLoadingSpeedReading(false);
-    }
+    setLoadingCatalog(false);
+    setLoadingQuizLessons(false);
+    setLoadingSpeedReading(false);
+    // Settings stay live through the settings listener below: one document keeps the
+    // store's open/closed state, subject locks and WhatsApp number under the owner's
+    // control, and the static file covers the case where that read fails.
   }, []);
+
+  useEffect(() => {
+    void fetchStoreData();
+  }, [fetchStoreData]);
 
   const returnToStorefront = useCallback(() => {
     if (canPopCurrentHistory(undefined, 'admin')) {
@@ -847,6 +765,7 @@ function StorefrontApp() {
       { includeMetadataChanges: true },
       (settingsSnap) => {
         if (settingsSnap.exists()) {
+          hasLiveSettingsRef.current = true;
           setSettings({
             ...DEFAULT_STORE_SETTINGS,
             ...(settingsSnap.data() as Partial<StoreSettings>),
@@ -862,96 +781,21 @@ function StorefrontApp() {
       }
     );
 
-    const notesQuery = query(
-      collection(db, 'notes'),
-      where('isPublished', '==', true),
-      limit(500)
-    );
-    const unsubNotes = onSnapshot(
-      notesQuery,
-      (snap) => {
-        const loaded: StudyNote[] = snap.docs.map((d) => {
-          const raw = d.data() as Omit<StudyNote, 'id'> & {
-            updatedAt?: { toMillis?: () => number };
-            createdAt?: { toMillis?: () => number };
-          };
-          const updatedAtMs =
-            typeof raw.updatedAt?.toMillis === 'function' ? raw.updatedAt.toMillis() : undefined;
-          const createdAtMs =
-            typeof raw.createdAt?.toMillis === 'function' ? raw.createdAt.toMillis() : undefined;
-          return {
-            id: d.id,
-            ...raw,
-            updatedAtMs,
-            createdAtMs,
-          };
-        });
-        setLiveNotes(loaded);
-        setLoadingCatalog(false);
-      },
-      () => {
-        setLoadingCatalog(false);
-        // Keep fetched catalog if real-time listener is offline
-      }
-    );
-
-    const bundlesQuery = query(
-      collection(db, 'bundles'),
-      where('isActive', '==', true),
-      limit(200)
-    );
-    const unsubBundles = onSnapshot(
-      bundlesQuery,
-      (bSnap) => {
-        const loadedBundles = bSnap.docs.map((d) => ({
-          id: d.id,
-          ...(d.data() as Omit<StoreBundle, 'id'>),
-        }));
-        setLiveBundles(loadedBundles);
-      },
-      () => {
-        // Keep fetched bundles on offline/fallback
-      }
-    );
+    // Notes and bundles come from the static catalog; only settings need a listener.
+    setLoadingCatalog(false);
 
     return () => {
       window.clearTimeout(quizReadyTimer);
       unsubSettings();
-      unsubNotes();
-      unsubBundles();
     };
   }, [viewMode]);
 
-  // Questions come from the static files in public/quiz, so no quiz listener runs here.
-  // Speed reading is still a Firestore collection, and only reads when its section is used.
+  // Questions and speed reading come from the static catalog files, so the quiz
+  // section opens no Firestore listener.
   useEffect(() => {
-    if (viewMode !== 'store' || storeSection !== 'quiz' || !quizSettingsReady || settings.isQuizClosed) return;
-    if (settings.isSpeedReadingClosed) return;
-
-    const speedQuery = query(
-      collection(db, 'speedReadingLessons'),
-      where('isPublished', '==', true),
-      limit(500)
-    );
-    const unsubSpeed = onSnapshot(
-      speedQuery,
-      (srSnap) => {
-        const loadedSpeed = srSnap.docs.map((d) => ({
-          id: d.id,
-          ...(d.data() as Omit<SpeedReadingLesson, 'id'>),
-        }));
-        setLiveSpeedReadingLessons(loadedSpeed);
-        setLoadingSpeedReading(false);
-      },
-      () => {
-        setLoadingSpeedReading(false);
-      }
-    );
-
-    return () => {
-      unsubSpeed();
-    };
-  }, [viewMode, storeSection, quizSettingsReady, settings.isQuizClosed, settings.isSpeedReadingClosed]);
+    if (viewMode !== 'store' || storeSection !== 'quiz') return;
+    setLoadingSpeedReading(false);
+  }, [viewMode, storeSection]);
 
   useEffect(() => {
     if (
