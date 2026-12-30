@@ -87,6 +87,8 @@ interface QuizExamModalProps {
   onStartReviewLessons: (lessons: QuizLesson[], studentName: string) => void;
   onStartNextLesson: (lesson: QuizLesson) => void;
   onRestartQuickChallenge?: () => void;
+  onCopyShareLink?: () => void;
+  shareLinkCopied?: boolean;
   onOpenNotePreview?: (note: StudyNote) => void;
   onBrowseSubjectNotes?: (grade: string, subject: string) => void;
 }
@@ -112,6 +114,8 @@ export function QuizExamModal({
   onStartReviewLessons,
   onStartNextLesson,
   onRestartQuickChallenge,
+  onCopyShareLink,
+  shareLinkCopied = false,
   onOpenNotePreview,
   onBrowseSubjectNotes,
 }: QuizExamModalProps) {
@@ -454,6 +458,17 @@ export function QuizExamModal({
               >
                 <X className="w-4 h-4" />
               </button>
+              {onCopyShareLink && (
+                <button
+                  type="button"
+                  onClick={onCopyShareLink}
+                  aria-label="نسخ رابط هذا الاختبار"
+                  className="absolute top-4 left-16 inline-flex items-center gap-1.5 h-9 px-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-white text-[11px] font-bold transition-colors"
+                >
+                  {shareLinkCopied ? <Check className="w-3.5 h-3.5" /> : <Link2 className="w-3.5 h-3.5" />}
+                  <span>{shareLinkCopied ? 'تم النسخ' : 'نسخ الرابط'}</span>
+                </button>
+              )}
 
               <div className="space-y-2 pl-11">
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#D4AF37]/20 border border-[#D4AF37]/35 text-[#F6DF9A] text-[11px] font-bold">
@@ -582,6 +597,22 @@ export function QuizExamModal({
               >
                 <X className="w-4 h-4 text-[#0F5C4D]" />
               </button>
+              {onCopyShareLink && (
+                <button
+                  type="button"
+                  onClick={onCopyShareLink}
+                  aria-label="نسخ رابط هذا الاختبار"
+                  title="نسخ رابط هذا الاختبار"
+                  className={`inline-flex items-center gap-1.5 h-10 px-3 rounded-full border text-[11px] font-extrabold transition-colors shrink-0 ${
+                    shareLinkCopied
+                      ? 'border-[#0F5C4D] bg-[#0F5C4D] text-white'
+                      : 'border-[#E5E3DC] bg-white text-[#0F5C4D] hover:bg-[#F7F5EF]'
+                  }`}
+                >
+                  {shareLinkCopied ? <Check className="w-3.5 h-3.5" /> : <Link2 className="w-3.5 h-3.5" />}
+                  <span>{shareLinkCopied ? 'تم النسخ' : 'رابط'}</span>
+                </button>
+              )}
 
               <div className="min-w-0 text-center flex flex-col items-center">
                 <div className="text-xs sm:text-[13px] font-bold text-[#141413] truncate max-w-[175px] sm:max-w-md">
