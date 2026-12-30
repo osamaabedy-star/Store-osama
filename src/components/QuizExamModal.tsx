@@ -10,7 +10,6 @@ import {
   Flame,
   Link2,
   MessageCircle,
-  Play,
   RotateCcw,
   Target,
   Timer,
@@ -435,6 +434,20 @@ export function QuizExamModal({
     return session.sourceLessons.filter((l) => failedIds.has(l.id));
   }, [session.sourceLessons, summary.failedLessons]);
 
+  // Arabic-Indic digits keep the entry screen's numbers in step with its Arabic wording.
+  const toArabicDigits = (value: number) =>
+    String(value).replace(/[0-9]/g, (d) => '٠١٢٣٤٥٦٧٨٩'[Number(d)]);
+
+  // The entry screen shows the grade as a number inside the seal.
+  const gradeNumber = useMemo(() => {
+    const digits: Array<[string, string]> = [
+      ['الأول', '١'], ['الثاني', '٢'], ['الثالث', '٣'],
+      ['الرابع', '٤'], ['الخامس', '٥'], ['السادس', '٦'],
+    ];
+    const hit = digits.find(([word]) => session.grade.includes(word));
+    return hit ? hit[1] : '';
+  }, [session.grade]);
+
   const singleLessonId = session.lessons.length === 1 ? session.lessons[0].id : '';
   const cleanedStudentName = studentName.trim();
 
@@ -445,140 +458,171 @@ export function QuizExamModal({
       aria-label={session.title}
       className="fixed inset-0 z-50 bg-[#F7F6F1] flex flex-col overflow-hidden"
     >
-      {/* PHASE 1: Student Name Entry Popup */}
+      {/* PHASE 1: One-screen exam entry — name, mode, start */}
       {phase === 'name' && (
-        <div className="flex-1 flex flex-col items-center justify-center p-4 overflow-y-auto">
-          <div className="w-full max-w-md bg-white border border-[#E5E3DC] rounded-3xl overflow-hidden shadow-[0_14px_40px_rgba(7,51,42,0.10)]">
-            <div className="bg-gradient-to-bl from-[#07332A] via-[#0B4A3E] to-[#0F5C4D] p-5 sm:p-6 text-white relative">
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label="إغلاق"
-                className="absolute top-4 left-4 w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-white flex items-center justify-center transition-colors"
-              >
-                <X className="w-4 h-4" />
-              </button>
-              {onCopyShareLink && (
+        <div className="flex-1 overflow-y-auto">
+          <div className="w-full max-w-md mx-auto px-4 pt-3 pb-5 flex flex-col min-h-full">
+            <div className="flex items-center justify-between gap-2 mb-3.5">
+              <span className="inline-flex items-center px-3 py-1.5 rounded-full bg-white border border-[#E5E3DC] text-[11.5px] font-extrabold text-[#5C5A54]">
+                خطوة واحدة وتبدأ
+              </span>
+              <div className="flex items-center gap-2">
+                {onCopyShareLink && (
+                  <button
+                    type="button"
+                    onClick={onCopyShareLink}
+                    aria-label="نسخ رابط هذا الاختبار"
+                    className="inline-flex items-center gap-1.5 h-9 px-3 rounded-full bg-white border border-[#E5E3DC] hover:border-[#0F5C4D] text-[#0F5C4D] text-[11px] font-extrabold transition-colors"
+                  >
+                    {shareLinkCopied ? <Check className="w-3.5 h-3.5" /> : <Link2 className="w-3.5 h-3.5" />}
+                    <span>{shareLinkCopied ? 'تم النسخ' : 'رابط'}</span>
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={onCopyShareLink}
-                  aria-label="نسخ رابط هذا الاختبار"
-                  className="absolute top-4 left-16 inline-flex items-center gap-1.5 h-9 px-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-white text-[11px] font-bold transition-colors"
+                  onClick={onClose}
+                  aria-label="إغلاق"
+                  className="w-9 h-9 inline-flex items-center justify-center rounded-full bg-white border border-[#E5E3DC] hover:border-[#0F5C4D] text-[#0F5C4D] transition-colors"
                 >
-                  {shareLinkCopied ? <Check className="w-3.5 h-3.5" /> : <Link2 className="w-3.5 h-3.5" />}
-                  <span>{shareLinkCopied ? 'تم النسخ' : 'نسخ الرابط'}</span>
+                  <X className="w-4 h-4" />
                 </button>
-              )}
-
-              <div className="space-y-2 pl-11">
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#D4AF37]/20 border border-[#D4AF37]/35 text-[#F6DF9A] text-[11px] font-bold">
-                  {session.semesterLabel} · {session.grade}
-                </span>
-                <h2 className="text-lg sm:text-xl font-extrabold leading-snug">
-                  {session.subject} — {session.title}
-                </h2>
-                <p className="text-xs text-white/80 font-mono-num">
-                  {session.lessons.length}{' '}
-                  {session.lessons.length === 1 ? 'درس مختار' : 'دروس مختارة'} ·{' '}
-                  {questions.length} سؤال
-                </p>
               </div>
             </div>
 
-            <div className="p-5 sm:p-6 space-y-4">
-              {session.lessons.length > 0 && (
-                <div className="bg-[#FAF9F6] border border-[#E5E3DC] rounded-2xl p-3 space-y-1.5 max-h-36 overflow-y-auto">
-                  <div className="text-[11px] font-bold text-[#5C5A54]">الدروس المشمولة:</div>
-                  <ul className="space-y-1 text-xs font-bold text-[#141413]">
-                    {session.lessons.map((l, idx) => (
-                      <li key={l.id} className="flex items-center justify-between gap-2">
-                        <span className="truncate">
-                          {idx + 1}. {l.lessonTitle}
-                        </span>
-                        <span className="text-[11px] text-[#0F5C4D] bg-[#0F5C4D]/10 px-2 py-0.5 rounded-md font-mono-num shrink-0">
-                          {l.questionCount} س
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
+            <div className="bg-white border border-[#E5E3DC] rounded-3xl px-5 py-5 text-center mb-3.5">
+              <div className="w-16 h-16 rounded-full mx-auto mb-3 flex items-center justify-center bg-gradient-to-bl from-[#0F5C4D] via-[#0B4A3E] to-[#07332A] shadow-[0_8px_20px_rgba(15,92,77,0.25)]">
+                {gradeNumber ? (
+                  <span className="text-[#F6DF9A] text-xl font-extrabold font-mono-num">{gradeNumber}</span>
+                ) : (
+                  <Award className="w-7 h-7 text-[#F6DF9A]" />
+                )}
+              </div>
+              <h2 className="text-xl font-extrabold leading-snug text-[#141413]">
+                {session.subject} — {session.title}
+              </h2>
+              <div className="mt-2.5 flex flex-wrap items-center justify-center gap-1.5">
+                <span className="text-[11px] font-extrabold text-[#0F5C4D] bg-[#F1F7F4] border border-[#D7E6DF] rounded-lg px-2.5 py-1 font-mono-num">
+                  {toArabicDigits(questions.length)} سؤال
+                </span>
+                <span className="text-[11px] font-extrabold text-[#0F5C4D] bg-[#F1F7F4] border border-[#D7E6DF] rounded-lg px-2.5 py-1">
+                  {session.grade}
+                </span>
+                <span className="text-[11px] font-extrabold text-[#0F5C4D] bg-[#F1F7F4] border border-[#D7E6DF] rounded-lg px-2.5 py-1">
+                  {session.semesterLabel}
+                </span>
+                {session.lessons.length > 1 && (
+                  <span className="text-[11px] font-extrabold text-[#0F5C4D] bg-[#F1F7F4] border border-[#D7E6DF] rounded-lg px-2.5 py-1 font-mono-num">
+                    {toArabicDigits(session.lessons.length)} دروس مختارة
+                  </span>
+                )}
+              </div>
+            </div>
 
-              <form onSubmit={handleStartAfterName} className="space-y-4">
-                <div className="space-y-1.5">
-                  <label
-                    htmlFor="quiz-student-name-input"
-                    className="flex items-center gap-1.5 text-xs font-extrabold text-[#141413]"
+            <form onSubmit={handleStartAfterName} className="flex flex-col flex-1">
+              <div className="bg-white border border-[#E5E3DC] rounded-3xl p-4 mb-3.5">
+                <label
+                  htmlFor="quiz-student-name-input"
+                  className="block text-xs font-extrabold text-[#141413] mb-2"
+                >
+                  اسم الطالب
+                </label>
+                <input
+                  id="quiz-student-name-input"
+                  type="text"
+                  autoFocus
+                  maxLength={60}
+                  value={studentName}
+                  onChange={(e) => {
+                    setStudentName(e.target.value);
+                    if (nameError) setNameError('');
+                  }}
+                  placeholder="مثال: عبدالله محمد العتيبي"
+                  className="w-full px-4 py-3.5 bg-[#FAF9F6] border-2 border-[#E5E3DC] focus:border-[#0F5C4D] focus:bg-white rounded-2xl text-base font-extrabold text-[#141413] text-center placeholder:font-bold placeholder:text-[#9B978D] focus:outline-none transition-colors"
+                />
+                <p className="mt-2 text-[11px] font-bold text-[#5C5A54] text-center">
+                  يظهر في التقرير والشهادة
+                </p>
+                {nameError && (
+                  <p className="mt-1 text-[11px] font-bold text-red-600 text-center">{nameError}</p>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5 mb-3.5">
+                <button
+                  type="button"
+                  onClick={() => setQuizMode('practice')}
+                  aria-pressed={quizMode === 'practice'}
+                  className={`rounded-3xl border-2 px-2 py-3.5 text-center transition-colors ${
+                    quizMode === 'practice'
+                      ? 'border-[#0F5C4D] bg-[#F1F7F4]'
+                      : 'border-[#E5E3DC] bg-white hover:border-[#0F5C4D]/40'
+                  }`}
+                >
+                  <span
+                    className={`w-10 h-10 rounded-2xl mx-auto mb-2 flex items-center justify-center ${
+                      quizMode === 'practice' ? 'bg-[#0F5C4D] text-white' : 'bg-[#F2EFE9] text-[#5C5A54]'
+                    }`}
                   >
-                    <User className="w-3.5 h-3.5 text-[#0F5C4D]" />
-                    <span>اكتب اسم الطالب ليظهر في التقرير والشهادة</span>
-                  </label>
-                  <input
-                    id="quiz-student-name-input"
-                    type="text"
-                    autoFocus
-                    maxLength={60}
-                    value={studentName}
-                    onChange={(e) => {
-                      setStudentName(e.target.value);
-                      if (nameError) setNameError('');
-                    }}
-                    placeholder="مثال: عبدالله محمد العتيبي"
-                    className="w-full px-4 py-3 bg-[#FAF9F6] border-2 border-[#E5E3DC] focus:border-[#0F5C4D] focus:bg-white rounded-2xl text-sm font-semibold text-[#141413] focus:outline-none transition-colors"
-                  />
-                  {nameError && (
-                    <p className="text-[11px] font-bold text-red-600">{nameError}</p>
-                  )}
-                </div>
+                    <Zap className="w-5 h-5" />
+                  </span>
+                  <span className={`block text-sm font-extrabold ${quizMode === 'practice' ? 'text-[#0F5C4D]' : 'text-[#141413]'}`}>
+                    تدريب
+                  </span>
+                  <span className="block mt-1 text-[10.5px] font-bold text-[#5C5A54] leading-snug">
+                    تصحيح بعد كل سؤال
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setQuizMode('exam')}
+                  aria-pressed={quizMode === 'exam'}
+                  className={`rounded-3xl border-2 px-2 py-3.5 text-center transition-colors ${
+                    quizMode === 'exam'
+                      ? 'border-[#0F5C4D] bg-[#F1F7F4]'
+                      : 'border-[#E5E3DC] bg-white hover:border-[#0F5C4D]/40'
+                  }`}
+                >
+                  <span
+                    className={`w-10 h-10 rounded-2xl mx-auto mb-2 flex items-center justify-center ${
+                      quizMode === 'exam' ? 'bg-[#0F5C4D] text-white' : 'bg-[#F2EFE9] text-[#5C5A54]'
+                    }`}
+                  >
+                    <Timer className="w-5 h-5" />
+                  </span>
+                  <span className={`block text-sm font-extrabold ${quizMode === 'exam' ? 'text-[#0F5C4D]' : 'text-[#141413]'}`}>
+                    اختبار
+                  </span>
+                  <span className="block mt-1 text-[10.5px] font-bold text-[#5C5A54] leading-snug">
+                    النتيجة في النهاية
+                  </span>
+                </button>
+              </div>
 
-                <div className="flex items-center justify-between gap-2 bg-[#FAF9F6] border border-[#E5E3DC] rounded-2xl p-2 pr-3">
-                  <span className="text-xs font-bold text-[#5C5A54]">الوضع:</span>
-                  <div className="inline-flex bg-white border border-[#E5E3DC] rounded-xl p-1 text-xs font-bold gap-1">
-                    <button
-                      type="button"
-                      onClick={() => setQuizMode('practice')}
-                      className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg transition-colors ${
-                        quizMode === 'practice'
-                          ? 'bg-[#0F5C4D] text-white shadow-xs'
-                          : 'text-[#5C5A54] hover:text-[#141413]'
-                      }`}
-                    >
-                      <Zap className="w-3.5 h-3.5" />
-                      <span>تدريب فوري</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setQuizMode('exam')}
-                      className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg transition-colors ${
-                        quizMode === 'exam'
-                          ? 'bg-[#0F5C4D] text-white shadow-xs'
-                          : 'text-[#5C5A54] hover:text-[#141413]'
-                      }`}
-                    >
-                      <Timer className="w-3.5 h-3.5" />
-                      <span>اختبار هادئ</span>
-                    </button>
+              <div className="bg-white border border-[#E5E3DC] rounded-3xl px-3 py-3 mb-3">
+                <div className="text-[11px] font-extrabold text-[#5C5A54] text-center mb-2">بعد الاختبار</div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  <div className="flex flex-col items-center gap-1.5 text-center">
+                    <Target className="w-4 h-4 text-[#0F5C4D]" />
+                    <span className="text-[10.5px] font-extrabold text-[#141413] leading-snug">تقرير بالدرجة</span>
+                  </div>
+                  <div className="flex flex-col items-center gap-1.5 text-center">
+                    <Award className="w-4 h-4 text-[#0F5C4D]" />
+                    <span className="text-[10.5px] font-extrabold text-[#141413] leading-snug">شهادة</span>
+                  </div>
+                  <div className="flex flex-col items-center gap-1.5 text-center">
+                    <MessageCircle className="w-4 h-4 text-[#0F5C4D]" />
+                    <span className="text-[10.5px] font-extrabold text-[#141413] leading-snug">رابط لولي الأمر</span>
                   </div>
                 </div>
+              </div>
 
-                <div className="flex items-center gap-2 pt-1">
-                  <button
-                    type="submit"
-                    className="flex-1 min-h-[48px] inline-flex items-center justify-center gap-2 px-5 py-3 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-sm font-extrabold rounded-2xl shadow-sm transition-colors"
-                  >
-                    <Play className="w-4 h-4 fill-current" />
-                    <span>ابدأ الاختبار الآن</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={onClose}
-                    className="min-h-[48px] px-4 py-3 bg-[#FAF9F6] border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#5C5A54] text-xs font-bold rounded-2xl transition-colors"
-                  >
-                    إلغاء
-                  </button>
-                </div>
-              </form>
-            </div>
+              <button
+                type="submit"
+                className="mt-auto w-full min-h-[60px] inline-flex items-center justify-center px-5 rounded-3xl bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-base font-extrabold shadow-[0_10px_22px_rgba(15,92,77,0.24)] transition-colors"
+              >
+                ابدأ الآن
+              </button>
+            </form>
           </div>
         </div>
       )}
