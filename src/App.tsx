@@ -219,6 +219,7 @@ function getInitialStoreUrlFilters(): {
   noteId: string;
   quizId: string;
   readingId: string;
+  section: string;
 } {
   if (typeof window === 'undefined') {
     return {
@@ -231,6 +232,7 @@ function getInitialStoreUrlFilters(): {
       noteId: '',
       quizId: '',
       readingId: '',
+      section: '',
     };
   }
   const params = new URLSearchParams(window.location.search);
@@ -249,6 +251,7 @@ function getInitialStoreUrlFilters(): {
   const noteId = params.get('note')?.trim() || '';
   const quizId = params.get('quiz')?.trim() || '';
   const readingId = params.get('reading')?.trim() || '';
+  const section = params.get('section')?.trim() || '';
   const lockCascading = onlyNafis || onlyFree || onlyFeatured;
   return {
     stage: lockCascading ? 'all' : validStage,
@@ -260,6 +263,7 @@ function getInitialStoreUrlFilters(): {
     noteId,
     quizId,
     readingId,
+    section,
   };
 }
 
@@ -299,7 +303,11 @@ function StorefrontApp() {
     isAdminRouteRequested() ? 'admin' : 'store'
   );
   const [storeSection, setStoreSection] = useState<'notes' | 'quiz'>(() =>
-    initialUrlFilters.quizId || initialUrlFilters.readingId ? 'quiz' : 'notes'
+    initialUrlFilters.quizId ||
+    initialUrlFilters.readingId ||
+    initialUrlFilters.section === 'quiz'
+      ? 'quiz'
+      : 'notes'
   );
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
