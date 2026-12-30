@@ -255,11 +255,15 @@ export function ElectronicQuizSection({
   // The grade and subject the student was already browsing in the catalog, from the
   // props or from the shared link, outrank the first entry in the question banks.
   const urlSelection = useMemo(() => {
-    if (typeof window === 'undefined') return { grade: '', subject: '' };
+    if (typeof window === 'undefined') return { grade: '', subject: '', semester: '', mode: '' };
     const params = new URLSearchParams(window.location.search);
+    const semesterParam = (params.get('semester') || '').trim();
+    const modeParam = (params.get('mode') || '').trim();
     return {
       grade: (params.get('grade') || '').trim(),
       subject: (params.get('subject') || '').trim(),
+      semester: semesterParam === 'second' ? 'second' : semesterParam === 'first' ? 'first' : '',
+      mode: modeParam === 'exam' ? 'exam' : modeParam === 'practice' ? 'practice' : '',
     };
   }, []);
   const startingGrade = initialGrade
@@ -270,7 +274,12 @@ export function ElectronicQuizSection({
         ? normalizeGradeLabel(initialLesson.grade)
         : EDUCATION_STAGES[0].grades[4];
   const [semester, setSemester] = useState<'first' | 'second'>(
-    initialSemester || initialLesson?.semester || 'first'
+    initialSemester ||
+      (urlSelection.semester === 'second' || urlSelection.semester === 'first'
+        ? urlSelection.semester
+        : undefined) ||
+      initialLesson?.semester ||
+      'first'
   );
   const [stage, setStage] = useState<StageId>(
     getStageForGrade(startingGrade)?.id || initialLesson?.stage || 'primary'
@@ -334,7 +343,9 @@ export function ElectronicQuizSection({
       initialSubject ||
       initialSemester ||
       urlSelection.grade ||
-      urlSelection.subject
+      urlSelection.subject ||
+      urlSelection.semester ||
+      urlSelection.mode
     ) {
       return;
     }
@@ -366,7 +377,10 @@ export function ElectronicQuizSection({
     if (bankSubject) setSubject(bankSubject);
   }, [activeCatalog, grade, semester, subject]);
 
-  const [quizMode, setQuizMode] = useState<'practice' | 'exam'>('practice');
+  const [quizMode, setQuizMode] = useState<'practice' | 'exam'>(
+    urlSelection.mode === 'exam' ? 'exam' : 'practice'
+  );
+  const [shareLinkCopied, setShareLinkCopied] = useState(false);
   const [progressMap, setProgressMap] = useState<Record<string, QuizProgressRecord>>(() =>
     loadAllQuizProgress()
   );
@@ -816,6 +830,51 @@ export function ElectronicQuizSection({
     );
   };
 
+  // A link that reopens exactly this view: the grade, subject, semester and
+  // practice/exam choice, plus the lesson when a single lesson's quiz is open.
+  const buildShareUrl = () => {
+    if (typeof window === 'undefined') return '';
+    const params = new URLSearchParams();
+    params.set('section', 'quiz');
+    params.set('grade', grade);
+    params.set('subject', subject);
+    params.set('semester', semester);
+    params.set('mode', quizMode);
+    const openLesson =
+      modalSession &&
+      !modalSession.isQuickChallenge &&
+      !modalSession.isRetryWrong &&
+      modalSession.lessons.length === 1
+        ? modalSession.lessons[0].id
+        : '';
+    if (openLesson) params.set('quiz', openLesson);
+    return `${window.location.origin}${window.location.pathname}?${params.toString()}`;
+  };
+
+  const handleCopyShareLink = async () => {
+    const url = buildShareUrl();
+    if (!url) return;
+    try {
+      await navigator.clipboard.writeText(url);
+    } catch {
+      const area = document.createElement('textarea');
+      area.value = url;
+      area.setAttribute('readonly', '');
+      area.style.position = 'fixed';
+      area.style.opacity = '0';
+      document.body.appendChild(area);
+      area.select();
+      try {
+        document.execCommand('copy');
+      } catch {
+        // The button still shows the state; the link stays available in the page.
+      }
+      document.body.removeChild(area);
+    }
+    setShareLinkCopied(true);
+    window.setTimeout(() => setShareLinkCopied(false), 2400);
+  };
+
   useEffect(() => {
     if (deepLinkQuizHandledRef.current || !initialQuizLessonId || loading) return;
     const match = activeCatalog.find((l) => l.id === initialQuizLessonId);
@@ -1035,6 +1094,20 @@ export function ElectronicQuizSection({
           {subTab === 'speed' && (
             <span className="absolute inset-x-0 -bottom-px h-[2px] rounded-full bg-[#0F5C4D]" />
           )}
+        </button>
+        <button
+          type="button"
+          onClick={handleCopyShareLink}
+          aria-label="نسخ رابط هذا القسم"
+          title="نسخ رابط هذا القسم"
+          className={`ms-auto mb-1 inline-flex shrink-0 items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-extrabold transition-colors ${
+            shareLinkCopied
+              ? 'border-[#0F5C4D] bg-[#0F5C4D] text-white'
+              : 'border-[#E5E3DC] bg-white text-[#0F5C4D] hover:bg-[#F7F5EF]'
+          }`}
+        >
+          {shareLinkCopied ? <Check className="w-3.5 h-3.5" /> : <Link2 className="w-3.5 h-3.5" />}
+          <span>{shareLinkCopied ? 'تم النسخ' : 'نسخ الرابط'}</span>
         </button>
       </div>
 
@@ -1563,6 +1636,8 @@ export function ElectronicQuizSection({
           currency={currency}
           nextLesson={modalSession.isQuickChallenge ? null : nextLessonInUnit}
           onChangeMode={setQuizMode}
+          onCopyShareLink={handleCopyShareLink}
+          shareLinkCopied={shareLinkCopied}
           onRestartQuickChallenge={modalSession.isQuickChallenge ? startQuickChallenge : undefined}
           onClose={() => {
             setSavedStudentName(loadStudentReportPrefs().studentName || '');
