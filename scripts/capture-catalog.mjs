@@ -140,6 +140,25 @@ const notes = (await runQuery('notes', 'isPublished', true)).map((raw) => {
   return note;
 });
 
+// Corrections to shopper-facing fields that the static catalog carries but Firestore
+// still has wrong or empty (a note filed under the wrong subject, a missing description).
+// They live in scripts/catalog-overrides.json and are reapplied on every capture, so a
+// later export cannot silently undo them.
+const overridesPath = join(root, 'scripts', 'catalog-overrides.json');
+let overrides = { notes: {} };
+try {
+  overrides = JSON.parse(readFileSync(overridesPath, 'utf8'));
+} catch (error) {
+  if (error.code !== 'ENOENT') throw error;
+}
+for (const note of notes) {
+  const patch = overrides.notes?.[note.id];
+  if (!patch) continue;
+  for (const [field, value] of Object.entries(patch)) {
+    if (NOTE_FIELDS.includes(field)) note[field] = value;
+  }
+}
+
 const bundles = (await runQuery('bundles', 'isActive', true)).map((raw) => ({
   id: raw.id,
   ...pick(raw, BUNDLE_FIELDS, 'bundle'),
