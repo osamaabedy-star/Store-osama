@@ -457,6 +457,26 @@ function StorefrontApp() {
     []
   );
 
+  // The section lives in the URL (?section=quiz) so a reload, a service-worker
+  // update or a return from another app never drops the visitor back on the
+  // notes list after they opened the questions section.
+  const changeStoreSection = useCallback((next: 'notes' | 'quiz') => {
+    setStoreSection(next);
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (next === 'quiz') {
+      params.set('section', 'quiz');
+    } else {
+      params.delete('section');
+    }
+    const nextSearch = params.toString();
+    window.history.replaceState(
+      window.history.state,
+      '',
+      `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`
+    );
+  }, []);
+
   const canPopCurrentHistory = useCallback(
     (expectedModal?: StoreModalKind, expectedViewMode?: 'store' | 'admin') => {
       if (typeof window === 'undefined') return false;
@@ -1725,7 +1745,7 @@ function StorefrontApp() {
                 <div className="inline-flex items-center gap-1 p-1 bg-[#F2EFE9] border border-[#E5E3DC] rounded-xl">
                   <button
                     type="button"
-                    onClick={() => setStoreSection('notes')}
+                    onClick={() => changeStoreSection('notes')}
                     className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold rounded-lg transition-colors whitespace-nowrap ${
                       storeSection === 'notes'
                         ? 'bg-white text-[#141413] shadow-sm'
@@ -1737,7 +1757,7 @@ function StorefrontApp() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setStoreSection('quiz')}
+                    onClick={() => changeStoreSection('quiz')}
                     className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold rounded-lg transition-colors whitespace-nowrap ${
                       storeSection === 'quiz'
                         ? 'bg-white text-[#141413] shadow-sm'
@@ -1769,7 +1789,7 @@ function StorefrontApp() {
                       </p>
                       <button
                         type="button"
-                        onClick={() => setStoreSection('notes')}
+                        onClick={() => changeStoreSection('notes')}
                         className="px-4 py-2 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-semibold rounded-lg transition-colors"
                       >
                         العودة إلى المذكرات الدراسية
@@ -1807,7 +1827,7 @@ function StorefrontApp() {
                       setSelectedStage(stageMatch ? stageMatch.id : 'all');
                       setSelectedGrade(normalizeGradeLabel(targetGrade));
                       setSelectedSubject(targetSubject || 'الكل');
-                      setStoreSection('notes');
+                      changeStoreSection('notes');
                       if (typeof window !== 'undefined') {
                         const params = new URLSearchParams(window.location.search);
                         params.delete('quiz');
@@ -1821,7 +1841,7 @@ function StorefrontApp() {
                         window.scrollTo({ top: 0, behavior: 'smooth' });
                       }
                     }}
-                    onBackToNotes={() => setStoreSection('notes')}
+                    onBackToNotes={() => changeStoreSection('notes')}
                   />
                 )
               ) : (
