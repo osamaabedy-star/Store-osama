@@ -85,7 +85,7 @@ import { FlipbookViewerModal } from './components/FlipbookViewerModal';
 import { OfflineIndicator, PWAInstallBottomBox } from './components/PWAInstallButton';
 import { PromoMarqueeBanner } from './components/PromoMarqueeBanner';
 import { HowToVideoCard } from './components/HowToVideoCard';
-import { loadStaticPreviews, staticPreviewPath } from './lib/staticPreviews';
+import { loadStaticPreviews, staticCoverPath } from './lib/staticPreviews';
 import { SellerDashboard } from './components/SellerDashboard';
 
 function isAdminRouteRequested(): boolean {
@@ -851,7 +851,7 @@ function StorefrontApp() {
             ? String(Math.floor(note.updatedAtMs))
             : '0';
         updates[note.id] =
-          staticPreviewPath(note.id, 1, staticPreviews) ||
+          staticCoverPath(note.id, staticPreviews) ||
           `/api/preview-image?noteId=${encodeURIComponent(note.id)}&page=1&v=${encodeURIComponent(version)}`;
       }
       if (Object.keys(updates).length > 0) {
