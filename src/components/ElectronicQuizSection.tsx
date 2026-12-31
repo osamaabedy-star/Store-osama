@@ -1158,7 +1158,7 @@ export function ElectronicQuizSection({
                 </button>
               </div>
               <video
-                src="/media/howto-b9x2.mp4"
+                src="/media/howto-k7q2.mp4"
                 controls
                 playsInline
                 preload="metadata"
