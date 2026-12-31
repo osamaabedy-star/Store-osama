@@ -983,23 +983,25 @@ export function ElectronicQuizSection({
               {(studyStreak.currentStreak > 0 ||
                 studentSummary.avgPct !== null ||
                 (subTab === 'quiz' && matchingLessons.length > 0)) && (
-                <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[10.5px] font-bold text-white/80 font-mono-num">
+                <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10px] font-extrabold font-mono-num">
                   {studyStreak.currentStreak > 0 && (
-                    <span className="inline-flex items-center gap-1 text-[#FDE68A]">
-                      <Flame className="w-3 h-3" />
+                    <span className="inline-flex items-center gap-1 rounded-full bg-white/12 px-2 py-0.5 text-[#FDE68A]">
+                      <Flame className="w-2.5 h-2.5" />
                       <span>{studyStreak.currentStreak}</span>
-                      <span>يوم متتابع</span>
+                      <span className="text-white/75">يوم متتابع</span>
                     </span>
                   )}
                   {studentSummary.avgPct !== null && (
-                    <span className="inline-flex items-center gap-1">
-                      <Award className="w-3 h-3" />
-                      <span>متوسطك {studentSummary.avgPct}%</span>
+                    <span className="inline-flex items-center gap-1 rounded-full bg-white/12 px-2 py-0.5 text-white/90">
+                      <Award className="w-2.5 h-2.5" />
+                      <span className="text-white/75">متوسطك</span>
+                      <span>{studentSummary.avgPct}%</span>
                     </span>
                   )}
                   {subTab === 'quiz' && matchingLessons.length > 0 && (
-                    <span className="inline-flex items-center gap-1">
-                      <span>إتقان المادة {masteryPct}%</span>
+                    <span className="inline-flex items-center gap-1 rounded-full bg-white/12 px-2 py-0.5 text-[#E8CE82]">
+                      <span className="text-white/75">إتقان المادة</span>
+                      <span>{masteryPct}%</span>
                     </span>
                   )}
                 </div>
