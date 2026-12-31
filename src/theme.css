@@ -1,0 +1,250 @@
+/* Theme modes: نهاري (default), ليلي, هادئ
+   Applied through html[data-theme]. Day mode leaves the original design untouched. */
+
+:root {
+  --t-page: #faf9f6;
+  --t-surface: #ffffff;
+  --t-track: #f2efe9;
+  --t-border: #e5e3dc;
+  --t-text: #141413;
+  --t-text-soft: #5c5a54;
+  --t-text-mute: #8e8b82;
+  --t-brand: #0f5c4d;
+  --t-brand-soft: #0a4237;
+  --t-brand-text: #0f5c4d;
+  --t-gold: #d4af37;
+  --t-tint: rgba(15, 92, 77, 0.07);
+}
+
+html[data-theme='night'] {
+  --t-page: #0b1512;
+  --t-surface: #14211c;
+  --t-track: #1b2a24;
+  --t-border: #273a31;
+  --t-text: #ece9e1;
+  --t-text-soft: #b4c0b8;
+  --t-text-mute: #8fa096;
+  --t-brand: #16745f;
+  --t-brand-soft: #0b4b3e;
+  --t-brand-text: #4fc0a0;
+  --t-gold: #e6c77e;
+  --t-tint: rgba(79, 192, 160, 0.14);
+}
+
+html[data-theme='calm'] {
+  --t-page: #efece3;
+  --t-surface: #f6f3ea;
+  --t-track: #e5e1d4;
+  --t-border: #d9d4c6;
+  --t-text: #3b3a34;
+  --t-text-soft: #6b6860;
+  --t-text-mute: #8b8779;
+  --t-brand: #4f7a6c;
+  --t-brand-soft: #3e6355;
+  --t-brand-text: #3f6a5c;
+  --t-gold: #b99a4b;
+  --t-tint: rgba(79, 122, 108, 0.12);
+}
+
+html[data-theme='night'],
+html[data-theme='calm'] {
+  background-color: var(--t-page);
+}
+
+html[data-theme='night'] body,
+html[data-theme='calm'] body {
+  background-color: var(--t-page);
+  color: var(--t-text);
+}
+
+/* Surfaces */
+html[data-theme='night'] [class~='bg-white'],
+html[data-theme='calm'] [class~='bg-white'],
+html[data-theme='night'] [class*='bg-white/'],
+html[data-theme='calm'] [class*='bg-white/'] {
+  background-color: var(--t-surface) !important;
+}
+
+html[data-theme='night'] [class*='bg-[#FAF9F6]'],
+html[data-theme='calm'] [class*='bg-[#FAF9F6]'] {
+  background-color: var(--t-page) !important;
+}
+
+html[data-theme='night'] [class*='bg-[#F2EFE9]'],
+html[data-theme='calm'] [class*='bg-[#F2EFE9]'] {
+  background-color: var(--t-track) !important;
+}
+
+/* Brand fills */
+html[data-theme='night'] [class~='bg-[#0F5C4D]'],
+html[data-theme='calm'] [class~='bg-[#0F5C4D]'] {
+  background-color: var(--t-brand) !important;
+}
+
+html[data-theme='night'] body [class*='bg-[#0F5C4D]/'],
+html[data-theme='calm'] body [class*='bg-[#0F5C4D]/'] {
+  background-color: var(--t-tint) !important;
+}
+
+html[data-theme='night'] [class~='bg-[#0A4237]'],
+html[data-theme='calm'] [class~='bg-[#0A4237]'] {
+  background-color: var(--t-brand-soft) !important;
+}
+
+/* Text */
+html[data-theme='night'] [class*='text-[#141413]'],
+html[data-theme='calm'] [class*='text-[#141413]'] {
+  color: var(--t-text) !important;
+}
+
+html[data-theme='night'] [class*='text-[#5C5A54]'],
+html[data-theme='calm'] [class*='text-[#5C5A54]'] {
+  color: var(--t-text-soft) !important;
+}
+
+html[data-theme='night'] [class*='text-[#8E8B82]'],
+html[data-theme='calm'] [class*='text-[#8E8B82]'] {
+  color: var(--t-text-mute) !important;
+}
+
+html[data-theme='night'] [class*='text-[#0F5C4D]'],
+html[data-theme='calm'] [class*='text-[#0F5C4D]'] {
+  color: var(--t-brand-text) !important;
+}
+
+html[data-theme='night'] [class*='text-[#0A4237]'],
+html[data-theme='calm'] [class*='text-[#0A4237]'] {
+  color: var(--t-brand-text) !important;
+}
+
+/* Borders */
+html[data-theme='night'] [class*='border-[#E5E3DC]'],
+html[data-theme='calm'] [class*='border-[#E5E3DC]'] {
+  border-color: var(--t-border) !important;
+}
+
+html[data-theme='night'] [class*='border-[#0F5C4D]'],
+html[data-theme='calm'] [class*='border-[#0F5C4D]'] {
+  border-color: var(--t-brand) !important;
+}
+
+/* Inputs and selects keep readable surfaces */
+html[data-theme='night'] input,
+html[data-theme='night'] textarea,
+html[data-theme='night'] select,
+html[data-theme='calm'] input,
+html[data-theme='calm'] textarea,
+html[data-theme='calm'] select {
+  background-color: var(--t-surface);
+  color: var(--t-text);
+}
+
+/* Theme toggle pill */
+.theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.3rem 0.55rem;
+  border-radius: 0.6rem;
+  border: 1px solid var(--t-border);
+  background-color: var(--t-track);
+  color: var(--t-text);
+  font-size: 11px;
+  font-weight: 700;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.theme-toggle:hover {
+  background-color: var(--t-surface);
+}
+
+/* Light tint surfaces that must follow the theme */
+html[data-theme='night'] [class*='bg-[#F1F7F4]'],
+html[data-theme='calm'] [class*='bg-[#F1F7F4]'],
+html[data-theme='night'] [class*='bg-[#FCF8EE]'],
+html[data-theme='calm'] [class*='bg-[#FCF8EE]'],
+html[data-theme='night'] [class*='bg-[#F7F5EF]'],
+html[data-theme='calm'] [class*='bg-[#F7F5EF]'],
+html[data-theme='night'] [class*='bg-[#EFECE5]'],
+html[data-theme='calm'] [class*='bg-[#EFECE5]'],
+html[data-theme='night'] [class*='bg-[#FDFBF4]'],
+html[data-theme='calm'] [class*='bg-[#FDFBF4]'],
+html[data-theme='night'] [class*='bg-[#FBF3E4]'],
+html[data-theme='calm'] [class*='bg-[#FBF3E4]'],
+html[data-theme='night'] [class*='bg-[#F7F6F1]'],
+html[data-theme='calm'] [class*='bg-[#F7F6F1]'],
+html[data-theme='night'] [class*='bg-[#E9E6DE]'],
+html[data-theme='calm'] [class*='bg-[#E9E6DE]'],
+html[data-theme='night'] [class*='bg-[#E5E3DC]'],
+html[data-theme='calm'] [class*='bg-[#E5E3DC]'],
+html[data-theme='night'] [class*='bg-[#F0EDE6]'],
+html[data-theme='calm'] [class*='bg-[#F0EDE6]'] {
+  background-color: var(--t-track) !important;
+}
+
+/* Tailwind palette tints */
+html[data-theme='night'] [class*='bg-amber-50'],
+html[data-theme='calm'] [class*='bg-amber-50'],
+html[data-theme='night'] [class*='bg-amber-100'],
+html[data-theme='calm'] [class*='bg-amber-100'],
+html[data-theme='night'] [class*='bg-emerald-50'],
+html[data-theme='calm'] [class*='bg-emerald-50'],
+html[data-theme='night'] [class*='bg-emerald-100'],
+html[data-theme='calm'] [class*='bg-emerald-100'],
+html[data-theme='night'] [class*='bg-rose-50'],
+html[data-theme='calm'] [class*='bg-rose-50'],
+html[data-theme='night'] [class*='bg-rose-100'],
+html[data-theme='calm'] [class*='bg-rose-100'],
+html[data-theme='night'] [class*='bg-sky-50'],
+html[data-theme='calm'] [class*='bg-sky-50'],
+html[data-theme='night'] [class*='bg-yellow-50'],
+html[data-theme='calm'] [class*='bg-yellow-50'],
+html[data-theme='night'] [class*='bg-yellow-100'],
+html[data-theme='calm'] [class*='bg-yellow-100'],
+html[data-theme='night'] [class*='bg-slate-50'],
+html[data-theme='calm'] [class*='bg-slate-50'],
+html[data-theme='night'] [class*='bg-gray-50'],
+html[data-theme='calm'] [class*='bg-gray-50'],
+html[data-theme='night'] [class*='bg-green-50'],
+html[data-theme='calm'] [class*='bg-green-50'] {
+  background-color: var(--t-track) !important;
+}
+
+html[data-theme='night'] [class*='text-amber-800'],
+html[data-theme='calm'] [class*='text-amber-800'] {
+  color: var(--t-gold) !important;
+}
+
+/* Broad safety net: any light hex surface and any dark hex text follows the theme */
+html[data-theme='night'] body [class*='bg-[#E']:not([class*='bg-[#E5E3DC]']):not([class*='bg-[#E8CE82]']):not([class*='bg-[#E6C77E]']),
+html[data-theme='calm'] body [class*='bg-[#E']:not([class*='bg-[#E5E3DC]']):not([class*='bg-[#E8CE82]']):not([class*='bg-[#E6C77E]']),
+html[data-theme='night'] body [class*='bg-[#F']:not([class*='bg-[#FAF9F6]']):not([class*='bg-[#F2EFE9]']),
+html[data-theme='calm'] body [class*='bg-[#F']:not([class*='bg-[#FAF9F6]']):not([class*='bg-[#F2EFE9]']),
+html[data-theme='night'] body [class*='bg-[#D']:not([class*='bg-[#D4AF37]']),
+html[data-theme='calm'] body [class*='bg-[#D']:not([class*='bg-[#D4AF37]']) {
+  background-color: var(--t-track) !important;
+}
+
+html[data-theme='night'] body [class*='text-[#1']:not([class*='text-[#141413]']),
+html[data-theme='night'] body [class*='text-[#2']:not([class*='text-[#2FA']),
+html[data-theme='night'] body [class*='text-[#3'],
+html[data-theme='night'] body [class*='text-[#4'],
+html[data-theme='calm'] body [class*='text-[#1']:not([class*='text-[#141413]']),
+html[data-theme='calm'] body [class*='text-[#2'],
+html[data-theme='calm'] body [class*='text-[#3'],
+html[data-theme='calm'] body [class*='text-[#4'] {
+  color: var(--t-text) !important;
+}
+
+html[data-theme='night'] body [class*='text-red-'],
+html[data-theme='night'] body [class*='text-rose-'],
+html[data-theme='night'] body [class*='text-[#B91C1C]'],
+html[data-theme='night'] body [class*='text-[#C81E1E]'],
+html[data-theme='night'] body [class*='text-[#991B1B]'] {
+  color: #f3a79c !important;
+}
+
+html[data-theme='calm'] body [class*='text-red-'],
+html[data-theme='calm'] body [class*='text-rose-'] {
+  color: #a2564a !important;
+}
