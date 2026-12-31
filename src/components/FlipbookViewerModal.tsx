@@ -24,6 +24,7 @@ import {
   type CurlCorner,
   type CurlPoint,
 } from '../lib/arabicPageCurl';
+import { staticPreviewPath } from '../lib/staticPreviews';
 import {
   downloadFreeNote,
   redeemBundleSingleItem,
@@ -103,6 +104,11 @@ const ZOOM_STEPS = [1, 1.4, 1.85, 2.35] as const;
 const previewPagesSessionCache = new Map<string, string[]>();
 
 function buildPreviewImageUrl(noteId: string, pageNumber: number, updatedAtMs?: number): string {
+  // Pages exported by scripts/capture-covers.py are served as plain static files, so
+  // opening a note costs no Firestore read and keeps working when the daily quota is
+  // gone. The API stays as the fallback for pages that were never exported.
+  const staticPath = staticPreviewPath(noteId, pageNumber);
+  if (staticPath) return staticPath;
   const version = updatedAtMs && Number.isFinite(updatedAtMs) ? String(Math.floor(updatedAtMs)) : '0';
   return `/api/preview-image?noteId=${encodeURIComponent(noteId)}&page=${pageNumber}&v=${encodeURIComponent(version)}`;
 }
