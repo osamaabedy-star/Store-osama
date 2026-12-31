@@ -1764,36 +1764,36 @@ function StorefrontApp() {
           ) : (
             <div className="space-y-4">
               {/* Compact Store Section Switcher: Study Notes vs Electronic Questions */}
-              <div className="max-w-6xl mx-auto px-3 sm:px-6 flex items-center gap-2">
-                <div className="inline-flex items-center gap-1 p-1 bg-[#F2EFE9] border border-[#E5E3DC] rounded-xl">
+              <div className="max-w-6xl mx-auto px-3 sm:px-6">
+                <div className="flex items-center gap-1 p-1 bg-[#F2EFE9] border border-[#E5E3DC] rounded-xl w-full">
                   <button
                     type="button"
                     onClick={() => {
                       setQuizInitialSubTab('quiz');
                       changeStoreSection('notes');
                     }}
-                    className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold rounded-lg transition-colors whitespace-nowrap ${
+                    className={`inline-flex flex-1 min-w-0 items-center justify-center gap-1 px-1.5 sm:px-3.5 py-1.5 text-[11px] sm:text-xs font-bold rounded-lg transition-colors whitespace-nowrap ${
                       storeSection === 'notes'
                         ? 'bg-white text-[#141413] shadow-sm'
                         : 'text-[#5C5A54] hover:text-[#141413]'
                     }`}
                   >
-                    <BookOpen className="w-3.5 h-3.5 text-[#0F5C4D]" />
+                    <BookOpen className="hidden sm:block w-3.5 h-3.5 shrink-0 text-[#0F5C4D]" />
                     <span>المذكرات الدراسية</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => changeStoreSection('quiz')}
-                    className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold rounded-lg transition-colors whitespace-nowrap ${
+                    className={`inline-flex flex-1 min-w-0 items-center justify-center gap-1 px-1.5 sm:px-3.5 py-1.5 text-[11px] sm:text-xs font-bold rounded-lg transition-colors whitespace-nowrap ${
                       storeSection === 'quiz'
                         ? 'bg-white text-[#141413] shadow-sm'
                         : 'text-[#5C5A54] hover:text-[#141413]'
                     }`}
                   >
                     {settings.isQuizClosed ? (
-                      <Lock className="w-3.5 h-3.5 text-[#8E8B82]" />
+                      <Lock className="hidden sm:block w-3.5 h-3.5 shrink-0 text-[#8E8B82]" />
                     ) : (
-                      <ClipboardCheck className="w-3.5 h-3.5 text-[#0F5C4D]" />
+                      <ClipboardCheck className="hidden sm:block w-3.5 h-3.5 shrink-0 text-[#0F5C4D]" />
                     )}
                     <span>الأسئلة الإلكترونية</span>
                   </button>
@@ -1803,13 +1803,13 @@ function StorefrontApp() {
                       setQuizInitialSubTab('speed');
                       changeStoreSection('quiz');
                     }}
-                    className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold rounded-lg transition-colors whitespace-nowrap ${
+                    className={`inline-flex flex-1 min-w-0 items-center justify-center gap-1 px-1.5 sm:px-3.5 py-1.5 text-[11px] sm:text-xs font-bold rounded-lg transition-colors whitespace-nowrap ${
                       storeSection === 'quiz' && quizInitialSubTab === 'speed'
                         ? 'bg-white text-[#141413] shadow-sm'
                         : 'text-[#5C5A54] hover:text-[#141413]'
                     }`}
                   >
-                    <Gauge className="w-3.5 h-3.5 text-[#0F5C4D]" />
+                    <Gauge className="hidden sm:block w-3.5 h-3.5 shrink-0 text-[#0F5C4D]" />
                     <span>القراءة السريعة</span>
                   </button>
                 </div>
