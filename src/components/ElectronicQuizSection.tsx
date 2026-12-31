@@ -1248,32 +1248,12 @@ export function ElectronicQuizSection({
                   </button>
                   </div>
 
-                  <div className="flex items-stretch gap-2 lg:max-w-lg">
-                    {quickChallengeAvailableCount > 0 && (
-                      <button
-                        type="button"
-                        onClick={startQuickChallenge}
-                        className="flex-1 min-w-0 bg-white border border-[#E5E3DC] hover:border-[#0F5C4D]/50 hover:shadow-[0_2px_8px_rgba(20,20,19,0.06)] rounded-xl px-2 py-2 transition-all flex flex-col items-center gap-0.5"
-                      >
-                        <span className="w-7 h-7 rounded-lg bg-[#0F5C4D]/10 text-[#0F5C4D] flex items-center justify-center">
-                          <Shuffle className="w-3.5 h-3.5" />
-                        </span>
-                        <span className="text-[10.5px] font-extrabold text-[#141413] whitespace-nowrap">
-                          تحدي سريع
-                        </span>
-                        <span className="text-[9.5px] font-bold text-[#8E8B82] font-mono-num whitespace-nowrap">
-                          {quickChallengeAvailableCount >= QUICK_CHALLENGE_SIZE
-                            ? `${QUICK_CHALLENGE_SIZE} أسئلة`
-                            : `${quickChallengeAvailableCount} أسئلة`}
-                        </span>
-                      </button>
-                    )}
-
+                  <div className="flex items-stretch gap-2">
                     {savedMistakesForSubject.length > 0 && (
                       <button
                         type="button"
                         onClick={startMistakesBankQuiz}
-                        className="flex-1 min-w-0 bg-amber-50 border border-amber-300 hover:bg-amber-100/70 rounded-2xl px-2 py-2.5 transition-all flex flex-col items-center gap-1"
+                        className="w-[104px] shrink-0 bg-amber-50 border border-amber-300 hover:bg-amber-100/70 rounded-2xl px-2 py-2.5 transition-all flex flex-col items-center gap-1"
                       >
                         <span className="w-8 h-8 rounded-xl bg-amber-200/70 text-amber-900 flex items-center justify-center">
                           <Target className="w-4 h-4" />
@@ -1291,7 +1271,7 @@ export function ElectronicQuizSection({
                       <button
                         type="button"
                         onClick={() => setSelectionMode(true)}
-                        className="flex-1 min-w-0 bg-white border border-[#E5E3DC] hover:border-[#0F5C4D]/50 hover:shadow-[0_2px_8px_rgba(20,20,19,0.06)] rounded-xl px-2 py-2 transition-all flex flex-col items-center gap-0.5"
+                        className="w-[104px] shrink-0 bg-white border border-[#E5E3DC] hover:border-[#0F5C4D]/50 hover:shadow-[0_2px_8px_rgba(20,20,19,0.06)] rounded-xl px-2 py-2 transition-all flex flex-col items-center gap-0.5"
                       >
                         <span className="w-8 h-8 rounded-xl bg-[#F2EFE9] text-[#5C5A54] flex items-center justify-center">
                           <ListChecks className="w-4 h-4" />
