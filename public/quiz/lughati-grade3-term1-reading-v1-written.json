@@ -1,0 +1,274 @@
+[
+ {
+  "lessonId": "lughati-grade3-term1-reading-v1::1-1",
+  "unitOrder": 1,
+  "lessonOrder": 1,
+  "lessonTitle": "عادل في الطائرة",
+  "type": "mcq",
+  "prompt": "أين الخطأ في قولنا «صعد المسافرون إلى الطائرة إلا عادلٌ»؟",
+  "options": [
+   "إلا أداة استفهام",
+   "المسافرون فاعل مرفوع",
+   "الاسم بعد إلا يجب نصبه",
+   "لا خطأ في الجملة"
+  ],
+  "correctIndex": 2,
+  "explanation": "الفكرة: المستثنى بعد «إلا» منصوب، فالصواب «إلا عادلًا».",
+  "skill": "مقالي"
+ },
+ {
+  "lessonId": "lughati-grade3-term1-reading-v1::1-1",
+  "unitOrder": 1,
+  "lessonOrder": 1,
+  "lessonTitle": "عادل في الطائرة",
+  "type": "mcq",
+  "prompt": "لماذا نعدّ «يمينًا» في «التفت عادل يمينًا» ظرف مكان؟",
+  "options": [
+   "لأنها تدل على زمن",
+   "لأنها فعل ماضٍ",
+   "لأنها اسم فاعل",
+   "لأنها تدل على جهة"
+  ],
+  "correctIndex": 3,
+  "explanation": "الفكرة: ظرف المكان اسم يدل على جهة وقوع الفعل.",
+  "skill": "مقالي"
+ },
+ {
+  "lessonId": "lughati-grade3-term1-reading-v1::1-2",
+  "unitOrder": 1,
+  "lessonOrder": 2,
+  "lessonTitle": "عام دراسي جديد",
+  "type": "mcq",
+  "prompt": "ما الخطوة الصحيحة لتحويل الاستثناء من «إلا» إلى «غير»؟",
+  "options": [
+   "أحذف إلا وأرفع الاسم بعدها",
+   "أبدل إلا بـ«ثم»",
+   "أحذف إلا وأجرّ الاسم بعدها",
+   "أجعل الاسم فاعلًا"
+  ],
+  "correctIndex": 2,
+  "explanation": "الفكرة: «غير» تعمل عمل «إلا»، والاسم بعدها مجرور.",
+  "skill": "مقالي"
+ },
+ {
+  "lessonId": "lughati-grade3-term1-reading-v1::1-2",
+  "unitOrder": 1,
+  "lessonOrder": 2,
+  "lessonTitle": "عام دراسي جديد",
+  "type": "mcq",
+  "prompt": "لماذا نعدّ «تلميذان» مثنى؟",
+  "options": [
+   "لأنه يدل على اثنين",
+   "لأنه يدل على واحد",
+   "لأنه يدل على ثلاثة",
+   "لأنه جمع مذكر"
+  ],
+  "correctIndex": 0,
+  "explanation": "الفكرة: المثنى ما دل على اثنين بزيادة ألف ونون.",
+  "skill": "مقالي"
+ },
+ {
+  "lessonId": "lughati-grade3-term1-reading-v1::2-1",
+  "unitOrder": 2,
+  "lessonOrder": 1,
+  "lessonTitle": "الرياض والملك الشجاع",
+  "type": "mcq",
+  "prompt": "أي كلمة من هذه الكلمات كُتبت ألفها اللينة خطأً؟",
+  "options": [
+   "الهدى",
+   "الفتى",
+   "عصى",
+   "لا خطأ فيها"
+  ],
+  "correctIndex": 2,
+  "explanation": "الفكرة: ألف «عصا» ممدودة تُكتب قائمة لا على صورة الياء.",
+  "skill": "مقالي"
+ },
+ {
+  "lessonId": "lughati-grade3-term1-reading-v1::2-1",
+  "unitOrder": 2,
+  "lessonOrder": 1,
+  "lessonTitle": "الرياض والملك الشجاع",
+  "type": "mcq",
+  "prompt": "لماذا نعدّ «أكبر» في «الرياض أكبر مدن المملكة» اسم تفضيل؟",
+  "options": [
+   "لأنه فعل ماضٍ",
+   "لأنه على وزن أفعل ويفضّل",
+   "لأنه جمع تكسير",
+   "لأنه اسم مكان"
+  ],
+  "correctIndex": 1,
+  "explanation": "الفكرة: اسم التفضيل على وزن أفعل يدل على زيادة في صفة.",
+  "skill": "مقالي"
+ },
+ {
+  "lessonId": "lughati-grade3-term1-reading-v1::2-2",
+  "unitOrder": 2,
+  "lessonOrder": 2,
+  "lessonTitle": "مصايفنا",
+  "type": "mcq",
+  "prompt": "ما الخطوة التي تحدد بها نوع الفعل «سافر»؟",
+  "options": [
+   "أنظر إلى عدد حروفه",
+   "أنظر إلى نوع همزته",
+   "أنظر إلى زمن حدوثه",
+   "أنظر إلى جمعه"
+  ],
+  "correctIndex": 2,
+  "explanation": "الفكرة: الفعل ماضٍ أو مضارع أو أمر، ويحدده زمنه.",
+  "skill": "مقالي"
+ },
+ {
+  "lessonId": "lughati-grade3-term1-reading-v1::2-2",
+  "unitOrder": 2,
+  "lessonOrder": 2,
+  "lessonTitle": "مصايفنا",
+  "type": "mcq",
+  "prompt": "لماذا نعدّ «الطائف أجمل المصايف» تفضيلًا؟",
+  "options": [
+   "لأنه نفى صفة",
+   "لأنه أمر بالسفر",
+   "لأنه أسلوب تعجب",
+   "لأنه فضّل مصيفًا على غيره"
+  ],
+  "correctIndex": 3,
+  "explanation": "الفكرة: التفضيل مقارنة بين شيئين في صفة واحدة.",
+  "skill": "مقالي"
+ },
+ {
+  "lessonId": "lughati-grade3-term1-reading-v1::3-1",
+  "unitOrder": 3,
+  "lessonOrder": 1,
+  "lessonTitle": "التعاون",
+  "type": "mcq",
+  "prompt": "أي جملة جاء فيها أسلوب التعجب خطأً؟",
+  "options": [
+   "ما أجملَ الحديقةُ!",
+   "ما أجملَ الحديقةَ!",
+   "ما أحسنَ التعاونَ!",
+   "ما أعظمَ الإيثارَ!"
+  ],
+  "correctIndex": 0,
+  "explanation": "الفكرة: المتعجب منه بعد «ما أفعل» منصوب، فالصواب «الحديقةَ».",
+  "skill": "مقالي"
+ },
+ {
+  "lessonId": "lughati-grade3-term1-reading-v1::3-1",
+  "unitOrder": 3,
+  "lessonOrder": 1,
+  "lessonTitle": "التعاون",
+  "type": "mcq",
+  "prompt": "كيف تحول «حديقة» إلى معرفة؟",
+  "options": [
+   "أضيف تاء مربوطة",
+   "أضيف ألفًا ونونًا",
+   "أحذف تاءها",
+   "أضيف إليها أل التعريف"
+  ],
+  "correctIndex": 3,
+  "explanation": "الفكرة: «ال» التعريف تنقل الاسم من النكرة إلى المعرفة.",
+  "skill": "مقالي"
+ },
+ {
+  "lessonId": "lughati-grade3-term1-reading-v1::3-2",
+  "unitOrder": 3,
+  "lessonOrder": 2,
+  "lessonTitle": "الإيثار",
+  "type": "mcq",
+  "prompt": "لماذا نعدّ «يجوع» ضدّ «يشبع»؟",
+  "options": [
+   "لأنهما متشابهتان",
+   "لأنهما متعاكستان في المعنى",
+   "لأنهما فعلان ماضيان",
+   "لأنهما اسمان"
+  ],
+  "correctIndex": 1,
+  "explanation": "الفكرة: التضاد تعاكس كلمتين في المعنى.",
+  "skill": "مقالي"
+ },
+ {
+  "lessonId": "lughati-grade3-term1-reading-v1::3-2",
+  "unitOrder": 3,
+  "lessonOrder": 2,
+  "lessonTitle": "الإيثار",
+  "type": "mcq",
+  "prompt": "أي كلمة ليست نكرة في «قصة، امرأة، عائشة»؟",
+  "options": [
+   "عائشة",
+   "قصة",
+   "امرأة",
+   "جميعها نكرة"
+  ],
+  "correctIndex": 0,
+  "explanation": "الفكرة: العلم معرفة، والنكرة ما لا يدل على معين.",
+  "skill": "مقالي"
+ },
+ {
+  "lessonId": "lughati-grade3-term1-reading-v1::4-1",
+  "unitOrder": 4,
+  "lessonOrder": 1,
+  "lessonTitle": "الهاتف المحمول",
+  "type": "mcq",
+  "prompt": "ما الخطوة التي تميز اسم الفاعل من اسم المفعول؟",
+  "options": [
+   "أنظر إلى عدد حروفه",
+   "أقارن الوزن بفاعل أو مفعول",
+   "أنظر إلى نوع همزته",
+   "أنظر إلى جمعه"
+  ],
+  "correctIndex": 1,
+  "explanation": "الفكرة: اسم الفاعل على وزن فاعل، واسم المفعول على وزن مفعول.",
+  "skill": "مقالي"
+ },
+ {
+  "lessonId": "lughati-grade3-term1-reading-v1::4-1",
+  "unitOrder": 4,
+  "lessonOrder": 1,
+  "lessonTitle": "الهاتف المحمول",
+  "type": "mcq",
+  "prompt": "أي حكم يصح على من يترك هاتفه يرن في المسجد؟",
+  "options": [
+   "فعله محمود ومستحب",
+   "فعله واجب عليه",
+   "فعله لا يضر أحدًا",
+   "فعله مخالف لأدب المكان"
+  ],
+  "correctIndex": 3,
+  "explanation": "الفكرة: رنين الهاتف يزعج المصلين ويقطع خشوعهم.",
+  "skill": "مقالي"
+ },
+ {
+  "lessonId": "lughati-grade3-term1-reading-v1::4-2",
+  "unitOrder": 4,
+  "lessonOrder": 2,
+  "lessonTitle": "الأقمار الصناعية",
+  "type": "mcq",
+  "prompt": "لماذا نعدّ «ناظرة» اسم فاعل مؤنث؟",
+  "options": [
+   "لأنها اسم مفعول",
+   "لأنها على وزن فاعلة",
+   "لأنها جمع مؤنث",
+   "لأنها فعل مضارع"
+  ],
+  "correctIndex": 1,
+  "explanation": "الفكرة: نضيف التاء المربوطة إلى اسم الفاعل المذكر للمؤنث.",
+  "skill": "مقالي"
+ },
+ {
+  "lessonId": "lughati-grade3-term1-reading-v1::4-2",
+  "unitOrder": 4,
+  "lessonOrder": 2,
+  "lessonTitle": "الأقمار الصناعية",
+  "type": "mcq",
+  "prompt": "أي جملة نسبت إلى الأقمار مهمة غير صحيحة؟",
+  "options": [
+   "الأقمار الصناعية تبني الجسور",
+   "الأقمار تنقل البث التلفازي",
+   "الأقمار تعين على معرفة الطقس",
+   "الأقمار تنقل الاتصالات"
+  ],
+  "correctIndex": 0,
+  "explanation": "الفكرة: مهمات الأقمار الطقس والاتصالات والبث، لا الطرق.",
+  "skill": "مقالي"
+ }
+]
