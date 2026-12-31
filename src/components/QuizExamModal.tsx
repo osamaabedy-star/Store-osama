@@ -699,13 +699,6 @@ export function QuizExamModal({
                 <div className="text-xs sm:text-[13px] font-bold text-[#141413] truncate max-w-[175px] sm:max-w-md">
                   {currentQuestion.lessonTitle}
                 </div>
-                <div className="text-[11px] font-medium text-[#6B6861] tabular-nums">
-                  <span>{quizMode === 'exam' ? 'وضع الاختبار' : 'وضع التدريب'}</span>
-                  <span className="mx-1.5 text-[#C9C5BA]">·</span>
-                  <span>
-                    {currentIdx + 1} من {questions.length}
-                  </span>
-                </div>
               </div>
 
               <div className="flex items-center gap-2 shrink-0">
@@ -833,21 +826,6 @@ export function QuizExamModal({
                     )}
                   </div>
 
-                  {cleanedStudentName && (
-                    <div className="inline-flex items-center gap-1.5 text-[11px] sm:text-xs text-[#6B6861]">
-                      <User className="w-3.5 h-3.5 text-[#0F5C4D] shrink-0" />
-                      <span className="font-medium truncate max-w-[140px]">
-                        {cleanedStudentName}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setPhase('name')}
-                        className="text-[#0F5C4D] hover:underline font-bold mr-0.5"
-                      >
-                        تغيير
-                      </button>
-                    </div>
-                  )}
                 </div>
 
                 {/* Question Prompt — crisp editorial display scale */}
@@ -1393,11 +1371,17 @@ export function QuizExamModal({
               {reportTab === 'summary' && (
                 <div className="space-y-4">
                   {summary.weakSkills.length > 0 && (
-                    <div className="bg-white border border-[#E5E3DC] rounded-2xl p-4 space-y-2.5">
-                      <h4 className="text-xs sm:text-sm font-extrabold text-[#141413] flex items-center gap-2">
-                        <Target className="w-4 h-4 text-[#0F5C4D]" />
-                        <span>مهارات تحتاج تركيزًا أكبر</span>
-                      </h4>
+                    <details className="bg-white border border-[#E5E3DC] rounded-2xl overflow-hidden">
+                      <summary className="cursor-pointer list-none px-4 py-3 flex items-center justify-between gap-2">
+                        <span className="text-xs sm:text-sm font-extrabold text-[#141413] flex items-center gap-2">
+                          <Target className="w-4 h-4 text-[#0F5C4D]" />
+                          <span>مهارات تحتاج تركيزًا أكبر</span>
+                        </span>
+                        <span className="text-[11px] font-bold text-[#5C5A54] font-mono-num">
+                          {summary.weakSkills.length}
+                        </span>
+                      </summary>
+                      <div className="px-4 pb-4 space-y-2.5">
                       <div className="flex flex-wrap gap-2">
                         {summary.weakSkills.slice(0, 6).map((s) => (
                           <span
@@ -1409,7 +1393,8 @@ export function QuizExamModal({
                           </span>
                         ))}
                       </div>
-                    </div>
+                      </div>
+                    </details>
                   )}
                   {/* Unpassed Lessons Review Alert (skip for Quick Challenge sample) */}
                   {!session.isQuickChallenge && summary.failedLessons.length > 0 && (
@@ -1470,8 +1455,21 @@ export function QuizExamModal({
                     </div>
                   )}
 
-                  {/* Per-Lesson Breakdown */}
-                  <div className="bg-white border border-[#E5E3DC] rounded-2xl p-4 space-y-2.5">
+                  {/* Per-Lesson Breakdown — collapsed so the score stays the focus */}
+                  <details className="bg-white border border-[#E5E3DC] rounded-2xl overflow-hidden">
+                    <summary className="cursor-pointer list-none px-4 py-3 flex items-center justify-between gap-2 text-xs sm:text-sm font-extrabold text-[#141413]">
+                      <span>
+                        {session.isQuickChallenge ? 'إجابات التحدي حسب الدرس' : 'الدرجات حسب الدرس'}
+                      </span>
+                      <span className="text-[11px] font-bold text-[#5C5A54]">
+                        {summary.lessonRows.length === 1
+                          ? 'درس واحد'
+                          : summary.lessonRows.length === 2
+                          ? 'درسان'
+                          : `${summary.lessonRows.length} دروس`}
+                      </span>
+                    </summary>
+                  <div className="px-4 pb-4 space-y-2.5">
                     <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#F0EDE6]">
                       <h3 className="text-xs sm:text-sm font-extrabold text-[#141413]">
                         {session.isQuickChallenge
@@ -1543,6 +1541,7 @@ export function QuizExamModal({
                       ))}
                     </div>
                   </div>
+                  </details>
 
                   {/* Simplified WhatsApp Share Box (supports custom phone/copy) */}
                   <ShareReportBox
