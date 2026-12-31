@@ -30,6 +30,17 @@ export function loadStaticPreviews(): Promise<PreviewManifest> {
   return pending;
 }
 
+/** Path of the exported cover (small, for cards), when one was captured. */
+export function staticCoverPath(
+  noteId: string,
+  current: PreviewManifest | null = manifest
+): string | undefined {
+  if (!current) return undefined;
+  const cover = current[`${noteId}:cover`];
+  if (typeof cover === 'string' && cover) return cover;
+  return staticPreviewPath(noteId, 1, current);
+}
+
 /** Path of the exported static image for this note page, when one was captured. */
 export function staticPreviewPath(
   noteId: string,
