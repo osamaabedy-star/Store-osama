@@ -183,25 +183,10 @@ export function isSemesterOpen(semesterId: 'first' | 'second', settings: StoreSe
   return !(settings.closedSemesters || []).includes(semesterId);
 }
 
-/**
- * One key for a subject however it is spelled. The banks say «الرياضيات»/«العلوم»,
- * the notes catalog and the default list say «رياضيات»/«علوم», and لغتي shows up as
- * «لغتي الجميلة» / «لغتي الخالدة»; all of those have to resolve to the same subject.
- */
-export function canonicalSubject(subject: string): string {
-  let value = (subject || '')
-    .replace(/[\u064B-\u0652\u0670\u0640\u200e\u200f]/g, '')
-    .trim();
-  value = value.replace(/^ال/, '');
-  value = value.replace(/لغتي\s+(الجميلة|الخالدة)/, 'لغتي');
-  value = value.replace(/[()\u060C,]/g, ' ').replace(/\s+/g, ' ').trim();
-  return value;
-}
-
 export function isSubjectOpen(subject: string, settings: StoreSettings): boolean {
-  const key = canonicalSubject(subject);
-  if (!key) return true;
-  return !(settings.closedSubjects || []).some((closed) => canonicalSubject(closed) === key);
+  const clean = subject.trim();
+  if (!clean) return true;
+  return !(settings.closedSubjects || []).includes(clean);
 }
 
 export function isNoteSemesterOpen(semester: SemesterId | undefined, settings: StoreSettings): boolean {
@@ -305,12 +290,6 @@ export interface QuizQuestion {
   skill?: string;
   difficulty?: QuizDifficulty;
   isNafis?: boolean;
-  /** 'mcq' (default) is a multiple-choice question; 'written' is an open answer the student writes and self-grades. */
-  type?: 'mcq' | 'written';
-  /** Optional guiding hint shown before a written answer is attempted. */
-  hint?: string;
-  /** The model answer shown after the student writes their answer (written questions only). */
-  modelAnswer?: string;
 }
 
 export interface QuizLesson {
