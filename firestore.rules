@@ -398,7 +398,7 @@ service cloud.firestore {
 
     match /storeAnalytics/{docId} {
       function isValidAnalyticsDocId(id) {
-        return id == 'main' || id.matches('^day_[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+        return id == 'main' || id == 'quiz' || id.matches('^day_[0-9]{4}-[0-9]{2}-[0-9]{2}$');
       }
 
       function isValidStoreAnalytics(data) {
