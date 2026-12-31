@@ -1,0 +1,41 @@
+name: Export preview images
+
+# Copies the note covers and the flipbook preview pages out of Firestore into
+# public/catalog/previews, so the storefront shows images without spending the free
+# Firestore read quota. Run it by hand after publishing or editing notes, or let the
+# nightly run keep the images fresh.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 1 * * *'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: export-previews
+  cancel-in-progress: false
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install Pillow
+        run: pip install --quiet pillow
+      - name: Export covers and preview pages
+        run: python scripts/capture-covers.py
+      - name: Commit the exported images
+        run: |
+          git config user.name "preview-export"
+          git config user.email "actions@users.noreply.github.com"
+          git add public/catalog/previews public/catalog/previews.json
+          if git diff --cached --quiet; then
+            echo "No image changes to commit."
+          else
+            git commit -m "Update the static preview images"
+            git push
+          fi
