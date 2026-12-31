@@ -7,7 +7,9 @@ name: Export preview images
 on:
   workflow_dispatch:
   schedule:
-    - cron: '17 1 * * *'
+    # 08:15 UTC = 11:15 Riyadh, just after the Firestore free daily quota resets
+    # (midnight Pacific), so a nightly refresh never runs against an exhausted quota.
+    - cron: '15 8 * * *'
 
 permissions:
   contents: write
