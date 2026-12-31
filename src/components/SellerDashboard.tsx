@@ -263,6 +263,11 @@ export function SellerDashboard({
   // Public visit counters read from /api/visits (Admin SDK): two documents per
   // load, independent of the heavier Firestore reads above, so the numbers stay
   // visible even when the daily read quota is spent.
+  const [quizAnalytics, setQuizAnalytics] = useState<{ visits: number; today: number }>({
+    visits: 0,
+    today: 0,
+  });
+
   const [publicCounters, setPublicCounters] = useState<{
     store: { visits: number; today: number } | null;
     quiz: { visits: number; today: number } | null;
@@ -496,6 +501,8 @@ export function SellerDashboard({
       let mainUnique = 0;
       let mainInstalls = 0;
       let mainUpdatedMs = 0;
+      let quizVisits = 0;
+      let quizToday = 0;
       const dayMap = new Map<
         string,
         { visitCount: number; uniqueVisitorCount: number; appInstallCount: number }
@@ -516,6 +523,9 @@ export function SellerDashboard({
           mainUnique = uCount;
           mainInstalls = iCount;
           mainUpdatedMs = sData.updatedAt?.toMillis ? sData.updatedAt.toMillis() : 0;
+        } else if (d.id === 'quiz') {
+          quizVisits = vCount;
+          quizToday = vCount;
         } else if (d.id.startsWith('day_')) {
           dayMap.set(d.id.slice(4), {
             visitCount: vCount,
@@ -531,6 +541,8 @@ export function SellerDashboard({
         appInstallCount: mainInstalls,
         updatedAtMs: mainUpdatedMs,
       });
+
+      setQuizAnalytics({ visits: quizVisits, today: quizToday });
 
       let dlMainTotal = 0;
       let dlMainPaid = 0;
@@ -2461,10 +2473,10 @@ export function SellerDashboard({
           <div className="flex items-center gap-1.5">
             <span className="text-[#5C5A54]">زوار الأسئلة:</span>
             <strong className="font-mono-num tabular-nums text-sm text-[#141413]">
-              {(publicCounters.quiz ? publicCounters.quiz.visits : 0).toLocaleString('en-US')}
+              {(publicCounters.quiz ? publicCounters.quiz.visits : quizAnalytics.visits).toLocaleString('en-US')}
             </strong>
             <span className="text-[11px] text-[#0F5C4D] font-mono-num tabular-nums font-semibold">
-              (اليوم {(publicCounters.quiz ? publicCounters.quiz.today : 0).toLocaleString('en-US')})
+              (اليوم {(publicCounters.quiz ? publicCounters.quiz.today : quizAnalytics.today).toLocaleString('en-US')})
             </span>
           </div>
 
