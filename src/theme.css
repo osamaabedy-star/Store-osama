@@ -60,8 +60,8 @@ html[data-theme='calm'] body {
 /* Surfaces */
 html[data-theme='night'] [class~='bg-white'],
 html[data-theme='calm'] [class~='bg-white'],
-html[data-theme='night'] [class*='bg-white/']:not([class*='bg-white/10']):not([class*='bg-white/12']):not([class*='bg-white/15']):not([class*='bg-white/20']),
-html[data-theme='calm'] [class*='bg-white/']:not([class*='bg-white/10']):not([class*='bg-white/12']):not([class*='bg-white/15']):not([class*='bg-white/20']) {
+html[data-theme='night'] [class*='bg-white/']:not([class*='bg-white/10']):not([class*='bg-white/12']):not([class*='bg-white/15']):not([class*='bg-white/20']):not([class*='bg-white/[']),
+html[data-theme='calm'] [class*='bg-white/']:not([class*='bg-white/10']):not([class*='bg-white/12']):not([class*='bg-white/15']):not([class*='bg-white/20']):not([class*='bg-white/[']) {
   background-color: var(--t-surface) !important;
 }
 
@@ -259,4 +259,9 @@ html[data-theme='night'] body [class*='text-[#991B1B]'] {
 html[data-theme='calm'] body [class*='text-red-'],
 html[data-theme='calm'] body [class*='text-rose-'] {
   color: #a2564a !important;
+}
+
+html[data-theme='night'] body [class*='bg-white/['],
+html[data-theme='calm'] body [class*='bg-white/['] {
+  background-color: rgba(255, 255, 255, 0.14) !important;
 }
