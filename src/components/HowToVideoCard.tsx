@@ -21,7 +21,7 @@ const VIDEOS = [
     id: 'download',
     title: 'طريقة تحميل المذكرة',
     subtitle: 'من البحث إلى الملف على جهازك',
-    src: '/media/howto-download-v2.mp4',
+    src: '/media/howto-download-v3.mp4',
     Icon: Download,
   },
 ] as const;
