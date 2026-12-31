@@ -10,15 +10,17 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 1
-      - name: Decode chunks into the dashboard component
+      - name: Decode chunks into source files
         run: |
           set -e
           git config user.name "osamaabedy-star"
           git config user.email "osamaabedy@gmail.com"
-          cat assets/code-chunks/dashboard-part1.b64 assets/code-chunks/dashboard-part2.b64 assets/code-chunks/dashboard-part3.b64 > /tmp/dashboard.b64
-          base64 -d /tmp/dashboard.b64 > src/components/SellerDashboard.tsx
-          wc -c src/components/SellerDashboard.tsx
-          git rm -r -q assets/code-chunks || true
+          if ls app-part*.b64 >/dev/null 2>&1; then
+            cat app-part*.b64 > /tmp/app.b64
+            base64 -d /tmp/app.b64 > src/App.tsx
+            wc -c src/App.tsx
+            rm -f app-part*.b64
+          fi
           git add -A
-          git commit -m "Publish dashboard quiz-visitor card from base64 chunks"
+          git commit -m "Publish App.tsx from base64 chunks"
           git push
