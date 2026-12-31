@@ -1,0 +1,25 @@
+name: Deploy Firestore rules
+
+# Manual only: run it from the Actions tab once the repository has a
+# FIREBASE_TOKEN secret (created locally with: firebase login:ci).
+# It deploys firestore.rules exactly as it is committed on the branch you run it from.
+
+on:
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Check token secret
+        run: |
+          if [ -z "${{ secrets.FIREBASE_TOKEN }}" ]; then
+            echo "FIREBASE_TOKEN secret is missing. Create one with 'firebase login:ci' and add it in Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+      - name: Deploy rules
+        run: npx --yes firebase-tools@13 deploy --only firestore:rules --project project-2bfbe41f-0137-4512-aef --token "${{ secrets.FIREBASE_TOKEN }}"
