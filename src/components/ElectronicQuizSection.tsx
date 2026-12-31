@@ -601,6 +601,14 @@ export function ElectronicQuizSection({
     [matchingLessons, progressMap]
   );
 
+
+  const lessonsWord = (n: number) => (n === 1 ? 'درس' : n === 2 ? 'درسان' : n >= 3 && n <= 10 ? 'دروس' : 'درساً');
+
+  const masteredLessonIds = useMemo(
+    () => new Set(matchingLessons.filter((l) => (progressMap[l.id]?.bestPct || 0) >= 70).map((l) => l.id)),
+    [matchingLessons, progressMap]
+  );
+
   const savedMistakesForSubject = useMemo(
     () =>
       loadWrongQuestions({
@@ -1092,28 +1100,6 @@ export function ElectronicQuizSection({
           </div>
         </div>
 
-        {subTab === 'quiz' && matchingLessons.length > 0 && (
-          <div className="grid grid-cols-3 divide-x divide-x-reverse divide-[#F0EDE6]">
-            <div className="px-2 py-2.5 text-center">
-              <div className="text-[15px] font-extrabold text-[#141413] font-mono-num">
-                {matchingLessons.length}
-              </div>
-              <div className="text-[10px] font-bold text-[#8E8B82]">درس</div>
-            </div>
-            <div className="px-2 py-2.5 text-center">
-              <div className="text-[15px] font-extrabold text-[#141413] font-mono-num">
-                {totalMatchingQuestions}
-              </div>
-              <div className="text-[10px] font-bold text-[#8E8B82]">سؤال متاح</div>
-            </div>
-            <div className="px-2 py-2.5 text-center">
-              <div className="text-[15px] font-extrabold text-[#0F5C4D] font-mono-num">
-                {masteredInSubject}
-              </div>
-              <div className="text-[10px] font-bold text-[#8E8B82]">درس مُتقن</div>
-            </div>
-          </div>
-        )}
       </div>
 
       {/* 2. Section tabs */}
@@ -1330,23 +1316,46 @@ export function ElectronicQuizSection({
               {/* Primary exam action + secondary challenge tiles */}
               {!selectionMode && (
                 <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2 px-1 text-[11px] font-bold text-[#5C5A54] font-mono-num">
+                    <span>
+                      {matchingLessons.length} {lessonsWord(matchingLessons.length)} ·{' '}
+                      {totalMatchingQuestions} سؤال
+                    </span>
+                    <span>{masteredInSubject} درس مُتقن</span>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextLesson = matchingLessons.find((l) => !masteredLessonIds.has(l.id)) ?? matchingLessons[0];
+                      if (nextLesson) startLessonQuiz(nextLesson);
+                    }}
+                    className="w-full text-right bg-[#0F5C4D] hover:bg-[#0A4237] text-white rounded-xl pr-3.5 pl-3 py-2.5 shadow-[0_4px_14px_rgba(15,92,77,0.18)] transition-colors flex items-center justify-between gap-3"
+                  >
+                    <span className="min-w-0">
+                      <span className="block text-[13.5px] font-extrabold">ابدأ الدرس</span>
+                      <span className="mt-0.5 block text-[11px] text-white/75 truncate">
+                        {(() => {
+                          const nextLesson =
+                            matchingLessons.find((l) => !masteredLessonIds.has(l.id)) ?? matchingLessons[0];
+                          return nextLesson ? nextLesson.lessonTitle : 'اختر درساً من القائمة';
+                        })()}
+                      </span>
+                    </span>
+                    <span className="w-9 h-9 rounded-full bg-white/15 flex items-center justify-center shrink-0">
+                      <Play className="w-4 h-4 fill-current" />
+                    </span>
+                  </button>
+
                   <button
                     type="button"
                     onClick={() => startLessonsQuiz(matchingLessons, undefined, undefined, { perLesson: 5 })}
-                    className="w-full text-right bg-gradient-to-l from-[#0B4A3E] to-[#0F5C4D] hover:brightness-110 text-white rounded-2xl pr-4 pl-3 py-3 shadow-[0_4px_14px_rgba(15,92,77,0.22)] transition-all flex items-center justify-between gap-3"
+                    className="w-full text-right bg-gradient-to-l from-[#0B4A3E] to-[#0F5C4D] hover:brightness-110 text-white rounded-xl pr-3.5 pl-3 py-2.5 shadow-[0_4px_14px_rgba(15,92,77,0.18)] transition-all flex items-center justify-between gap-3"
                   >
                     <span className="min-w-0">
-                      <span className="block text-[13.5px] font-extrabold">اختبار شامل</span>
+                      <span className="block text-[12.5px] font-extrabold">اختبار شامل</span>
                       <span className="mt-0.5 block text-[11px] text-white/75 font-mono-num">
-                        {matchingLessons.length}{' '}
-                        {matchingLessons.length === 1 ? 'درس' : 'دروس'} ·{' '}
-                        {Math.min(
-                          matchingLessons.length === 1
-                            ? 60
-                            : matchingLessons.reduce((sum, l) => sum + Math.min(5, l.questionCount), 0),
-                          totalMatchingQuestions
-                        )}{' '}
-                        سؤال
+                        {matchingLessons.length} {lessonsWord(matchingLessons.length)} · اختبار على كل الدروس
                       </span>
                     </span>
                     <span className="w-9 h-9 rounded-full bg-white/15 flex items-center justify-center shrink-0">
@@ -1359,15 +1368,15 @@ export function ElectronicQuizSection({
                       <button
                         type="button"
                         onClick={startQuickChallenge}
-                        className="flex-1 min-w-0 bg-white border border-[#E5E3DC] hover:border-[#0F5C4D]/50 hover:shadow-[0_2px_8px_rgba(20,20,19,0.06)] rounded-2xl px-2 py-2.5 transition-all flex flex-col items-center gap-1"
+                        className="flex-1 min-w-0 bg-white border border-[#E5E3DC] hover:border-[#0F5C4D]/50 hover:shadow-[0_2px_8px_rgba(20,20,19,0.06)] rounded-xl px-2 py-2 transition-all flex flex-col items-center gap-0.5"
                       >
-                        <span className="w-8 h-8 rounded-xl bg-[#0F5C4D]/10 text-[#0F5C4D] flex items-center justify-center">
-                          <Shuffle className="w-4 h-4" />
+                        <span className="w-7 h-7 rounded-lg bg-[#0F5C4D]/10 text-[#0F5C4D] flex items-center justify-center">
+                          <Shuffle className="w-3.5 h-3.5" />
                         </span>
-                        <span className="text-[11px] font-extrabold text-[#141413] whitespace-nowrap">
+                        <span className="text-[10.5px] font-extrabold text-[#141413] whitespace-nowrap">
                           تحدي سريع
                         </span>
-                        <span className="text-[10px] font-bold text-[#8E8B82] font-mono-num whitespace-nowrap">
+                        <span className="text-[9.5px] font-bold text-[#8E8B82] font-mono-num whitespace-nowrap">
                           {quickChallengeAvailableCount >= QUICK_CHALLENGE_SIZE
                             ? `${QUICK_CHALLENGE_SIZE} أسئلة`
                             : `${quickChallengeAvailableCount} أسئلة`}
@@ -1397,7 +1406,7 @@ export function ElectronicQuizSection({
                       <button
                         type="button"
                         onClick={() => setSelectionMode(true)}
-                        className="flex-1 min-w-0 bg-white border border-[#E5E3DC] hover:border-[#0F5C4D]/50 hover:shadow-[0_2px_8px_rgba(20,20,19,0.06)] rounded-2xl px-2 py-2.5 transition-all flex flex-col items-center gap-1"
+                        className="flex-1 min-w-0 bg-white border border-[#E5E3DC] hover:border-[#0F5C4D]/50 hover:shadow-[0_2px_8px_rgba(20,20,19,0.06)] rounded-xl px-2 py-2 transition-all flex flex-col items-center gap-0.5"
                       >
                         <span className="w-8 h-8 rounded-xl bg-[#F2EFE9] text-[#5C5A54] flex items-center justify-center">
                           <ListChecks className="w-4 h-4" />
@@ -1513,7 +1522,7 @@ export function ElectronicQuizSection({
                       className={
                         selectionMode
                           ? 'grid grid-cols-2 sm:grid-cols-3 gap-2'
-                          : 'grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-1.5 sm:gap-2.5'
+                          : 'grid grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-1.5 sm:gap-2'
                       }
                     >
                       {unit.lessons.map((lesson) => {
@@ -1559,16 +1568,16 @@ export function ElectronicQuizSection({
                         return (
                           <div
                             key={lesson.id}
-                            className="relative bg-white border border-[#E5E3DC] rounded-2xl overflow-hidden hover:border-[#0F5C4D]/45 hover:shadow-[0_4px_14px_rgba(20,20,19,0.07)] transition-all min-h-[122px] sm:min-h-[132px]"
+                            className="relative bg-white border border-[#E5E3DC] rounded-xl overflow-hidden hover:border-[#0F5C4D]/45 hover:shadow-[0_4px_14px_rgba(20,20,19,0.07)] transition-all min-h-[96px] sm:min-h-[104px]"
                           >
                             <button
                               type="button"
                               onClick={() => startLessonQuiz(lesson)}
                               aria-label={`ابدأ ${lesson.lessonTitle}`}
-                              className="w-full h-full text-right p-2 flex flex-col gap-1"
+                              className="w-full h-full text-right p-1.5 flex flex-col gap-1"
                             >
                               <span
-                                className={`w-6 h-6 rounded-md flex items-center justify-center shrink-0 font-mono-num font-extrabold text-[10px] ${
+                                className={`w-5 h-5 rounded-md flex items-center justify-center shrink-0 font-mono-num font-extrabold text-[9px] ${
                                   isMastered
                                     ? 'bg-[#0F5C4D] text-white'
                                     : record
@@ -1584,7 +1593,7 @@ export function ElectronicQuizSection({
                               </span>
 
                               <span className="flex-1 flex items-center">
-                                <span className="text-[11.5px] font-extrabold text-[#141413] leading-snug line-clamp-2">
+                                <span className="text-[10px] font-extrabold text-[#141413] leading-tight line-clamp-2">
                                   {lesson.lessonTitle}
                                 </span>
                               </span>
