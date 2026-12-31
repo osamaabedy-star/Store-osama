@@ -1,0 +1,24 @@
+name: Apply code chunks
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Decode chunks into the dashboard component
+        run: |
+          set -e
+          git config user.name "osamaabedy-star"
+          git config user.email "osamaabedy@gmail.com"
+          cat assets/code-chunks/dashboard-part1.b64 assets/code-chunks/dashboard-part2.b64 assets/code-chunks/dashboard-part3.b64 > /tmp/dashboard.b64
+          base64 -d /tmp/dashboard.b64 > src/components/SellerDashboard.tsx
+          wc -c src/components/SellerDashboard.tsx
+          git rm -r -q assets/code-chunks || true
+          git add -A
+          git commit -m "Publish dashboard quiz-visitor card from base64 chunks"
+          git push
