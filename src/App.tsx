@@ -1864,29 +1864,13 @@ function StorefrontApp() {
                       onToggleFeatured={handleToggleFeatured}
                       onToggleNafis={handleToggleNafis}
                       onToggleFree={handleShowFreeOnly}
+                      searchTerm={searchTerm}
+                      onSearchChange={setSearchTerm}
+                      onOpenCodeModal={openCodeModal}
+                      sortValue={sortBy}
+                      onSortChange={(value) => setSortBy(value as NoteSortOption)}
                     />
 
-                    {/* Clean Search + Download Code Strip */}
-                    <div className="flex items-center gap-2">
-                      <div className="relative flex-1 min-w-0">
-                        <Search className="w-3.5 h-3.5 text-[#5C5A54] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                        <input
-                          type="search"
-                          value={searchTerm}
-                          onChange={(e) => setSearchTerm(e.target.value)}
-                          placeholder="ابحث باسم المذكرة أو الدرس..."
-                          className="w-full pr-9 pl-3 py-2 bg-white border border-[#E5E3DC] rounded-xl text-xs text-[#141413] placeholder:text-[#8E8B82] focus:outline-none focus:border-[#0F5C4D]"
-                        />
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => openCodeModal()}
-                        className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 bg-white border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-xs font-bold rounded-xl transition-colors whitespace-nowrap shrink-0"
-                      >
-                        <KeyRound className="w-3.5 h-3.5 text-[#0F5C4D]" />
-                        <span>لدي كود تحميل</span>
-                      </button>
-                    </div>
 
                 {(() => {
                   const selectedGradePaidNotes =
@@ -2134,20 +2118,6 @@ function StorefrontApp() {
                     </button>
                   )}
                 </div>
-                <ElegantSelect
-                  ariaLabel="ترتيب المذكرات"
-                  variant="sort"
-                  align="left"
-                  value={sortBy}
-                  onChange={(val) => setSortBy(val as NoteSortOption)}
-                  options={[
-                    { value: 'featured', label: 'ترتيب: الأكثر طلباً' },
-                    { value: 'newest', label: 'ترتيب: الأحدث وتحديثاً' },
-                    { value: 'freeFirst', label: 'ترتيب: المجاني أولاً' },
-                    { value: 'priceAsc', label: 'ترتيب: الأقل سعراً' },
-                    { value: 'priceDesc', label: 'ترتيب: الأعلى سعراً' },
-                  ]}
-                />
               </div>
 
               {/* Compact Mini Note Cards Grid */}
