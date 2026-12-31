@@ -983,23 +983,23 @@ export function ElectronicQuizSection({
               {(studyStreak.currentStreak > 0 ||
                 studentSummary.avgPct !== null ||
                 (subTab === 'quiz' && matchingLessons.length > 0)) && (
-                <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[10px] font-extrabold font-mono-num">
+                <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[12px] font-extrabold font-mono-num">
                   {studyStreak.currentStreak > 0 && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-white/12 px-2 py-0.5 text-[#FDE68A]">
-                      <Flame className="w-2.5 h-2.5" />
+                    <span className="inline-flex items-center gap-1 rounded-full bg-white/12 px-2.5 py-1 text-[#FDE68A]">
+                      <Flame className="w-3.5 h-3.5" />
                       <span>{studyStreak.currentStreak}</span>
                       <span className="text-white/75">يوم متتابع</span>
                     </span>
                   )}
                   {studentSummary.avgPct !== null && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-white/12 px-2 py-0.5 text-white/90">
-                      <Award className="w-2.5 h-2.5" />
+                    <span className="inline-flex items-center gap-1 rounded-full bg-white/12 px-2.5 py-1 text-white/90">
+                      <Award className="w-3.5 h-3.5" />
                       <span className="text-white/75">متوسطك</span>
                       <span>{studentSummary.avgPct}%</span>
                     </span>
                   )}
                   {subTab === 'quiz' && matchingLessons.length > 0 && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-white/12 px-2 py-0.5 text-[#E8CE82]">
+                    <span className="inline-flex items-center gap-1 rounded-full bg-white/12 px-2.5 py-1 text-[#E8CE82]">
                       <span className="text-white/75">إتقان المادة</span>
                       <span>{masteryPct}%</span>
                     </span>
@@ -1013,18 +1013,18 @@ export function ElectronicQuizSection({
                 onClick={handleCopyShareLink}
                 aria-label="نسخ رابط هذا القسم"
                 title="نسخ رابط هذا القسم"
-                className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 text-white/90 transition-colors"
+                className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-white/20 border border-white/35 hover:bg-white/30 text-white transition-colors"
               >
-                {shareLinkCopied ? <Check className="w-3.5 h-3.5" /> : <Link2 className="w-3.5 h-3.5" />}
+                {shareLinkCopied ? <Check className="w-4.5 h-4.5" /> : <Link2 className="w-4.5 h-4.5" />}
               </button>
               <button
                 type="button"
                 onClick={onBackToNotes}
                 aria-label="العودة إلى المذكرات"
                 title="العودة إلى المذكرات"
-                className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 text-white/90 transition-colors"
+                className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-white/20 border border-white/35 hover:bg-white/30 text-white transition-colors"
               >
-                <ArrowRight className="w-3.5 h-3.5" />
+                <ArrowRight className="w-4.5 h-4.5" />
               </button>
             </div>
           </div>
@@ -1382,16 +1382,6 @@ export function ElectronicQuizSection({
                       )}
 
                       <div className="flex items-center gap-2 shrink-0">
-                        {!selectionMode && unit.lessons.length > 1 && groupedUnits.length > 1 && (
-                          <button
-                            type="button"
-                            onClick={() => startUnitExam(unit)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 bg-white border border-[#0F5C4D]/30 hover:bg-[#0F5C4D] hover:text-white text-[#0F5C4D] text-[11px] font-extrabold rounded-lg transition-colors whitespace-nowrap"
-                          >
-                            <ClipboardCheck className="w-3.5 h-3.5" />
-                            <span>اختبار الوحدة</span>
-                          </button>
-                        )}
                         <span className="text-[10px] font-bold text-[#8E8B82] font-mono-num">
                           {unit.lessons.length}{' '}
                           {unit.lessons.length === 1
@@ -1536,6 +1526,25 @@ export function ElectronicQuizSection({
                           </div>
                         );
                       })}
+
+                      {!selectionMode && unit.lessons.length > 1 && groupedUnits.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => startUnitExam(unit)}
+                          aria-label={`اختبار الوحدة — ${unit.unitTitle}`}
+                          className="relative rounded-xl border border-[#0F5C4D]/45 bg-[#0F5C4D]/[0.06] hover:bg-[#0F5C4D]/[0.12] transition-colors min-h-[96px] sm:min-h-[104px] p-1.5 flex flex-col gap-1 text-right"
+                        >
+                          <span className="w-6 h-6 rounded-full bg-[#0F5C4D] text-white flex items-center justify-center shrink-0">
+                            <ClipboardCheck className="w-3.5 h-3.5" />
+                          </span>
+                          <span className="text-[10px] font-extrabold text-[#0A4237] leading-tight">
+                            اختبار الوحدة
+                          </span>
+                          <span className="mt-auto text-[10px] font-bold text-[#0F5C4D]/85 font-mono-num">
+                            {unit.lessons.reduce((n, l) => n + l.questionCount, 0)} سؤال
+                          </span>
+                        </button>
+                      )}
                     </div>
                   </div>
                 );
