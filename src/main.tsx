@@ -19,7 +19,7 @@ if (typeof window !== 'undefined') {
 
 registerSW({
   immediate: true,
-  onNeedRefresh() {
+  onNeedReload() {
     // A new build is ready. Reloading the moment it lands is what pulled people
     // out of a section they had just opened, so wait for a moment when the page
     // is not in use: hidden in the background, or untouched for two minutes.
