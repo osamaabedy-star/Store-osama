@@ -1803,49 +1803,54 @@ export function QuizExamModal({
                 </div>
               )}
 
-              {/* Footer Actions */}
-              <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
-                {summary.wrongQuestions.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onStartRetryWrong(summary.wrongQuestions, cleanedStudentName)
-                    }
-                    className="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2.5 bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold rounded-xl transition-colors"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>أعد الأخطاء فقط ({summary.wrongQuestions.length})</span>
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  onClick={handleRestartSame}
-                  className="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2.5 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-bold rounded-xl transition-colors"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>{session.isQuickChallenge ? 'تحدٍّ جديد' : 'إعادة الاختبار'}</span>
-                </button>
-
+              {/* Footer Actions: one primary action, even secondary grid, quiet exit */}
+              <div className="pt-2 space-y-2.5">
                 {nextLesson && !session.isMultiLesson && (
                   <button
                     type="button"
                     onClick={() => onStartNextLesson(nextLesson)}
-                    className="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2.5 bg-[#141413] hover:bg-[#2A2926] text-white text-xs font-bold rounded-xl transition-colors"
+                    className="w-full min-h-[52px] inline-flex items-center justify-center gap-2 px-5 rounded-2xl bg-gradient-to-l from-[#0F5C4D] to-[#07332A] hover:from-[#0A4237] hover:to-[#07332A] text-white text-sm font-extrabold shadow-[0_6px_18px_rgba(7,51,42,0.22)] transition-colors"
                   >
                     <span>الدرس التالي</span>
-                    <ArrowLeft className="w-3.5 h-3.5" />
+                    <ArrowLeft className="w-4 h-4" />
                   </button>
                 )}
+
+                <div
+                  className={`grid gap-2.5 ${
+                    summary.wrongQuestions.length > 0 ? 'grid-cols-2' : 'grid-cols-1'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={handleRestartSame}
+                    className="min-h-[48px] inline-flex items-center justify-center gap-1.5 px-3 rounded-xl bg-white border border-[#0F5C4D]/30 hover:border-[#0F5C4D] hover:bg-[#0F5C4D]/[0.04] text-[#0F5C4D] text-[11px] sm:text-sm font-bold leading-tight transition-colors"
+                  >
+                    <RotateCcw className="w-4 h-4 shrink-0" />
+                    <span>{session.isQuickChallenge ? 'تحدٍّ جديد' : 'إعادة الاختبار'}</span>
+                  </button>
+
+                  {summary.wrongQuestions.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => onStartRetryWrong(summary.wrongQuestions, cleanedStudentName)}
+                      className="min-h-[48px] inline-flex items-center justify-center gap-1.5 px-3 rounded-xl bg-white border border-[#D4AF37]/60 hover:border-[#B78628] hover:bg-[#D4AF37]/[0.07] text-[#8A6414] text-[11px] sm:text-sm font-bold leading-tight transition-colors"
+                    >
+                      <RotateCcw className="w-4 h-4 shrink-0" />
+                      <span>أعد الأخطاء فقط ({summary.wrongQuestions.length})</span>
+                    </button>
+                  )}
+                </div>
 
                 <button
                   type="button"
                   onClick={onClose}
-                  className="min-h-[44px] px-4 py-2.5 bg-white border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-xs font-bold rounded-xl transition-colors"
+                  className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 rounded-xl text-[#5C5A54] hover:text-[#141413] hover:bg-[#F2EFE9] text-xs sm:text-sm font-bold transition-colors"
                 >
-                  العودة للدروس
+                  <span>العودة للدروس</span>
                 </button>
               </div>
+
             </div>
           </main>
         </>
