@@ -84,6 +84,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { FlipbookViewerModal } from './components/FlipbookViewerModal';
 import { OfflineIndicator, PWAInstallBottomBox } from './components/PWAInstallButton';
 import { PromoMarqueeBanner } from './components/PromoMarqueeBanner';
+import { HowToVideoCard } from './components/HowToVideoCard';
 import { SellerDashboard } from './components/SellerDashboard';
 
 function isAdminRouteRequested(): boolean {
@@ -1711,7 +1712,7 @@ function StorefrontApp() {
           ) : (
             <div className="space-y-4">
               {/* Compact Store Section Switcher: Study Notes vs Electronic Questions */}
-              <div className="max-w-6xl mx-auto px-3 sm:px-6">
+              <div className="max-w-6xl mx-auto px-3 sm:px-6 flex items-center gap-2">
                 <div className="inline-flex items-center gap-1 p-1 bg-[#F2EFE9] border border-[#E5E3DC] rounded-xl">
                   <button
                     type="button"
@@ -1742,6 +1743,7 @@ function StorefrontApp() {
                     <span>الأسئلة الإلكترونية</span>
                   </button>
                 </div>
+                <HowToVideoCard />
               </div>
 
               {storeSection === 'quiz' ? (
