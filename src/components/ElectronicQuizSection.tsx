@@ -16,9 +16,7 @@ import {
   Play,
   Shuffle,
   Target,
-  X,
 } from 'lucide-react';
-import { createPortal } from 'react-dom';
 import {
   canonicalSubject,
   DEFAULT_SUBJECTS,
@@ -384,7 +382,6 @@ export function ElectronicQuizSection({
   );
   const [shareLinkCopied, setShareLinkCopied] = useState(false);
   // The how-to video opens on a tap only; it never autoplays.
-  const [howToOpen, setHowToOpen] = useState(false);
   const [progressMap, setProgressMap] = useState<Record<string, QuizProgressRecord>>(() =>
     loadAllQuizProgress()
   );
@@ -1114,60 +1111,6 @@ export function ElectronicQuizSection({
           <span>{shareLinkCopied ? 'تم النسخ' : 'نسخ الرابط'}</span>
         </button>
       </div>
-
-      <button
-        type="button"
-        onClick={() => setHowToOpen(true)}
-        aria-label="طريقة الدخول للأسئلة — فيديو"
-        className="w-full flex items-center gap-3 rounded-2xl border border-[#D7E6DF] bg-[#F1F7F4] hover:bg-[#E8F2ED] px-3 py-2.5 text-right transition-colors"
-      >
-        <span className="w-9 h-9 rounded-full bg-[#0F5C4D] text-white flex items-center justify-center shrink-0">
-          <Play className="w-4 h-4 fill-current" />
-        </span>
-        <span className="flex-1 min-w-0">
-          <span className="block text-[12.5px] font-extrabold text-[#0B4A3E]">طريقة الدخول</span>
-          <span className="block text-[10.5px] font-bold text-[#5C5A54]">
-            فيديو دقيقة: تختار صفك ودرسك وتبدأ
-          </span>
-        </span>
-        <span className="text-[11px] font-extrabold text-[#0F5C4D] shrink-0">شاهد</span>
-      </button>
-
-      {howToOpen &&
-        createPortal(
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="طريقة الدخول للأسئلة"
-            className="fixed inset-0 z-[60] bg-black/75 flex items-center justify-center p-3"
-            onClick={() => setHowToOpen(false)}
-          >
-            <div
-              className="w-full max-w-sm rounded-2xl overflow-hidden bg-[#07332A] shadow-2xl"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="flex items-center justify-between gap-2 px-3 py-2">
-                <span className="text-white text-[12.5px] font-extrabold">طريقة الدخول للأسئلة</span>
-                <button
-                  type="button"
-                  onClick={() => setHowToOpen(false)}
-                  aria-label="إغلاق الفيديو"
-                  className="w-8 h-8 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center shrink-0"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-              <video
-                src="/media/howto-k7q2.mp4"
-                controls
-                playsInline
-                preload="metadata"
-                className="w-full max-h-[74vh] bg-black object-contain"
-              />
-            </div>
-          </div>,
-          document.body
-        )}
 
       {/* 3. Filters: semester on its own row, then grade and subject */}
       <div className="space-y-2">
