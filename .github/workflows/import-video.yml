@@ -17,14 +17,14 @@ jobs:
       - name: Rebuild the video from its chunks
         run: |
           ls assets/video-chunks | head -5
-          cat assets/video-chunks/part-*.b64 | base64 -d > public/media/howto-download-v2.mp4
-          ls -l public/media/howto-download-v2.mp4
-          file public/media/howto-download-v2.mp4 || true
+          cat assets/video-chunks/v3-part*.b64 | base64 -d > public/media/howto-download-v3.mp4
+          ls -l public/media/howto-download-v3.mp4
+          file public/media/howto-download-v3.mp4 || true
       - name: Commit the video and drop the chunks
         run: |
           git config user.name "video-import"
           git config user.email "actions@users.noreply.github.com"
-          git add public/media/howto-download-v2.mp4
+          git add public/media/howto-download-v3.mp4
           git rm -r --quiet assets/video-chunks
-          git commit -m "Add the how-to-download video"
+          git commit -m "Add the step-by-step how-to-download video"
           git push
