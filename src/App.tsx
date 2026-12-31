@@ -7,6 +7,7 @@ import {
   ChevronDown,
   ClipboardCheck,
   Download,
+  Gauge,
   Eye,
   KeyRound,
   Loader2,
@@ -304,6 +305,7 @@ function StorefrontApp() {
   const [viewMode, setViewMode] = useState<'store' | 'admin'>(() =>
     isAdminRouteRequested() ? 'admin' : 'store'
   );
+  const [quizInitialSubTab, setQuizInitialSubTab] = useState<'quiz' | 'speed'>('quiz');
   const [storeSection, setStoreSection] = useState<'notes' | 'quiz'>(() =>
     initialUrlFilters.quizId ||
     initialUrlFilters.readingId ||
@@ -313,6 +315,32 @@ function StorefrontApp() {
   );
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
+
+  // News ticker text lives in a static file (public/catalog/announcements.json) so a
+  // new announcement is a one-line edit with no database write.
+  const [staticAnnouncements, setStaticAnnouncements] = useState('');
+
+  useEffect(() => {
+    let alive = true;
+    void (async () => {
+      try {
+        const res = await fetch('/catalog/announcements.json', { cache: 'no-store' });
+        if (!res.ok) return;
+        const data = (await res.json()) as { items?: unknown };
+        if (!alive || !Array.isArray(data.items)) return;
+        const text = data.items
+          .map((item) => (typeof item === 'string' ? item.trim() : ''))
+          .filter((item) => item.length > 0)
+          .join('\n');
+        setStaticAnnouncements(text);
+      } catch {
+        // Fall back to the Firestore banner text
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const [settings, setSettings] = useState<StoreSettings>(
     initialOfflineSnapshot?.settings || DEFAULT_STORE_SETTINGS
@@ -1562,13 +1590,13 @@ function StorefrontApp() {
         <main className="flex-1">
           {!settings.isStoreClosed &&
             settings.promoBannerEnabled !== false &&
-            (settings.promoBannerText || '').trim().length > 0 &&
-            dismissedPromoText !== (settings.promoBannerText || '').trim() && (
+            (staticAnnouncements || (settings.promoBannerText || '')).trim().length > 0 &&
+            dismissedPromoText !== (staticAnnouncements || settings.promoBannerText || '').trim() && (
               <PromoMarqueeBanner
-                text={settings.promoBannerText || ''}
+                text={staticAnnouncements || settings.promoBannerText || ''}
                 bannerStyle={settings.promoBannerStyle}
                 onDismiss={() => {
-                  const promoText = (settings.promoBannerText || '').trim();
+                  const promoText = (staticAnnouncements || settings.promoBannerText || '').trim();
                   setDismissedPromoText(promoText);
                   try {
                     window.sessionStorage.setItem('osama_dismissed_promo_v1', promoText);
@@ -1740,7 +1768,10 @@ function StorefrontApp() {
                 <div className="inline-flex items-center gap-1 p-1 bg-[#F2EFE9] border border-[#E5E3DC] rounded-xl">
                   <button
                     type="button"
-                    onClick={() => changeStoreSection('notes')}
+                    onClick={() => {
+                      setQuizInitialSubTab('quiz');
+                      changeStoreSection('notes');
+                    }}
                     className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold rounded-lg transition-colors whitespace-nowrap ${
                       storeSection === 'notes'
                         ? 'bg-white text-[#141413] shadow-sm'
@@ -1765,6 +1796,21 @@ function StorefrontApp() {
                       <ClipboardCheck className="w-3.5 h-3.5 text-[#0F5C4D]" />
                     )}
                     <span>الأسئلة الإلكترونية</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuizInitialSubTab('speed');
+                      changeStoreSection('quiz');
+                    }}
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold rounded-lg transition-colors whitespace-nowrap ${
+                      storeSection === 'quiz' && quizInitialSubTab === 'speed'
+                        ? 'bg-white text-[#141413] shadow-sm'
+                        : 'text-[#5C5A54] hover:text-[#141413]'
+                    }`}
+                  >
+                    <Gauge className="w-3.5 h-3.5 text-[#0F5C4D]" />
+                    <span>القراءة السريعة</span>
                   </button>
                 </div>
               </div>
@@ -1795,6 +1841,7 @@ function StorefrontApp() {
                   <p role="status" className="mx-auto max-w-xl px-3 text-sm text-[#5C5A54]">جارٍ التحقق من توفر بقية الأسئلة...</p>
                 ) : (
                   <ElectronicQuizSection
+                    initialSubTab={quizInitialSubTab}
                     lessons={liveQuizLessons}
                     speedReadingLessons={liveSpeedReadingLessons}
                     notes={liveNotes}
