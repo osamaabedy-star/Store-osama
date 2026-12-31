@@ -213,15 +213,35 @@ export function ElectronicQuizSection({
               );
               const writtenQuestions: QuizQuestion[] = writtenBank
                 .filter((w) => w && String(w.lessonId || '') === lessonId)
-                .map((w) => ({
-                  prompt: String(w.prompt || '').trim(),
-                  options: [],
-                  correctIndex: -1,
-                  type: 'written' as const,
-                  modelAnswer: String(w.modelAnswer || '').trim(),
-                  ...(w.hint ? { hint: String(w.hint) } : {}),
-                }))
-                .filter((q) => q.prompt.length > 1 && q.modelAnswer.length > 1);
+                .map((w): QuizQuestion => {
+                  const prompt = String(w.prompt || '').trim();
+                  const opts = Array.isArray(w.options)
+                    ? (w.options as unknown[]).map((o) => String(o ?? '').trim()).filter((o) => o.length > 0)
+                    : [];
+                  const ci = Number(w.correctIndex);
+                  // The companion file may carry either open-answer questions or the
+                  // same questions rewritten as multiple choice; honour whichever shape
+                  // arrives so a converted file needs no code change.
+                  if (opts.length >= 2 && Number.isInteger(ci) && ci >= 0 && ci < opts.length) {
+                    return {
+                      prompt,
+                      options: opts,
+                      correctIndex: ci,
+                      type: 'mcq',
+                      ...(w.explanation ? { explanation: String(w.explanation) } : {}),
+                      ...(w.skill ? { skill: String(w.skill) } : {}),
+                    };
+                  }
+                  return {
+                    prompt,
+                    options: [],
+                    correctIndex: -1,
+                    type: 'written',
+                    modelAnswer: String(w.modelAnswer || '').trim(),
+                    ...(w.hint ? { hint: String(w.hint) } : {}),
+                  };
+                })
+                .filter((q) => q.prompt.length > 1 && (q.type === 'mcq' || (q.modelAnswer || '').length > 1));
               const questions = [...mcqQuestions, ...writtenQuestions];
               if (questions.length === 0) return;
               mapped.push({
