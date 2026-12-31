@@ -181,6 +181,45 @@ function sanitizeQuestions(
       continue;
     }
 
+    const isWritten =
+      item.type === 'written' ||
+      (item.type === undefined &&
+        !Array.isArray(item.options ?? item.choices) &&
+        typeof (item.modelAnswer ?? item.answer ?? item.explanation) === 'string');
+
+    if (isWritten) {
+      const modelAnswer = String(item.modelAnswer ?? item.answer ?? item.explanation ?? '')
+        .trim()
+        .slice(0, 600);
+      if (modelAnswer.length < 2) {
+        errors.push(`سؤال مقالي رقم ${i + 1} في درس «${lessonLabel}» يحتاج إجابة نموذجية.`);
+        continue;
+      }
+      const hintRaw = String(item.hint ?? '').trim().slice(0, 200);
+      const wSkill = String(item.skill ?? '').trim().slice(0, FIELD_LIMITS.quizSkillMax);
+      const wDiffRaw = String(item.difficulty ?? '').trim().toLowerCase();
+      const wDifficulty =
+        wDiffRaw === 'easy' || wDiffRaw === 'سهل'
+          ? 'easy'
+          : wDiffRaw === 'hard' || wDiffRaw === 'صعب'
+          ? 'hard'
+          : wDiffRaw === 'medium' || wDiffRaw === 'متوسط'
+          ? 'medium'
+          : undefined;
+      clean.push({
+        prompt,
+        options: [],
+        correctIndex: -1,
+        type: 'written',
+        modelAnswer,
+        ...(hintRaw ? { hint: hintRaw } : {}),
+        ...(wSkill ? { skill: wSkill } : {}),
+        ...(wDifficulty ? { difficulty: wDifficulty } : {}),
+        ...(item.isNafis === true || item.isNafis === 'true' ? { isNafis: true } : {}),
+      });
+      continue;
+    }
+
     const rawOpts = Array.isArray(item.options ?? item.choices)
       ? ((item.options ?? item.choices) as unknown[])
       : [];
@@ -237,6 +276,7 @@ function sanitizeQuestions(
       prompt,
       options,
       correctIndex,
+      type: 'mcq',
       ...(explanationRaw ? { explanation: explanationRaw } : {}),
       ...(skillRaw ? { skill: skillRaw } : {}),
       ...(difficulty ? { difficulty } : {}),
