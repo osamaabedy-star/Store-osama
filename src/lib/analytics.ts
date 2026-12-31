@@ -32,7 +32,7 @@ export function checkAndApplyNotrackParam(): boolean {
   if (typeof window === 'undefined') return false;
   try {
     const params = new URLSearchParams(window.location.search);
-    if (params.get('notrack') === '1' || params.has('admin') || window.location.hash.toLowerCase() === '#admin') {
+    if (params.get('notrack') === '1') {
       setDeviceExcludedFromAnalytics(true);
       if (params.has('notrack')) {
         params.delete('notrack');
@@ -124,6 +124,52 @@ export async function recordStoreVisit(currentUserEmail?: string | null): Promis
     if (isNewDailyUnique) {
       try {
         window.localStorage.setItem(UNIQUE_DAY_KEY, todayKey);
+      } catch {
+        // Ignore storage error
+      }
+    }
+  } catch {
+    // Analytics errors should never impact visitors
+  }
+}
+
+const SESSION_QUIZ_VISIT_KEY = 'osama_quiz_visit_counted_v1';
+const UNIQUE_QUIZ_KEY = 'osama_unique_quiz_v1';
+
+/**
+ * Counts one quiz-section visitor per browser session. The write goes through
+ * /api/visits (Admin SDK) so it never depends on Firestore client rules or on
+ * the store's read quota, and it costs a single write per session.
+ */
+export async function recordQuizVisit(): Promise<void> {
+  if (typeof window === 'undefined') return;
+  if (isDeviceExcludedFromAnalytics()) return;
+
+  try {
+    if (window.sessionStorage.getItem(SESSION_QUIZ_VISIT_KEY) === '1') return;
+    window.sessionStorage.setItem(SESSION_QUIZ_VISIT_KEY, '1');
+  } catch {
+    // Continue even if sessionStorage is restricted
+  }
+
+  let isNewUnique = false;
+  try {
+    isNewUnique = window.localStorage.getItem(UNIQUE_QUIZ_KEY) !== '1';
+  } catch {
+    isNewUnique = false;
+  }
+
+  try {
+    const res = await fetch('/api/visits', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ area: 'quiz', unique: isNewUnique }),
+      keepalive: true,
+    });
+    if (!res.ok) return;
+    if (isNewUnique) {
+      try {
+        window.localStorage.setItem(UNIQUE_QUIZ_KEY, '1');
       } catch {
         // Ignore storage error
       }
