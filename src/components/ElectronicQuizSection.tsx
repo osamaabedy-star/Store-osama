@@ -970,42 +970,16 @@ export function ElectronicQuizSection({
     <section className="max-w-5xl mx-auto px-3 sm:px-6 pb-20 space-y-3">
       {/* 1. Header card: slim brand band + subject stats */}
       <div className="rounded-3xl overflow-hidden bg-white border border-[#E5E3DC] shadow-[0_2px_10px_rgba(20,20,19,0.05)]">
-        <div className="relative bg-gradient-to-l from-[#07332A] via-[#0B4A3E] to-[#0F5C4D] text-white px-4 pt-3 pb-4">
+        <div className="relative bg-gradient-to-l from-[#0A3B31] via-[#0C4A3D] to-[#0F5C4D] text-white px-3.5 pt-3.5 pb-3.5">
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute -top-16 -left-12 w-44 h-44 rounded-full bg-[#C59B38]/20 blur-2xl"
+            className="pointer-events-none absolute -top-20 -left-16 w-40 h-40 rounded-full bg-[#C59B38]/15 blur-3xl"
           />
           <div className="relative flex items-start justify-between gap-2">
             <div className="min-w-0">
               <h2 className="text-[19px] sm:text-2xl font-extrabold leading-tight tracking-tight">
                 {subTab === 'speed' ? 'القراءة السريعة والفهم' : 'بنك الأسئلة والتحديات'}
               </h2>
-              {(studyStreak.currentStreak > 0 ||
-                studentSummary.avgPct !== null ||
-                (subTab === 'quiz' && matchingLessons.length > 0)) && (
-                <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[12px] font-extrabold font-mono-num">
-                  {studyStreak.currentStreak > 0 && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-white/12 px-2.5 py-1 text-[#FDE68A]">
-                      <Flame className="w-3.5 h-3.5" />
-                      <span>{studyStreak.currentStreak}</span>
-                      <span className="text-white/75">يوم متتابع</span>
-                    </span>
-                  )}
-                  {studentSummary.avgPct !== null && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-white/12 px-2.5 py-1 text-white/90">
-                      <Award className="w-3.5 h-3.5" />
-                      <span className="text-white/75">متوسطك</span>
-                      <span>{studentSummary.avgPct}%</span>
-                    </span>
-                  )}
-                  {subTab === 'quiz' && matchingLessons.length > 0 && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-white/12 px-2.5 py-1 text-[#E8CE82]">
-                      <span className="text-white/75">إتقان المادة</span>
-                      <span>{masteryPct}%</span>
-                    </span>
-                  )}
-                </div>
-              )}
             </div>
             <div className="flex items-center gap-1 shrink-0">
               <button
@@ -1013,21 +987,45 @@ export function ElectronicQuizSection({
                 onClick={handleCopyShareLink}
                 aria-label="نسخ رابط هذا القسم"
                 title="نسخ رابط هذا القسم"
-                className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-white/20 border border-white/35 hover:bg-white/30 text-white transition-colors"
+                className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-white/10 border border-white/20 hover:bg-white/20 text-white/90 transition-colors"
               >
-                {shareLinkCopied ? <Check className="w-4.5 h-4.5" /> : <Link2 className="w-4.5 h-4.5" />}
+                {shareLinkCopied ? <Check className="w-4 h-4" /> : <Link2 className="w-4 h-4" />}
               </button>
               <button
                 type="button"
                 onClick={onBackToNotes}
                 aria-label="العودة إلى المذكرات"
                 title="العودة إلى المذكرات"
-                className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-white/20 border border-white/35 hover:bg-white/30 text-white transition-colors"
+                className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-white/10 border border-white/20 hover:bg-white/20 text-white/90 transition-colors"
               >
-                <ArrowRight className="w-4.5 h-4.5" />
+                <ArrowRight className="w-4 h-4" />
               </button>
             </div>
           </div>
+
+          {subTab === 'quiz' && (
+            <div className="mt-3 grid grid-cols-3 gap-1.5">
+              <div className="rounded-xl bg-white/[0.09] border border-white/15 px-1 py-2 text-center">
+                <div className="text-[17px] font-extrabold font-mono-num leading-none text-white">
+                  {matchingLessons.length > 0 ? `${masteryPct}%` : '—'}
+                </div>
+                <div className="mt-1 text-[9px] font-bold text-white/65">إتقان المادة</div>
+              </div>
+              <div className="rounded-xl bg-white/[0.09] border border-white/15 px-1 py-2 text-center">
+                <div className="text-[17px] font-extrabold font-mono-num leading-none text-white">
+                  {studentSummary.avgPct !== null ? `${studentSummary.avgPct}%` : '—'}
+                </div>
+                <div className="mt-1 text-[9px] font-bold text-white/65">متوسطك</div>
+              </div>
+              <div className="rounded-xl bg-white/[0.09] border border-white/15 px-1 py-2 text-center">
+                <div className="text-[17px] font-extrabold font-mono-num leading-none text-[#F0D79A]">
+                  {studyStreak.currentStreak > 0 ? studyStreak.currentStreak : '—'}
+                </div>
+                <div className="mt-1 text-[9px] font-bold text-white/65">يوم متتابع</div>
+              </div>
+            </div>
+          )}
+
         </div>
       </div>
 
@@ -1207,80 +1205,75 @@ export function ElectronicQuizSection({
                     <span>{masteredInSubject} درس مُتقن</span>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const nextLesson = matchingLessons.find((l) => !masteredLessonIds.has(l.id)) ?? matchingLessons[0];
-                      if (nextLesson) startLessonQuiz(nextLesson);
-                    }}
-                    className="w-full text-right bg-[#0F5C4D] hover:bg-[#0A4237] text-white rounded-xl px-2.5 py-2 shadow-[0_3px_10px_rgba(15,92,77,0.16)] transition-colors flex items-center justify-between gap-1.5"
-                  >
-                    <span className="min-w-0">
-                      <span className="block text-[11.5px] font-extrabold">ابدأ الدرس</span>
-                      <span className="mt-0.5 block text-[9.5px] text-white/75 truncate">
+                  <div className={`grid gap-1.5 ${savedMistakesForSubject.length > 0 ? 'grid-cols-4' : 'grid-cols-3'}`}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextLesson =
+                          matchingLessons.find((l) => !masteredLessonIds.has(l.id)) ?? matchingLessons[0];
+                        if (nextLesson) startLessonQuiz(nextLesson);
+                      }}
+                      className="min-w-0 rounded-xl px-1 py-2 bg-[#0F5C4D] hover:bg-[#0A4237] text-white shadow-[0_3px_10px_rgba(15,92,77,0.16)] transition-colors flex flex-col items-center gap-1 text-center"
+                    >
+                      <span className="w-6 h-6 rounded-full bg-white/15 flex items-center justify-center shrink-0">
+                        <Play className="w-3 h-3 fill-current" />
+                      </span>
+                      <span className="text-[10px] font-extrabold leading-tight">ابدأ الدرس</span>
+                      <span className="w-full text-[8.5px] text-white/75 leading-tight line-clamp-2">
                         {(() => {
                           const nextLesson =
                             matchingLessons.find((l) => !masteredLessonIds.has(l.id)) ?? matchingLessons[0];
-                          return nextLesson ? nextLesson.lessonTitle : 'اختر درساً من القائمة';
+                          return nextLesson ? nextLesson.lessonTitle : 'اختر درساً';
                         })()}
                       </span>
-                    </span>
-                    <span className="w-6 h-6 rounded-full bg-white/15 flex items-center justify-center shrink-0">
-                      <Play className="w-3 h-3 fill-current" />
-                    </span>
-                  </button>
+                    </button>
 
-                  <button
-                    type="button"
-                    onClick={() => startLessonsQuiz(matchingLessons, undefined, undefined, { perLesson: 5 })}
-                    className="w-full text-right bg-gradient-to-l from-[#0B4A3E] to-[#0F5C4D] hover:brightness-110 text-white rounded-xl px-2.5 py-2 shadow-[0_3px_10px_rgba(15,92,77,0.16)] transition-all flex items-center justify-between gap-1.5"
-                  >
-                    <span className="min-w-0">
-                      <span className="block text-[11.5px] font-extrabold">اختبار شامل</span>
-                      <span className="mt-0.5 block text-[9.5px] text-white/75 font-mono-num">
-                        كل الدروس · {lessonsWord(matchingLessons.length)} {matchingLessons.length}
+                    <button
+                      type="button"
+                      onClick={() => startLessonsQuiz(matchingLessons, undefined, undefined, { perLesson: 5 })}
+                      className="min-w-0 rounded-xl px-1 py-2 bg-gradient-to-l from-[#0B4A3E] to-[#0F5C4D] hover:brightness-110 text-white shadow-[0_3px_10px_rgba(15,92,77,0.16)] transition-all flex flex-col items-center gap-1 text-center"
+                    >
+                      <span className="w-6 h-6 rounded-full bg-white/15 flex items-center justify-center shrink-0">
+                        <Play className="w-3 h-3 fill-current" />
                       </span>
-                    </span>
-                    <span className="w-6 h-6 rounded-full bg-white/15 flex items-center justify-center shrink-0">
-                      <Play className="w-3 h-3 fill-current" />
-                    </span>
-                  </button>
-                  </div>
-
-                  <div className="flex items-stretch gap-2">
-                    {savedMistakesForSubject.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={startMistakesBankQuiz}
-                        className="w-[104px] shrink-0 bg-amber-50 border border-amber-300 hover:bg-amber-100/70 rounded-2xl px-2 py-2.5 transition-all flex flex-col items-center gap-1"
-                      >
-                        <span className="w-8 h-8 rounded-xl bg-amber-200/70 text-amber-900 flex items-center justify-center">
-                          <Target className="w-4 h-4" />
-                        </span>
-                        <span className="text-[11px] font-extrabold text-amber-950 whitespace-nowrap">
-                          تحدي أخطائي
-                        </span>
-                        <span className="text-[10px] font-bold text-amber-800 font-mono-num whitespace-nowrap">
-                          {savedMistakesForSubject.length} سؤال
-                        </span>
-                      </button>
-                    )}
+                      <span className="text-[10px] font-extrabold leading-tight">اختبار شامل</span>
+                      <span className="w-full text-[8.5px] text-white/75 font-mono-num leading-tight">
+                        {matchingLessons.length} {lessonsWord(matchingLessons.length)}
+                      </span>
+                    </button>
 
                     {matchingLessons.length > 1 && (
                       <button
                         type="button"
                         onClick={() => setSelectionMode(true)}
-                        className="w-[104px] shrink-0 bg-white border border-[#E5E3DC] hover:border-[#0F5C4D]/50 hover:shadow-[0_2px_8px_rgba(20,20,19,0.06)] rounded-xl px-2 py-2 transition-all flex flex-col items-center gap-0.5"
+                        className="min-w-0 rounded-xl px-1 py-2 bg-white border border-[#E5E3DC] hover:border-[#0F5C4D]/50 hover:shadow-[0_2px_8px_rgba(20,20,19,0.06)] transition-all flex flex-col items-center gap-1 text-center"
                       >
-                        <span className="w-8 h-8 rounded-xl bg-[#F2EFE9] text-[#5C5A54] flex items-center justify-center">
-                          <ListChecks className="w-4 h-4" />
+                        <span className="w-6 h-6 rounded-xl bg-[#F2EFE9] text-[#5C5A54] flex items-center justify-center shrink-0">
+                          <ListChecks className="w-3.5 h-3.5" />
                         </span>
-                        <span className="text-[11px] font-extrabold text-[#141413] whitespace-nowrap">
+                        <span className="text-[10px] font-extrabold text-[#141413] leading-tight">
                           اختيار دروس
                         </span>
-                        <span className="text-[10px] font-bold text-[#8E8B82] whitespace-nowrap">
+                        <span className="w-full text-[8.5px] font-bold text-[#8E8B82] leading-tight">
                           حدّد الدروس
+                        </span>
+                      </button>
+                    )}
+
+                    {savedMistakesForSubject.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={startMistakesBankQuiz}
+                        className="min-w-0 rounded-xl px-1 py-2 bg-amber-50 border border-amber-300 hover:bg-amber-100/70 transition-all flex flex-col items-center gap-1 text-center"
+                      >
+                        <span className="w-6 h-6 rounded-xl bg-amber-200/70 text-amber-900 flex items-center justify-center shrink-0">
+                          <Target className="w-3.5 h-3.5" />
+                        </span>
+                        <span className="text-[10px] font-extrabold text-amber-950 leading-tight">
+                          تحدي أخطائي
+                        </span>
+                        <span className="w-full text-[8.5px] font-bold text-amber-800 font-mono-num leading-tight">
+                          {savedMistakesForSubject.length} سؤال
                         </span>
                       </button>
                     )}
