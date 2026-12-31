@@ -1109,57 +1109,8 @@ export function ElectronicQuizSection({
 
       </div>
 
-      {/* 2. Section tabs */}
-      <div className="flex items-stretch gap-5 border-b border-[#E5E3DC] px-1">
-        <button
-          type="button"
-          onClick={() => setSubTab('quiz')}
-          className={`relative inline-flex items-center gap-1.5 pb-2 pt-1 text-[12px] font-extrabold transition-colors ${
-            subTab === 'quiz' ? 'text-[#0F5C4D]' : 'text-[#8E8B82] hover:text-[#5C5A54]'
-          }`}
-        >
-          <ClipboardCheck className="w-3.5 h-3.5" />
-          <span>الاختبارات والتحديات</span>
-          {subTab === 'quiz' && (
-            <span className="absolute inset-x-0 -bottom-px h-[2px] rounded-full bg-[#0F5C4D]" />
-          )}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setSubTab('speed')}
-          className={`relative inline-flex items-center gap-1.5 pb-2 pt-1 text-[12px] font-extrabold transition-colors ${
-            subTab === 'speed' ? 'text-[#0F5C4D]' : 'text-[#8E8B82] hover:text-[#5C5A54]'
-          }`}
-        >
-          {isSpeedReadingClosed ? (
-            <Lock className="w-3.5 h-3.5" />
-          ) : (
-            <Gauge className="w-3.5 h-3.5" />
-          )}
-          <span>القراءة السريعة</span>
-          {subTab === 'speed' && (
-            <span className="absolute inset-x-0 -bottom-px h-[2px] rounded-full bg-[#0F5C4D]" />
-          )}
-        </button>
-        <button
-          type="button"
-          onClick={handleCopyShareLink}
-          aria-label="نسخ رابط هذا القسم"
-          title="نسخ رابط هذا القسم"
-          className={`ms-auto mb-1 inline-flex shrink-0 items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-extrabold transition-colors ${
-            shareLinkCopied
-              ? 'border-[#0F5C4D] bg-[#0F5C4D] text-white'
-              : 'border-[#E5E3DC] bg-white text-[#0F5C4D] hover:bg-[#F7F5EF]'
-          }`}
-        >
-          {shareLinkCopied ? <Check className="w-3.5 h-3.5" /> : <Link2 className="w-3.5 h-3.5" />}
-          <span>{shareLinkCopied ? 'تم النسخ' : 'نسخ الرابط'}</span>
-        </button>
-      </div>
-
-      {/* 3. Filters: semester on its own row, then grade and subject */}
-      <div className="space-y-2">
+      {/* 1b. Semester tabs (moved up, above grade/subject) */}
+      <div className="pb-1">
         <div
           role="tablist"
           aria-label="اختيار الفصل الدراسي"
@@ -1185,7 +1136,42 @@ export function ElectronicQuizSection({
             );
           })}
         </div>
+      </div>
 
+      {/* 2. Section tabs */}
+      <div className="flex items-stretch gap-5 border-b border-[#E5E3DC] px-1">
+        <button
+          type="button"
+          onClick={() => setSubTab('quiz')}
+          className={`relative inline-flex items-center gap-1.5 pb-2 pt-1 text-[12px] font-extrabold transition-colors ${
+            subTab === 'quiz' ? 'text-[#0F5C4D]' : 'text-[#8E8B82] hover:text-[#5C5A54]'
+          }`}
+        >
+          <ClipboardCheck className="w-3.5 h-3.5" />
+          <span>الاختبارات والتحديات</span>
+          {subTab === 'quiz' && (
+            <span className="absolute inset-x-0 -bottom-px h-[2px] rounded-full bg-[#0F5C4D]" />
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={handleCopyShareLink}
+          aria-label="نسخ رابط هذا القسم"
+          title="نسخ رابط هذا القسم"
+          className={`ms-auto mb-1 inline-flex shrink-0 items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-extrabold transition-colors ${
+            shareLinkCopied
+              ? 'border-[#0F5C4D] bg-[#0F5C4D] text-white'
+              : 'border-[#E5E3DC] bg-white text-[#0F5C4D] hover:bg-[#F7F5EF]'
+          }`}
+        >
+          {shareLinkCopied ? <Check className="w-3.5 h-3.5" /> : <Link2 className="w-3.5 h-3.5" />}
+          <span>{shareLinkCopied ? 'تم النسخ' : 'نسخ الرابط'}</span>
+        </button>
+      </div>
+
+      {/* 3. Filters: grade and subject */}
+      <div className="space-y-2">
         <div className="flex items-center gap-1.5">
         <div className="flex-1 min-w-0">
           <ElegantSelect
@@ -1194,7 +1180,7 @@ export function ElectronicQuizSection({
             value={grade}
             isActiveFilter
             onChange={handleGradeChange}
-            buttonClassName="min-h-[34px] bg-[#0F5C4D]/[0.07] border-[#0F5C4D]/30 text-[#0A4237] font-extrabold rounded-xl"
+            buttonClassName="min-h-[34px] bg-[#0F5C4D]/[0.07] border-[#0F5C4D]! ring-2 ring-[#0F5C4D]/35 text-[#0A4237] font-extrabold rounded-xl"
             options={allStudentGrades.map((g) => ({
               value: g,
               label: g.replace(/^الصف\s+/, ''),
@@ -1208,7 +1194,7 @@ export function ElectronicQuizSection({
             align="left"
             value={subject}
             onChange={(val) => setSubject(val)}
-            buttonClassName="min-h-[34px] bg-[#B45309]/[0.07] border-[#B45309]/30 text-[#92400E] font-extrabold rounded-xl"
+            buttonClassName="min-h-[34px] bg-[#D4AF37]/[0.10] border-[#D4AF37]! ring-2 ring-[#D4AF37]/45 text-[#7A5A12] font-extrabold rounded-xl"
             options={availableSubjects.map((subj) => ({
               value: subj,
               label: subj,
