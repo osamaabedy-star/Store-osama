@@ -137,9 +137,9 @@ const SESSION_QUIZ_VISIT_KEY = 'osama_quiz_visit_counted_v1';
 const UNIQUE_QUIZ_KEY = 'osama_unique_quiz_v1';
 
 /**
- * Counts one quiz-section visitor per browser session. The write goes through
- * /api/visits (Admin SDK) so it never depends on Firestore client rules or on
- * the store's read quota, and it costs a single write per session.
+ * Counts one quiz-section visitor per browser session. Writes to the same
+ * storeAnalytics collection the storefront already uses (doc id "quiz"), so it
+ * costs one write per session and needs no server credentials.
  */
 export async function recordQuizVisit(): Promise<void> {
   if (typeof window === 'undefined') return;
@@ -152,7 +152,7 @@ export async function recordQuizVisit(): Promise<void> {
     // Continue even if sessionStorage is restricted
   }
 
-  let isNewUnique = false;
+  let isNewUnique = true;
   try {
     isNewUnique = window.localStorage.getItem(UNIQUE_QUIZ_KEY) !== '1';
   } catch {
@@ -160,13 +160,15 @@ export async function recordQuizVisit(): Promise<void> {
   }
 
   try {
-    const res = await fetch('/api/visits', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ area: 'quiz', unique: isNewUnique }),
-      keepalive: true,
-    });
-    if (!res.ok) return;
+    await setDoc(
+      doc(db, 'storeAnalytics', 'quiz'),
+      {
+        visitCount: increment(1),
+        uniqueVisitorCount: increment(isNewUnique ? 1 : 0),
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
     if (isNewUnique) {
       try {
         window.localStorage.setItem(UNIQUE_QUIZ_KEY, '1');
