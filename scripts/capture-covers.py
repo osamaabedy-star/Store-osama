@@ -1,11 +1,21 @@
 #!/usr/bin/env python3
-"""Export page 1 of every published note into public/catalog/previews/.
+"""Export note covers and preview pages into public/catalog/previews/.
 
-The storefront catalog is static (scripts/capture-catalog.mjs), but covers used to be
-served only by /api/preview-image, which reads Firestore on every cold request. When
-the free daily read quota runs out that function answers 503 and every cover on the
-home page breaks. This script copies the cover image out of Firestore once and stores
-it in the repo, so the home page needs no Firestore read at all.
+The storefront catalog is static (scripts/capture-catalog.mjs), but cover images and
+the flipbook preview pages used to be served only by /api/preview-image, which reads
+Firestore on every cold request. When the free daily read quota runs out that function
+answers 503 and every cover on the home page breaks. This script copies the images out
+of Firestore once and stores them in the repo, so browsing the store needs no Firestore
+read at all.
+
+Per published note it writes:
+  public/catalog/previews/<noteId>-cover.jpg    page 1, small, for the catalog cards
+  public/catalog/previews/<noteId>-p<N>.jpg     preview pages 1..7, readable size
+
+and public/catalog/previews.json, which maps "<noteId>:cover" and "<noteId>:<page>"
+to those files. The app reads the static file first and falls back to
+/api/preview-image for anything that was never exported (a note published after the
+last run).
 
 Usage: python3 scripts/capture-covers.py
 """
@@ -26,7 +36,9 @@ CONFIG_PATH = os.path.join(ROOT, "firebase-applet-config.json")
 OUT_DIR = os.path.join(ROOT, "public", "catalog", "previews")
 MANIFEST_PATH = os.path.join(ROOT, "public", "catalog", "previews.json")
 
-MAX_WIDTH = 520
+MAX_PREVIEW_PAGES = 7
+COVER_WIDTH = 520
+PAGE_WIDTH = 1000
 JPEG_QUALITY = 76
 
 
@@ -35,13 +47,18 @@ def load_config() -> dict:
         return json.load(handle)
 
 
+def quota_error(body: str) -> bool:
+    lowered = body.lower()
+    return "resource_exhausted" in lowered or "quota" in lowered
+
+
 def api_get(url: str) -> dict | None:
     try:
         with urllib.request.urlopen(url, timeout=30) as response:
             return json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as error:
         body = error.read().decode("utf-8", "replace")[:400]
-        if error.code == 429 or "RESOURCE_EXHAUSTED" in body or "quota" in body.lower():
+        if error.code == 429 or quota_error(body):
             raise SystemExit(
                 "Firestore refused the request: daily read quota is exhausted. "
                 "Run this again after the quota resets (midnight Pacific time).\n" + body
@@ -51,7 +68,7 @@ def api_get(url: str) -> dict | None:
         raise SystemExit(f"Firestore HTTP {error.code}: {body}")
 
 
-def published_note_ids(base: str, api_key: str) -> list[str]:
+def published_notes(base: str, api_key: str) -> list[tuple[str, int]]:
     query = {
         "structuredQuery": {
             "from": [{"collectionId": "notes"}],
@@ -76,16 +93,33 @@ def published_note_ids(base: str, api_key: str) -> list[str]:
             rows = json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as error:
         body = error.read().decode("utf-8", "replace")[:400]
+        if error.code == 429 or quota_error(body):
+            raise SystemExit(
+                "Firestore refused the query: daily read quota is exhausted. "
+                "Run this again after the quota resets (midnight Pacific time).\n" + body
+            )
         raise SystemExit(f"Firestore query failed: HTTP {error.code} {body}")
-    ids = []
+
+    notes: list[tuple[str, int]] = []
     for row in rows:
         document = row.get("document")
-        if document:
-            ids.append(document["name"].rsplit("/", 1)[-1])
-    return ids
+        if not document:
+            continue
+        note_id = document["name"].rsplit("/", 1)[-1]
+        raw_pages = (
+            document.get("fields", {})
+            .get("previewCount", {})
+            .get("integerValue")
+        )
+        try:
+            pages = int(raw_pages)
+        except (TypeError, ValueError):
+            pages = MAX_PREVIEW_PAGES
+        notes.append((note_id, max(1, min(pages, MAX_PREVIEW_PAGES))))
+    return notes
 
 
-def cover_bytes(data_url: str) -> bytes | None:
+def render_jpeg(data_url: str, max_width: int) -> bytes | None:
     if not isinstance(data_url, str) or not data_url.startswith("data:image/"):
         return None
     header, _, payload = data_url.partition(",")
@@ -103,12 +137,22 @@ def cover_bytes(data_url: str) -> bytes | None:
         return None
     if image.mode not in ("RGB", "L"):
         image = image.convert("RGB")
-    if image.width > MAX_WIDTH:
-        height = round(image.height * MAX_WIDTH / image.width)
-        image = image.resize((MAX_WIDTH, height), Image.LANCZOS)
+    if image.width > max_width:
+        height = round(image.height * max_width / image.width)
+        image = image.resize((max_width, height), Image.LANCZOS)
     buffer = io.BytesIO()
     image.save(buffer, format="JPEG", quality=JPEG_QUALITY, optimize=True, progressive=True)
     return buffer.getvalue()
+
+
+def write_if_changed(path: str, payload: bytes) -> bool:
+    if os.path.exists(path):
+        with open(path, "rb") as handle:
+            if handle.read() == payload:
+                return False
+    with open(path, "wb") as handle:
+        handle.write(payload)
+    return True
 
 
 def main() -> None:
@@ -119,8 +163,8 @@ def main() -> None:
     )
     api_key = config["apiKey"]
 
-    note_ids = published_note_ids(base, api_key)
-    print(f"published notes: {len(note_ids)}")
+    notes = published_notes(base, api_key)
+    print(f"published notes: {len(notes)}")
     os.makedirs(OUT_DIR, exist_ok=True)
 
     manifest: dict[str, str] = {}
@@ -128,48 +172,53 @@ def main() -> None:
     unchanged = 0
     missing: list[str] = []
 
-    for note_id in note_ids:
-        page = api_get(
-            f"{base}/documents/notes/{note_id}/previewPages/page_1?key={api_key}"
-        )
-        data_url = None
-        if page:
-            data_url = (
-                page.get("fields", {}).get("imageDataUrl", {}).get("stringValue")
+    for note_id, page_count in notes:
+        for page_number in range(1, page_count + 1):
+            doc = api_get(
+                f"{base}/documents/notes/{note_id}/previewPages/page_{page_number}?key={api_key}"
             )
-        image_bytes = cover_bytes(data_url) if data_url else None
-        if image_bytes is None:
-            missing.append(note_id)
-            continue
+            data_url = None
+            if doc:
+                data_url = doc.get("fields", {}).get("imageDataUrl", {}).get("stringValue")
+            if not data_url:
+                missing.append(f"{note_id}#{page_number}")
+                continue
 
-        file_name = f"{note_id}.jpg"
-        path = os.path.join(OUT_DIR, file_name)
-        existing = None
-        if os.path.exists(path):
-            with open(path, "rb") as handle:
-                existing = handle.read()
-        if existing != image_bytes:
-            with open(path, "wb") as handle:
-                handle.write(image_bytes)
-            written += 1
-        else:
-            unchanged += 1
-        manifest[f"{note_id}:1"] = f"/catalog/previews/{file_name}"
+            page_bytes = render_jpeg(data_url, PAGE_WIDTH)
+            if page_bytes is None:
+                missing.append(f"{note_id}#{page_number}")
+                continue
+            page_file = f"{note_id}-p{page_number}.jpg"
+            if write_if_changed(os.path.join(OUT_DIR, page_file), page_bytes):
+                written += 1
+            else:
+                unchanged += 1
+            manifest[f"{note_id}:{page_number}"] = f"/catalog/previews/{page_file}"
+
+            if page_number == 1:
+                cover_bytes = render_jpeg(data_url, COVER_WIDTH)
+                if cover_bytes is not None:
+                    cover_file = f"{note_id}-cover.jpg"
+                    if write_if_changed(os.path.join(OUT_DIR, cover_file), cover_bytes):
+                        written += 1
+                    else:
+                        unchanged += 1
+                    manifest[f"{note_id}:cover"] = f"/catalog/previews/{cover_file}"
+        print(f"  {note_id}: {page_count} page(s)")
 
     with open(MANIFEST_PATH, "w", encoding="utf-8") as handle:
         json.dump(dict(sorted(manifest.items())), handle, indent=1)
         handle.write("\n")
 
-    total_bytes = sum(
-        os.path.getsize(os.path.join(OUT_DIR, name)) for name in os.listdir(OUT_DIR)
-    )
+    files = os.listdir(OUT_DIR)
+    total_bytes = sum(os.path.getsize(os.path.join(OUT_DIR, name)) for name in files)
     print(
-        f"covers in manifest: {len(manifest)} · written: {written} · unchanged: {unchanged} "
-        f"· total size: {total_bytes / 1024 / 1024:.2f} MB"
+        f"manifest entries: {len(manifest)} · files: {len(files)} · written: {written} "
+        f"· unchanged: {unchanged} · total size: {total_bytes / 1024 / 1024:.2f} MB"
     )
     if missing:
-        print(f"notes without a page-1 cover ({len(missing)}): {', '.join(missing)}")
-        print("those keep using /api/preview-image until a cover exists")
+        print(f"missing images ({len(missing)}): {', '.join(missing[:20])}")
+        print("those keep using /api/preview-image")
 
 
 if __name__ == "__main__":
