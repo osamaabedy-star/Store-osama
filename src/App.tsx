@@ -10,12 +10,15 @@ import {
   Gauge,
   Eye,
   KeyRound,
+  Leaf,
   Loader2,
   Lock,
   MessageCircle,
+  Moon,
   Search,
   ShoppingCart,
   Star,
+  Sun,
   Trash2,
   X,
 } from 'lucide-react';
@@ -31,6 +34,14 @@ import {
   where,
 } from 'firebase/firestore';
 import { ADMIN_EMAIL, auth, db, testConnection } from './lib/firebase';
+import {
+  THEME_META,
+  applyThemeMode,
+  loadThemeMode,
+  nextThemeMode,
+  saveThemeMode,
+  type ThemeMode,
+} from './theme';
 import {
   checkAndApplyNotrackParam,
   recordNoteView,
@@ -364,6 +375,21 @@ function StorefrontApp() {
   const [resolvedCovers, setResolvedCovers] = useState<Record<string, string>>({});
   const attemptedCoverIdsRef = useRef<Set<string>>(new Set());
   const [headerIconError, setHeaderIconError] = useState(false);
+
+  const [themeMode, setThemeMode] = useState<ThemeMode>(() => loadThemeMode());
+
+  useEffect(() => {
+    applyThemeMode(themeMode);
+  }, [themeMode]);
+
+  const cycleThemeMode = () => {
+    setThemeMode((current) => {
+      const next = nextThemeMode(current);
+      saveThemeMode(next);
+      applyThemeMode(next);
+      return next;
+    });
+  };
   const [loadingCatalog, setLoadingCatalog] = useState(!initialOfflineSnapshot?.notes.length);
 
   const [selectedSemester, setSelectedSemester] = useState<'all' | 'first' | 'second'>('all');
@@ -1651,6 +1677,19 @@ function StorefrontApp() {
                   </div>
                 </div>
 
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={cycleThemeMode}
+                    aria-label={`تبديل المظهر — الحالي: ${THEME_META[themeMode].hint}`}
+                    title={`المظهر الحالي: ${THEME_META[themeMode].hint} — اضغط للتبديل`}
+                    className="theme-toggle shrink-0"
+                  >
+                    {themeMode === 'day' && <Sun className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />}
+                    {themeMode === 'night' && <Moon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />}
+                    {themeMode === 'calm' && <Leaf className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />}
+                    <span className="hidden sm:inline">{THEME_META[themeMode].label}</span>
+                  </button>
                 {!settings.isStoreClosed && (
                   <button
                     type="button"
@@ -1666,6 +1705,7 @@ function StorefrontApp() {
                     )}
                   </button>
                 )}
+                </div>
               </div>
 
               {/* Row 2 on mobile / Left cluster on desktop: WhatsApp + TikTok + Install App, Lock, and Desktop Cart at far left */}
