@@ -60,9 +60,21 @@ html[data-theme='calm'] body {
 /* Surfaces */
 html[data-theme='night'] [class~='bg-white'],
 html[data-theme='calm'] [class~='bg-white'],
-html[data-theme='night'] [class*='bg-white/'],
-html[data-theme='calm'] [class*='bg-white/'] {
+html[data-theme='night'] [class*='bg-white/']:not([class*='bg-white/10']):not([class*='bg-white/12']):not([class*='bg-white/15']):not([class*='bg-white/20']),
+html[data-theme='calm'] [class*='bg-white/']:not([class*='bg-white/10']):not([class*='bg-white/12']):not([class*='bg-white/15']):not([class*='bg-white/20']) {
   background-color: var(--t-surface) !important;
+}
+
+/* Translucent white kept as-is on the green brand card */
+html[data-theme='night'] body [class*='bg-white/10'],
+html[data-theme='night'] body [class*='bg-white/12'],
+html[data-theme='night'] body [class*='bg-white/15'],
+html[data-theme='night'] body [class*='bg-white/20'],
+html[data-theme='calm'] body [class*='bg-white/10'],
+html[data-theme='calm'] body [class*='bg-white/12'],
+html[data-theme='calm'] body [class*='bg-white/15'],
+html[data-theme='calm'] body [class*='bg-white/20'] {
+  background-color: rgba(255, 255, 255, 0.16) !important;
 }
 
 html[data-theme='night'] [class*='bg-[#FAF9F6]'],
