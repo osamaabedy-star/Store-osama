@@ -1752,7 +1752,6 @@ function StorefrontApp() {
                     <span>الأسئلة الإلكترونية</span>
                   </button>
                 </div>
-                <HowToVideoCard />
               </div>
 
               {storeSection === 'quiz' ? (
@@ -2561,6 +2560,9 @@ function StorefrontApp() {
           )}
         </main>
       )}
+
+      {/* Floating, draggable "طريقة الدخول لبنك الأسئلة" video tile */}
+      {viewMode === 'store' && <HowToVideoCard />}
 
       {/* Store Mission Note */}
       <footer className="border-t border-[#E5E3DC]/80">
