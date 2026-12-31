@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { Award, Check, ChevronDown, Download, RotateCcw, Star } from 'lucide-react';
+import { Award, Check, ChevronDown, Download, KeyRound, RotateCcw, Search, SlidersHorizontal, Star } from 'lucide-react';
 import {
   EDUCATION_STAGES,
   isGradeOpen,
@@ -32,6 +32,11 @@ interface CatalogFilterBarProps {
   onToggleFeatured: () => void;
   onToggleNafis: () => void;
   onToggleFree: () => void;
+  searchTerm: string;
+  onSearchChange: (value: string) => void;
+  onOpenCodeModal: () => void;
+  sortValue: string;
+  onSortChange: (value: string) => void;
 }
 
 function getStageShortLabel(stageId: StageId): string {
@@ -95,8 +100,14 @@ export function CatalogFilterBar({
   onToggleFeatured,
   onToggleNafis,
   onToggleFree,
+  searchTerm,
+  onSearchChange,
+  onOpenCodeModal,
+  sortValue,
+  onSortChange,
 }: CatalogFilterBarProps) {
   const [openMenu, setOpenMenu] = useState<'grade' | 'subject' | null>(null);
+  const [panelOpen, setPanelOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const gradeMenuId = useId();
   const subjectMenuId = useId();
@@ -358,8 +369,41 @@ export function CatalogFilterBar({
         </div>
       </div>
 
-      {/* Line 2: Single non-wrapping scrollable bar for quick filters & reset */}
-      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+      {/* Line 2: search + one filters button */}
+      <div className="flex items-center gap-2">
+        <div className="relative flex-1 min-w-0">
+          <Search className="w-3.5 h-3.5 text-[#5C5A54] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="search"
+            value={searchTerm}
+            onChange={(e) => onSearchChange(e.target.value)}
+            placeholder="ابحث باسم المذكرة أو الدرس..."
+            className="w-full pr-9 pl-3 py-2 bg-white border border-[#E5E3DC] rounded-xl text-xs text-[#141413] placeholder:text-[#8E8B82] focus:outline-none focus:border-[#0F5C4D]"
+          />
+        </div>
+        <button
+          type="button"
+          aria-expanded={panelOpen}
+          aria-label="تصفية المذكرات"
+          onClick={() => setPanelOpen((prev) => !prev)}
+          className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold rounded-xl border transition-colors whitespace-nowrap shrink-0 ${
+            panelOpen || hasActiveFilter
+              ? 'bg-[#0F5C4D] border-[#0F5C4D] text-white'
+              : 'bg-white border-[#E5E3DC] hover:border-[#0F5C4D] text-[#141413]'
+          }`}
+        >
+          <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+          <span>تصفية</span>
+          {hasActiveFilter && !panelOpen && (
+            <span className="w-1.5 h-1.5 rounded-full bg-[#D4AF37]" aria-hidden="true" />
+          )}
+        </button>
+      </div>
+
+      {panelOpen && (
+        <div className="bg-[#FAF9F6] border border-[#E5E3DC] rounded-xl p-2.5 space-y-2">
+      {/* Line 3: quick filters & reset */}
+      <div className="flex items-center gap-1.5 flex-wrap">
         <button
           type="button"
           onClick={onResetAll}
@@ -447,6 +491,31 @@ export function CatalogFilterBar({
           </button>
         )}
       </div>
+
+          <div className="flex items-center gap-2 pt-1 border-t border-[#E5E3DC]">
+            <select
+              aria-label="ترتيب المذكرات"
+              value={sortValue}
+              onChange={(e) => onSortChange(e.target.value)}
+              className="flex-1 min-w-0 px-2.5 py-2 bg-white border border-[#E5E3DC] rounded-lg text-[11px] font-bold text-[#141413] focus:outline-none focus:border-[#0F5C4D]"
+            >
+              <option value="featured">ترتيب: الأكثر طلباً</option>
+              <option value="newest">ترتيب: الأحدث</option>
+              <option value="freeFirst">ترتيب: المجاني أولاً</option>
+              <option value="priceAsc">ترتيب: الأقل سعراً</option>
+              <option value="priceDesc">ترتيب: الأعلى سعراً</option>
+            </select>
+            <button
+              type="button"
+              onClick={onOpenCodeModal}
+              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 bg-white border border-[#E5E3DC] hover:bg-[#F2EFE9] text-[#141413] text-[11px] font-bold rounded-lg transition-colors whitespace-nowrap shrink-0"
+            >
+              <KeyRound className="w-3.5 h-3.5 text-[#0F5C4D]" />
+              <span>لدي كود تحميل</span>
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
