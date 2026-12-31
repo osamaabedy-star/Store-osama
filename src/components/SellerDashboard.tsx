@@ -260,43 +260,59 @@ export function SellerDashboard({
     updatedAtMs: 0,
   });
 
-  // Public visit counters read from /api/visits (Admin SDK): two documents per
-  // load, independent of the heavier Firestore reads above, so the numbers stay
-  // visible even when the daily read quota is spent.
-  const [quizAnalytics, setQuizAnalytics] = useState<{ visits: number; today: number }>({
-    visits: 0,
-    today: 0,
-  });
-
-  const [publicCounters, setPublicCounters] = useState<{
-    store: { visits: number; today: number } | null;
-    quiz: { visits: number; today: number } | null;
-  }>({ store: null, quiz: null });
+  // Visit counters read straight from Firestore: one document each, independent of
+  // the heavier catalogue reads below, so the strip shows numbers even when those
+  // fail (quota) or when the quiz document is not readable yet.
+  const [visitCounters, setVisitCounters] = useState<{
+    store: number | null;
+    storeToday: number | null;
+    quiz: number | null;
+    quizToday: number | null;
+  }>({ store: null, storeToday: null, quiz: null, quizToday: null });
 
   useEffect(() => {
     let alive = true;
+    const readNumber = (snap: { exists: () => boolean; data: () => Record<string, unknown> | undefined }, key: string) => {
+      if (!snap.exists()) return null;
+      const value = snap.data()?.[key];
+      return typeof value === 'number' && Number.isFinite(value) ? value : null;
+    };
+    const dayKey = (() => {
+      const now = new Date();
+      const y = now.getFullYear();
+      const m = String(now.getMonth() + 1).padStart(2, '0');
+      const d = String(now.getDate()).padStart(2, '0');
+      return `day_${y}-${m}-${d}`;
+    })();
     void (async () => {
+      const next = { store: null as number | null, storeToday: null as number | null, quiz: null as number | null, quizToday: null as number | null };
       try {
-        const res = await fetch('/api/visits', { cache: 'no-store' });
-        if (!res.ok) return;
-        const data = (await res.json()) as {
-          store?: { visits?: unknown; today?: unknown };
-          quiz?: { visits?: unknown; today?: unknown };
-        };
-        if (!alive) return;
-        const num = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : 0);
-        setPublicCounters({
-          store: data.store ? { visits: num(data.store.visits), today: num(data.store.today) } : null,
-          quiz: data.quiz ? { visits: num(data.quiz.visits), today: num(data.quiz.today) } : null,
-        });
+        next.store = readNumber(await getDoc(doc(db, 'storeAnalytics', 'main')), 'visitCount');
       } catch {
-        // Counters are optional; keep the Firestore-based numbers as fallback
+        // ignore
       }
+      try {
+        next.storeToday = readNumber(await getDoc(doc(db, 'storeAnalytics', dayKey)), 'visitCount');
+      } catch {
+        // ignore
+      }
+      try {
+        next.quiz = readNumber(await getDoc(doc(db, 'storeAnalytics', 'quiz')), 'visitCount');
+      } catch {
+        // ignore
+      }
+      try {
+        next.quizToday = readNumber(await getDoc(doc(db, 'storeAnalytics', dayKey)), 'visitCount');
+      } catch {
+        // ignore
+      }
+      if (alive) setVisitCounters(next);
     })();
     return () => {
       alive = false;
     };
   }, []);
+
   const [dailyVisits, setDailyVisits] = useState<
     Array<{
       dateKey: string;
@@ -501,8 +517,6 @@ export function SellerDashboard({
       let mainUnique = 0;
       let mainInstalls = 0;
       let mainUpdatedMs = 0;
-      let quizVisits = 0;
-      let quizToday = 0;
       const dayMap = new Map<
         string,
         { visitCount: number; uniqueVisitorCount: number; appInstallCount: number }
@@ -523,9 +537,6 @@ export function SellerDashboard({
           mainUnique = uCount;
           mainInstalls = iCount;
           mainUpdatedMs = sData.updatedAt?.toMillis ? sData.updatedAt.toMillis() : 0;
-        } else if (d.id === 'quiz') {
-          quizVisits = vCount;
-          quizToday = vCount;
         } else if (d.id.startsWith('day_')) {
           dayMap.set(d.id.slice(4), {
             visitCount: vCount,
@@ -542,7 +553,6 @@ export function SellerDashboard({
         updatedAtMs: mainUpdatedMs,
       });
 
-      setQuizAnalytics({ visits: quizVisits, today: quizToday });
 
       let dlMainTotal = 0;
       let dlMainPaid = 0;
@@ -2461,10 +2471,10 @@ export function SellerDashboard({
           <div className="flex items-center gap-1.5">
             <span className="text-[#5C5A54]">الزيارات:</span>
             <strong className="font-mono-num tabular-nums text-sm text-[#141413]">
-              {(publicCounters.store ? publicCounters.store.visits : storeAnalytics.visitCount).toLocaleString('en-US')}
+              {(visitCounters.store ?? storeAnalytics.visitCount).toLocaleString('en-US')}
             </strong>
             <span className="text-[11px] text-[#0F5C4D] font-mono-num tabular-nums font-semibold">
-              (اليوم {(publicCounters.store ? publicCounters.store.today : todayVisits ? todayVisits.visitCount : 0).toLocaleString('en-US')})
+              (اليوم {(visitCounters.storeToday ?? (todayVisits ? todayVisits.visitCount : 0)).toLocaleString('en-US')})
             </span>
           </div>
 
@@ -2473,10 +2483,10 @@ export function SellerDashboard({
           <div className="flex items-center gap-1.5">
             <span className="text-[#5C5A54]">زوار الأسئلة:</span>
             <strong className="font-mono-num tabular-nums text-sm text-[#141413]">
-              {(publicCounters.quiz ? publicCounters.quiz.visits : quizAnalytics.visits).toLocaleString('en-US')}
+              {(visitCounters.quiz ?? 0).toLocaleString('en-US')}
             </strong>
             <span className="text-[11px] text-[#0F5C4D] font-mono-num tabular-nums font-semibold">
-              (اليوم {(publicCounters.quiz ? publicCounters.quiz.today : quizAnalytics.today).toLocaleString('en-US')})
+              (اليوم {(visitCounters.quizToday ?? 0).toLocaleString('en-US')})
             </span>
           </div>
 
