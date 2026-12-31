@@ -975,138 +975,58 @@ export function ElectronicQuizSection({
             aria-hidden="true"
             className="pointer-events-none absolute -top-16 -left-12 w-44 h-44 rounded-full bg-[#C59B38]/20 blur-2xl"
           />
-          <div className="relative space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[10px] font-bold tracking-wide text-[#E8CE82]">
-                {storeName} · التعلّم التفاعلي
-              </span>
-              <button
-                type="button"
-                onClick={onBackToNotes}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-bold text-white/90 transition-colors whitespace-nowrap"
-              >
-                <ArrowRight className="w-3.5 h-3.5" />
-                <span>المذكرات</span>
-              </button>
-            </div>
-
-            <div className="flex items-end justify-between gap-3">
-              <div className="min-w-0">
-                <h2 className="text-[19px] sm:text-2xl font-extrabold leading-tight tracking-tight">
-                  {subTab === 'speed' ? 'القراءة السريعة والفهم' : 'بنك الأسئلة والتحديات'}
-                </h2>
-
-                <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
-                  {editingStudentName ? (
-                    <form
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        const next = studentNameDraft.trim();
-                        const prefs = loadStudentReportPrefs();
-                        saveStudentReportPrefs({
-                          studentName: next,
-                          recipientPhone: prefs.recipientPhone || '',
-                        });
-                        setSavedStudentName(next);
-                        setEditingStudentName(false);
-                      }}
-                      className="flex items-center gap-1.5"
-                    >
-                      <input
-                        type="text"
-                        value={studentNameDraft}
-                        onChange={(e) => setStudentNameDraft(e.target.value)}
-                        placeholder="اكتب اسم الطالب"
-                        className="w-32 px-2 py-1 bg-white text-[#141413] rounded-md text-[11px] font-bold focus:outline-none"
-                        autoFocus
-                      />
-                      <button
-                        type="submit"
-                        className="px-2 py-1 bg-[#C59B38] hover:bg-[#b3892d] text-[#07332A] text-[11px] font-extrabold rounded-md"
-                      >
-                        حفظ
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setEditingStudentName(false)}
-                        className="px-1 py-1 text-[11px] text-white/70 hover:text-white"
-                      >
-                        إلغاء
-                      </button>
-                    </form>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setStudentNameDraft(savedStudentName.trim());
-                        setEditingStudentName(true);
-                      }}
-                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-white/75 hover:text-white transition-colors"
-                    >
-                      <Pencil className="w-3 h-3" />
-                      <span>
-                        {savedStudentName.trim()
-                          ? `أهلاً ${savedStudentName.trim()}`
-                          : 'سجّل اسمك ليُحفظ تقدمك'}
-                      </span>
-                    </button>
-                  )}
-
+          <div className="relative flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <h2 className="text-[19px] sm:text-2xl font-extrabold leading-tight tracking-tight">
+                {subTab === 'speed' ? 'القراءة السريعة والفهم' : 'بنك الأسئلة والتحديات'}
+              </h2>
+              {(studyStreak.currentStreak > 0 ||
+                studentSummary.avgPct !== null ||
+                (subTab === 'quiz' && matchingLessons.length > 0)) && (
+                <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[10.5px] font-bold text-white/80 font-mono-num">
                   {studyStreak.currentStreak > 0 && (
-                    <span className="inline-flex items-center gap-1 text-[10.5px] font-extrabold text-[#FDE68A]">
+                    <span className="inline-flex items-center gap-1 text-[#FDE68A]">
                       <Flame className="w-3 h-3" />
-                      <span className="font-mono-num">{studyStreak.currentStreak}</span>
+                      <span>{studyStreak.currentStreak}</span>
                       <span>يوم متتابع</span>
                     </span>
                   )}
-
                   {studentSummary.avgPct !== null && (
-                    <span className="inline-flex items-center gap-1 text-[10.5px] font-bold text-emerald-200 font-mono-num">
+                    <span className="inline-flex items-center gap-1">
                       <Award className="w-3 h-3" />
-                      متوسطك {studentSummary.avgPct}%
+                      <span>متوسطك {studentSummary.avgPct}%</span>
+                    </span>
+                  )}
+                  {subTab === 'quiz' && matchingLessons.length > 0 && (
+                    <span className="inline-flex items-center gap-1">
+                      <span>إتقان المادة {masteryPct}%</span>
                     </span>
                   )}
                 </div>
-              </div>
-
-              {subTab === 'quiz' && matchingLessons.length > 0 && (
-                <div className="shrink-0 text-center">
-                  <div className="relative w-12 h-12 mx-auto">
-                    <svg className="w-12 h-12 -rotate-90" viewBox="0 0 56 56" aria-hidden="true">
-                      <circle
-                        cx="28"
-                        cy="28"
-                        r="24"
-                        fill="none"
-                        stroke="rgba(255,255,255,0.18)"
-                        strokeWidth="4.5"
-                      />
-                      {masteryPct > 0 && (
-                        <circle
-                          cx="28"
-                          cy="28"
-                          r="24"
-                          fill="none"
-                          stroke="#E8CE82"
-                          strokeWidth="4.5"
-                          strokeLinecap="round"
-                          strokeDasharray={ringCircumference}
-                          strokeDashoffset={ringDashOffset}
-                          className="transition-all duration-500"
-                        />
-                      )}
-                    </svg>
-                    <span className="absolute inset-0 flex items-center justify-center text-[11px] font-extrabold font-mono-num">
-                      {masteryPct}%
-                    </span>
-                  </div>
-                  <div className="mt-1 text-[9px] font-bold text-[#E8CE82]">إتقان المادة</div>
-                </div>
               )}
+            </div>
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={handleCopyShareLink}
+                aria-label="نسخ رابط هذا القسم"
+                title="نسخ رابط هذا القسم"
+                className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 text-white/90 transition-colors"
+              >
+                {shareLinkCopied ? <Check className="w-3.5 h-3.5" /> : <Link2 className="w-3.5 h-3.5" />}
+              </button>
+              <button
+                type="button"
+                onClick={onBackToNotes}
+                aria-label="العودة إلى المذكرات"
+                title="العودة إلى المذكرات"
+                className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 text-white/90 transition-colors"
+              >
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
             </div>
           </div>
         </div>
-
       </div>
 
       {/* 1b. Semester tabs (moved up, above grade/subject) */}
@@ -1136,38 +1056,6 @@ export function ElectronicQuizSection({
             );
           })}
         </div>
-      </div>
-
-      {/* 2. Section tabs */}
-      <div className="flex items-stretch gap-5 border-b border-[#E5E3DC] px-1">
-        <button
-          type="button"
-          onClick={() => setSubTab('quiz')}
-          className={`relative inline-flex items-center gap-1.5 pb-2 pt-1 text-[12px] font-extrabold transition-colors ${
-            subTab === 'quiz' ? 'text-[#0F5C4D]' : 'text-[#8E8B82] hover:text-[#5C5A54]'
-          }`}
-        >
-          <ClipboardCheck className="w-3.5 h-3.5" />
-          <span>الاختبارات والتحديات</span>
-          {subTab === 'quiz' && (
-            <span className="absolute inset-x-0 -bottom-px h-[2px] rounded-full bg-[#0F5C4D]" />
-          )}
-        </button>
-
-        <button
-          type="button"
-          onClick={handleCopyShareLink}
-          aria-label="نسخ رابط هذا القسم"
-          title="نسخ رابط هذا القسم"
-          className={`ms-auto mb-1 inline-flex shrink-0 items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-extrabold transition-colors ${
-            shareLinkCopied
-              ? 'border-[#0F5C4D] bg-[#0F5C4D] text-white'
-              : 'border-[#E5E3DC] bg-white text-[#0F5C4D] hover:bg-[#F7F5EF]'
-          }`}
-        >
-          {shareLinkCopied ? <Check className="w-3.5 h-3.5" /> : <Link2 className="w-3.5 h-3.5" />}
-          <span>{shareLinkCopied ? 'تم النسخ' : 'نسخ الرابط'}</span>
-        </button>
       </div>
 
       {/* 3. Filters: grade and subject */}
