@@ -1,0 +1,29 @@
+name: Fix counter files
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Normalise counter file names
+        run: |
+          set -e
+          git config user.name "osamaabedy-star"
+          git config user.email "osamaabedy@gmail.com"
+          rm -f "api/visits (2).ts" "api/visits (3).ts" "api/visits (4).ts"
+          if [ -f "api/visits (5).ts" ]; then git mv "api/visits (5).ts" api/visits.ts; fi
+          if [ -f "src/App (3).tsx" ]; then git rm -q src/App.tsx; git mv "src/App (3).tsx" src/App.tsx; fi
+          if [ -f "src/components/SellerDashboard (2).tsx" ]; then
+            git rm -q src/components/SellerDashboard.tsx
+            git mv "src/components/SellerDashboard (2).tsx" src/components/SellerDashboard.tsx
+          fi
+          git status --short
+          git add -A
+          if git diff --cached --quiet; then echo "nothing to commit"; exit 0; fi
+          git commit -m "Fix counter file names and wire quiz visitors"
+          git push
