@@ -305,6 +305,12 @@ export interface QuizQuestion {
   skill?: string;
   difficulty?: QuizDifficulty;
   isNafis?: boolean;
+  /** 'mcq' (default) is a multiple-choice question; 'written' is an open answer the student writes and self-grades. */
+  type?: 'mcq' | 'written';
+  /** Optional guiding hint shown before a written answer is attempted. */
+  hint?: string;
+  /** The model answer shown after the student writes their answer (written questions only). */
+  modelAnswer?: string;
 }
 
 export interface QuizLesson {
