@@ -167,15 +167,31 @@ export function ElectronicQuizSection({
           entries.map(async (entry) => {
             try {
               const res = await fetch(`${base}${String(entry.file)}`, { cache: 'no-cache' });
-              return res.ok ? ((await res.json()) as Record<string, unknown>) : null;
+              const bank = res.ok ? ((await res.json()) as Record<string, unknown>) : null;
+              // Written (open-answer) questions live in a sibling file next to each
+              // bank, e.g. /quiz/math-grade3-term1-v1-written.json, and are merged
+              // into their lesson by id so the bank file itself stays plain MCQ.
+              let written: Array<Record<string, unknown>> = [];
+              try {
+                const writtenUrl = `${base}${String(entry.file).replace(/\.json$/i, '-written.json')}`;
+                const writtenRes = await fetch(writtenUrl, { cache: 'no-cache' });
+                if (writtenRes.ok) {
+                  const parsed = (await writtenRes.json()) as unknown;
+                  if (Array.isArray(parsed)) written = parsed as Array<Record<string, unknown>>;
+                }
+              } catch {
+                written = [];
+              }
+              return { bank, written };
             } catch {
-              return null;
+              return { bank: null, written: [] as Array<Record<string, unknown>> };
             }
           })
         );
         const mapped: QuizLesson[] = [];
-        banks.forEach((bank, index) => {
+        banks.forEach(({ bank, written }, index) => {
           const entry = entries[index];
+          const writtenBank = Array.isArray(written) ? written : [];
           const units = (bank?.units as Array<Record<string, unknown>>) || [];
           if (!Array.isArray(units)) return;
           const semester: 'first' | 'second' = /الثاني/.test(String(bank?.semester || entry.semester || '')) ? 'second' : 'first';
@@ -186,13 +202,30 @@ export function ElectronicQuizSection({
             const unitOrder = Number(unit.unitOrder ?? unitIdx + 1);
             const lessonsList = (unit.lessons as Array<Record<string, unknown>>) || [];
             lessonsList.forEach((lesson, lessonIdx) => {
-              const questions = ((lesson.questions as QuizQuestion[]) || []).filter(
-                (q) => q && typeof q.prompt === 'string' && Array.isArray(q.options)
-              );
-              if (questions.length === 0) return;
               const lessonOrder = Number(lesson.lessonOrder ?? lessonIdx + 1);
+              const lessonId = `${entryId}::${unitOrder}-${lessonOrder}`;
+              const mcqQuestions = ((lesson.questions as QuizQuestion[]) || []).filter(
+                (q) =>
+                  q &&
+                  typeof q.prompt === 'string' &&
+                  Array.isArray(q.options) &&
+                  q.options.length >= 2
+              );
+              const writtenQuestions: QuizQuestion[] = writtenBank
+                .filter((w) => w && String(w.lessonId || '') === lessonId)
+                .map((w) => ({
+                  prompt: String(w.prompt || '').trim(),
+                  options: [],
+                  correctIndex: -1,
+                  type: 'written' as const,
+                  modelAnswer: String(w.modelAnswer || '').trim(),
+                  ...(w.hint ? { hint: String(w.hint) } : {}),
+                }))
+                .filter((q) => q.prompt.length > 1 && q.modelAnswer.length > 1);
+              const questions = [...mcqQuestions, ...writtenQuestions];
+              if (questions.length === 0) return;
               mapped.push({
-                id: `${entryId}::${unitOrder}-${lessonOrder}`,
+                id: lessonId,
                 semester,
                 stage: stageForGrade(grade),
                 grade,
