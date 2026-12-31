@@ -85,6 +85,7 @@ import { FlipbookViewerModal } from './components/FlipbookViewerModal';
 import { OfflineIndicator, PWAInstallBottomBox } from './components/PWAInstallButton';
 import { PromoMarqueeBanner } from './components/PromoMarqueeBanner';
 import { HowToVideoCard } from './components/HowToVideoCard';
+import { loadStaticPreviews, staticPreviewPath } from './lib/staticPreviews';
 import { SellerDashboard } from './components/SellerDashboard';
 
 function isAdminRouteRequested(): boolean {
@@ -836,6 +837,12 @@ function StorefrontApp() {
     if (notesNeedingCover.length === 0) return;
 
     async function loadRealCovers() {
+      // Covers exported by scripts/capture-covers.py come first: they need no
+      // Firestore read, so the storefront still shows covers when the free daily
+      // read quota is exhausted. The API stays as the fallback for a note that was
+      // published after the last capture.
+      const staticPreviews = await loadStaticPreviews();
+      if (cancelled) return;
       const updates: Record<string, string> = {};
       for (const note of notesNeedingCover) {
         attemptedCoverIdsRef.current.add(note.id);
@@ -843,9 +850,11 @@ function StorefrontApp() {
           note.updatedAtMs && Number.isFinite(note.updatedAtMs)
             ? String(Math.floor(note.updatedAtMs))
             : '0';
-        updates[note.id] = `/api/preview-image?noteId=${encodeURIComponent(note.id)}&page=1&v=${encodeURIComponent(version)}`;
+        updates[note.id] =
+          staticPreviewPath(note.id, 1, staticPreviews) ||
+          `/api/preview-image?noteId=${encodeURIComponent(note.id)}&page=1&v=${encodeURIComponent(version)}`;
       }
-      if (!cancelled && Object.keys(updates).length > 0) {
+      if (Object.keys(updates).length > 0) {
         setResolvedCovers((prev) => ({ ...prev, ...updates }));
       }
     }
