@@ -33,8 +33,8 @@ import { ADMIN_EMAIL, auth, db, testConnection } from './lib/firebase';
 import {
   checkAndApplyNotrackParam,
   recordNoteView,
+  recordQuizVisit,
   recordStoreVisit,
-  setDeviceExcludedFromAnalytics,
 } from './lib/analytics';
 import {
   downloadFreeNote,
@@ -491,7 +491,6 @@ function StorefrontApp() {
   );
 
   const openHiddenAdmin = useCallback(() => {
-    setDeviceExcludedFromAnalytics(true);
     setViewMode('admin');
     setPreviewNote(null);
     setShowCartModal(false);
@@ -600,9 +599,6 @@ function StorefrontApp() {
   useEffect(() => {
     testConnection();
     const unsub = onAuthStateChanged(auth, (currentUser) => {
-      if (currentUser?.email && currentUser.email.toLowerCase() === ADMIN_EMAIL) {
-        setDeviceExcludedFromAnalytics(true);
-      }
       setUser(currentUser);
       setAuthReady(true);
     });
@@ -613,6 +609,12 @@ function StorefrontApp() {
     if (!authReady || viewMode !== 'store') return;
     void recordStoreVisit(user?.email);
   }, [authReady, viewMode, user?.email]);
+
+  useEffect(() => {
+    if (!authReady || viewMode !== 'store') return;
+    if (storeSection !== 'quiz') return;
+    void recordQuizVisit();
+  }, [authReady, viewMode, storeSection]);
 
   useEffect(() => {
     const applyPoppedState = (rawState: unknown) => {
@@ -634,9 +636,6 @@ function StorefrontApp() {
         latestSnapshotRef.current = nextSnapshot;
 
         setViewMode(nextSnapshot.viewMode);
-        if (nextSnapshot.viewMode === 'admin') {
-          setDeviceExcludedFromAnalytics(true);
-        }
         setSelectedSemester(nextSnapshot.semester);
         setSelectedStage(nextSnapshot.stage);
         setSelectedGrade(nextSnapshot.grade);
@@ -676,9 +675,6 @@ function StorefrontApp() {
       latestSnapshotRef.current = fallbackSnapshot;
 
       setViewMode(fallbackSnapshot.viewMode);
-      if (adminRequested) {
-        setDeviceExcludedFromAnalytics(true);
-      }
       setSelectedSemester('all');
       setSelectedStage(urlFilters.stage);
       setSelectedGrade(urlFilters.grade);
@@ -703,7 +699,6 @@ function StorefrontApp() {
 
     const onHashChange = () => {
       if (isAdminRouteRequested()) {
-        setDeviceExcludedFromAnalytics(true);
         setViewMode('admin');
         latestSnapshotRef.current = {
           ...latestSnapshotRef.current,

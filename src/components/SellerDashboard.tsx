@@ -259,6 +259,39 @@ export function SellerDashboard({
     appInstallCount: 0,
     updatedAtMs: 0,
   });
+
+  // Public visit counters read from /api/visits (Admin SDK): two documents per
+  // load, independent of the heavier Firestore reads above, so the numbers stay
+  // visible even when the daily read quota is spent.
+  const [publicCounters, setPublicCounters] = useState<{
+    store: { visits: number; today: number } | null;
+    quiz: { visits: number; today: number } | null;
+  }>({ store: null, quiz: null });
+
+  useEffect(() => {
+    let alive = true;
+    void (async () => {
+      try {
+        const res = await fetch('/api/visits', { cache: 'no-store' });
+        if (!res.ok) return;
+        const data = (await res.json()) as {
+          store?: { visits?: unknown; today?: unknown };
+          quiz?: { visits?: unknown; today?: unknown };
+        };
+        if (!alive) return;
+        const num = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : 0);
+        setPublicCounters({
+          store: data.store ? { visits: num(data.store.visits), today: num(data.store.today) } : null,
+          quiz: data.quiz ? { visits: num(data.quiz.visits), today: num(data.quiz.today) } : null,
+        });
+      } catch {
+        // Counters are optional; keep the Firestore-based numbers as fallback
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, []);
   const [dailyVisits, setDailyVisits] = useState<
     Array<{
       dateKey: string;
@@ -2416,10 +2449,22 @@ export function SellerDashboard({
           <div className="flex items-center gap-1.5">
             <span className="text-[#5C5A54]">الزيارات:</span>
             <strong className="font-mono-num tabular-nums text-sm text-[#141413]">
-              {storeAnalytics.visitCount.toLocaleString('en-US')}
+              {(publicCounters.store ? publicCounters.store.visits : storeAnalytics.visitCount).toLocaleString('en-US')}
             </strong>
             <span className="text-[11px] text-[#0F5C4D] font-mono-num tabular-nums font-semibold">
-              (اليوم {(todayVisits ? todayVisits.visitCount : 0).toLocaleString('en-US')})
+              (اليوم {(publicCounters.store ? publicCounters.store.today : todayVisits ? todayVisits.visitCount : 0).toLocaleString('en-US')})
+            </span>
+          </div>
+
+          <div className="w-px h-4 bg-[#E5E3DC] hidden sm:block" aria-hidden="true" />
+
+          <div className="flex items-center gap-1.5">
+            <span className="text-[#5C5A54]">زوار الأسئلة:</span>
+            <strong className="font-mono-num tabular-nums text-sm text-[#141413]">
+              {(publicCounters.quiz ? publicCounters.quiz.visits : 0).toLocaleString('en-US')}
+            </strong>
+            <span className="text-[11px] text-[#0F5C4D] font-mono-num tabular-nums font-semibold">
+              (اليوم {(publicCounters.quiz ? publicCounters.quiz.today : 0).toLocaleString('en-US')})
             </span>
           </div>
 
