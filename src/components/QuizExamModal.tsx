@@ -129,6 +129,10 @@ export function QuizExamModal({
 
   const [currentIdx, setCurrentIdx] = useState(0);
   const [answers, setAnswers] = useState<Record<number, number>>({});
+  const [writtenAnswers, setWrittenAnswers] = useState<Record<number, string>>({});
+  const [writtenRevealed, setWrittenRevealed] = useState<Record<number, boolean>>({});
+  const [writtenGrades, setWrittenGrades] = useState<Record<number, 'right' | 'wrong'>>({});
+  const [hintOpen, setHintOpen] = useState<Record<number, boolean>>({});
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [finalSeconds, setFinalSeconds] = useState(0);
   const [reportTab, setReportTab] = useState<'summary' | 'certificate' | 'review'>('summary');
@@ -147,6 +151,10 @@ export function QuizExamModal({
     setPhase(savedName ? 'quiz' : 'name');
     setCurrentIdx(0);
     setAnswers({});
+    setWrittenAnswers({});
+    setWrittenRevealed({});
+    setWrittenGrades({});
+    setHintOpen({});
     setElapsedSeconds(0);
     setFinalSeconds(0);
     setReportTab('summary');
@@ -191,8 +199,14 @@ export function QuizExamModal({
   const currentQuestion = questions[currentIdx];
   const selectedAnswer = currentQuestion ? answers[currentIdx] : undefined;
   const answeredCount = useMemo(
-    () => questions.reduce((acc, _q, idx) => (answers[idx] !== undefined ? acc + 1 : acc), 0),
-    [answers, questions]
+    () =>
+      questions.reduce((acc, q, idx) => {
+        if (q.type === 'written') {
+          return (writtenAnswers[idx] || '').trim().length > 0 ? acc + 1 : acc;
+        }
+        return answers[idx] !== undefined ? acc + 1 : acc;
+      }, 0),
+    [answers, questions, writtenAnswers]
   );
 
   const selectOption = (optIdx: number) => {
@@ -277,8 +291,20 @@ export function QuizExamModal({
       });
     }
 
+    let writtenTotal = 0;
+    let writtenAnswered = 0;
+    let writtenRight = 0;
+    let writtenWrong = 0;
+
     for (let i = 0; i < questions.length; i++) {
       const q = questions[i];
+      if (q.type === 'written') {
+        writtenTotal += 1;
+        if ((writtenAnswers[i] || '').trim().length > 0) writtenAnswered += 1;
+        if (writtenGrades[i] === 'right') writtenRight += 1;
+        if (writtenGrades[i] === 'wrong') writtenWrong += 1;
+        continue;
+      }
       const isRight = answers[i] === q.correctIndex;
       if (isRight) {
         correct += 1;
@@ -301,7 +327,7 @@ export function QuizExamModal({
       perLessonMap.set(q.lessonId, entry);
     }
 
-    const total = questions.length;
+    const total = questions.length - writtenTotal;
     const pct = total > 0 ? Math.round((correct / total) * 100) : 0;
     const levelLabel = pct >= 85 ? 'ممتاز' : pct >= PASS_THRESHOLD_PCT ? 'جيد جداً' : 'يحتاج مراجعة';
 
@@ -324,6 +350,10 @@ export function QuizExamModal({
     return {
       correct,
       total,
+      writtenTotal,
+      writtenAnswered,
+      writtenRight,
+      writtenWrong,
       pct,
       levelLabel,
       wrongQuestions,
@@ -331,7 +361,7 @@ export function QuizExamModal({
       lessonRows,
       failedLessons,
     };
-  }, [answers, questions, session.lessons]);
+  }, [answers, questions, session.lessons, writtenAnswers, writtenGrades]);
 
   // Save per-lesson progress, mistakes bank, and daily streak once when report is displayed
   useEffect(() => {
@@ -345,7 +375,10 @@ export function QuizExamModal({
       semester: session.semesterLabel.includes('ثاني') ? 'second' : 'first',
       grade: session.grade,
       subject: session.subject,
-      results: questions.map((q, idx) => ({
+      results: questions
+        .map((q, idx) => ({ q, idx }))
+        .filter(({ q }) => q.type !== 'written')
+        .map(({ q, idx }) => ({
         isCorrect: answers[idx] === q.correctIndex,
         lessonId: q.lessonId,
         lessonTitle: q.lessonTitle,
@@ -356,7 +389,7 @@ export function QuizExamModal({
         explanation: q.explanation,
         skill: q.skill,
         difficulty: q.difficulty,
-      })),
+        })),
     });
     recordStudyDay();
 
@@ -406,6 +439,10 @@ export function QuizExamModal({
       return;
     }
     setAnswers({});
+    setWrittenAnswers({});
+    setWrittenRevealed({});
+    setWrittenGrades({});
+    setHintOpen({});
     setCurrentIdx(0);
     setElapsedSeconds(0);
     setFinalSeconds(0);
@@ -818,6 +855,91 @@ export function QuizExamModal({
                   <MathText text={currentQuestion.prompt} />
                 </h2>
 
+                {currentQuestion.type === 'written' ? (
+                  <div className="space-y-3">
+                    {currentQuestion.hint && (
+                      <div className="space-y-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setHintOpen((p) => ({ ...p, [currentIdx]: !p[currentIdx] }))
+                          }
+                          className="inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 bg-[#FAF9F6] border border-[#E5E3DC] hover:border-[#0F5C4D] text-[#0F5C4D] text-xs font-bold rounded-xl transition-colors"
+                        >
+                          <span>{hintOpen[currentIdx] ? 'إخفاء التلميح' : 'تلميح يساعدك'}</span>
+                        </button>
+                        {hintOpen[currentIdx] && (
+                          <p className="text-xs sm:text-sm text-[#4E4C47] leading-relaxed bg-[#FAF9F6] border border-[#E5E3DC] rounded-xl p-3">
+                            <MathText text={currentQuestion.hint} />
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="space-y-1.5">
+                      <label
+                        htmlFor={`written-${currentIdx}`}
+                        className="block text-xs font-extrabold text-[#5C5A54]"
+                      >
+                        اكتب إجابتك هنا
+                      </label>
+                      <textarea
+                        id={`written-${currentIdx}`}
+                        value={writtenAnswers[currentIdx] || ''}
+                        onChange={(e) =>
+                          setWrittenAnswers((p) => ({ ...p, [currentIdx]: e.target.value }))
+                        }
+                        rows={4}
+                        placeholder="اكتب خطوات الحل أو الإجابة بالتفصيل..."
+                        className="w-full rounded-xl border border-[#E5E3DC] bg-white p-3 text-sm leading-relaxed text-[#141413] outline-none focus:border-[#0F5C4D] focus:ring-2 focus:ring-[#0F5C4D]/15"
+                      />
+                    </div>
+
+                    {!writtenRevealed[currentIdx] ? (
+                      <button
+                        type="button"
+                        disabled={(writtenAnswers[currentIdx] || '').trim().length === 0}
+                        onClick={() => setWrittenRevealed((p) => ({ ...p, [currentIdx]: true }))}
+                        className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-[#0F5C4D] hover:bg-[#0A4237] disabled:opacity-40 text-white text-xs sm:text-sm font-bold rounded-xl transition-colors"
+                      >
+                        <span>أظهر الإجابة النموذجية</span>
+                      </button>
+                    ) : (
+                      <div className="rounded-xl bg-[#FAF9F6] border border-[#E5E3DC] p-3.5 space-y-2.5">
+                        <p className="text-xs font-extrabold text-[#0F5C4D]">الإجابة النموذجية</p>
+                        <p className="text-sm text-[#141413] leading-[1.8]">
+                          <MathText text={currentQuestion.modelAnswer || ''} />
+                        </p>
+                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                          <span className="text-xs font-bold text-[#5C5A54]">قيّم إجابتك:</span>
+                          <button
+                            type="button"
+                            onClick={() => setWrittenGrades((p) => ({ ...p, [currentIdx]: 'right' }))}
+                            className={`min-h-[40px] px-3.5 py-2 text-xs font-bold rounded-xl border transition-colors ${
+                              writtenGrades[currentIdx] === 'right'
+                                ? 'bg-[#0F5C4D] text-white border-[#0F5C4D]'
+                                : 'bg-white text-[#0F5C4D] border-[#0F5C4D]/40 hover:border-[#0F5C4D]'
+                            }`}
+                          >
+                            أصبت
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setWrittenGrades((p) => ({ ...p, [currentIdx]: 'wrong' }))}
+                            className={`min-h-[40px] px-3.5 py-2 text-xs font-bold rounded-xl border transition-colors ${
+                              writtenGrades[currentIdx] === 'wrong'
+                                ? 'bg-rose-600 text-white border-rose-600'
+                                : 'bg-white text-rose-700 border-rose-300 hover:border-rose-500'
+                            }`}
+                          >
+                            أخطأت
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <>
                 {/* Smart Responsive Answer Options */}
                 <div
                   role="radiogroup"
@@ -941,6 +1063,9 @@ export function QuizExamModal({
                   </div>
                 )}
 
+                  </>
+                )}
+
                 {/* Subtle desktop keyboard shortcut hint */}
                 <p className="hidden sm:block text-[11px] text-[#9A968E] pt-1 text-center">
                   اختصار لوحة المفاتيح: الأرقام 1–{currentQuestion.options.length} للاختيار · Enter
@@ -983,7 +1108,11 @@ export function QuizExamModal({
               {currentIdx < questions.length - 1 ? (
                 <button
                   type="button"
-                  disabled={selectedAnswer === undefined}
+                  disabled={
+                    currentQuestion.type === 'written'
+                      ? (writtenAnswers[currentIdx] || '').trim().length === 0
+                      : selectedAnswer === undefined
+                  }
                   onClick={() => setCurrentIdx((i) => i + 1)}
                   className="min-h-[46px] inline-flex items-center gap-2 px-6 sm:px-7 py-2.5 bg-[#0F5C4D] hover:bg-[#0A4237] disabled:opacity-40 text-white text-xs sm:text-sm font-bold rounded-xl shadow-xs transition-colors duration-150"
                 >
@@ -993,7 +1122,11 @@ export function QuizExamModal({
               ) : (
                 <button
                   type="button"
-                  disabled={selectedAnswer === undefined}
+                  disabled={
+                    currentQuestion.type === 'written'
+                      ? (writtenAnswers[currentIdx] || '').trim().length === 0
+                      : selectedAnswer === undefined
+                  }
                   onClick={handleFinishQuiz}
                   className="min-h-[46px] inline-flex items-center gap-2 px-6 sm:px-7 py-2.5 bg-[#07332A] hover:bg-[#0F5C4D] disabled:opacity-40 text-white text-xs sm:text-sm font-bold rounded-xl shadow-xs transition-colors duration-150"
                 >
@@ -1309,6 +1442,34 @@ export function QuizExamModal({
                     </div>
                   )}
 
+                  {summary.writtenTotal > 0 && (
+                    <div className="bg-white border border-[#E5E3DC] rounded-2xl p-4 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="text-xs sm:text-sm font-extrabold text-[#141413]">
+                          الأسئلة المقالية
+                        </h3>
+                        <span className="text-[11px] font-bold text-[#5C5A54]">
+                          {summary.writtenAnswered} من {summary.writtenTotal} مكتوبة
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
+                        <span className="px-2.5 py-1 rounded-full bg-[#0F5C4D]/10 text-[#0F5C4D]">
+                          أصبت: {summary.writtenRight}
+                        </span>
+                        <span className="px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 border border-rose-200">
+                          تحتاج مراجعة: {summary.writtenWrong}
+                        </span>
+                        <span className="px-2.5 py-1 rounded-full bg-[#FAF9F6] text-[#5C5A54] border border-[#E5E3DC]">
+                          بلا تقييم:{' '}
+                          {summary.writtenTotal - summary.writtenRight - summary.writtenWrong}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-[#86837C]">
+                        الدرجة الآلية أعلاه للأسئلة الاختيارية فقط.
+                      </p>
+                    </div>
+                  )}
+
                   {/* Per-Lesson Breakdown */}
                   <div className="bg-white border border-[#E5E3DC] rounded-2xl p-4 space-y-2.5">
                     <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#F0EDE6]">
@@ -1515,7 +1676,10 @@ export function QuizExamModal({
                   <div className="space-y-3">
                     {questions.map((q, i) => {
                       const chosenIdx = answers[i];
-                      const isCorrect = chosenIdx === q.correctIndex;
+                      const isWritten = q.type === 'written';
+                      const isCorrect = isWritten
+                        ? writtenGrades[i] === 'right'
+                        : chosenIdx === q.correctIndex;
                       if (reviewFilter === 'wrong' && isCorrect) return null;
                       if (reviewFilter === 'correct' && !isCorrect) return null;
 
@@ -1570,7 +1734,26 @@ export function QuizExamModal({
                             <MathText text={q.prompt} />
                           </p>
 
-                          {isCorrect ? (
+                          {isWritten ? (
+                            <div className="space-y-2.5">
+                              <div className="rounded-xl bg-[#FAF9F6] border border-[#E5E3DC] px-3.5 py-2.5 text-xs sm:text-[13px]">
+                                <span className="font-bold text-[#0F5C4D]">إجابتك: </span>
+                                <span className="font-semibold text-[#141413]">
+                                  {(writtenAnswers[i] || '').trim() || 'لم تُجب'}
+                                </span>
+                              </div>
+                              <div className="rounded-xl bg-emerald-50/60 border border-emerald-200/80 px-3.5 py-2.5 text-xs sm:text-[13px] text-emerald-950">
+                                <span className="font-bold text-emerald-800">الإجابة النموذجية: </span>
+                                <span className="font-semibold">{q.modelAnswer || ''}</span>
+                              </div>
+                              {q.hint && (
+                                <p className="text-[11px] text-[#86837C]">
+                                  <span className="font-bold">التلميح: </span>
+                                  {q.hint}
+                                </p>
+                              )}
+                            </div>
+                          ) : isCorrect ? (
                             <div className="rounded-xl bg-emerald-50/60 border border-emerald-200/80 px-3.5 py-2.5 text-xs sm:text-[13px] text-emerald-950 flex items-start gap-2">
                               <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
                               <div>
