@@ -79,7 +79,9 @@ function readDismissed(): boolean {
 export function HowToVideoCard() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [activeVideo, setActiveVideo] = useState<(typeof VIDEOS)[number] | null>(null);
-  const [dismissed, setDismissed] = useState(false);
+  const [dismissed, setDismissed] = useState<boolean>(() =>
+    typeof window === 'undefined' ? false : readDismissed()
+  );
   const [position, setPosition] = useState<BubblePosition>({ x: 14, y: 0 });
   const [dragging, setDragging] = useState(false);
   const dragRef = useRef<{ offsetX: number; offsetY: number; moved: boolean } | null>(null);
@@ -238,9 +240,9 @@ export function HowToVideoCard() {
           type="button"
           onClick={dismiss}
           aria-label="إخفاء زر الشرح"
-          className="absolute -top-1.5 -start-1.5 w-5 h-5 rounded-full bg-white text-[#5C5A54] border border-[#E5E3DC] shadow-sm flex items-center justify-center hover:bg-[#F2EFE9] hover:text-[#141413]"
+          className="absolute -top-2 -start-2 w-7 h-7 rounded-full bg-white text-[#5C5A54] border border-[#E5E3DC] shadow-md flex items-center justify-center hover:bg-[#F2EFE9] hover:text-[#141413]"
         >
-          <X className="w-3 h-3" aria-hidden="true" />
+          <X className="w-3.5 h-3.5" aria-hidden="true" />
         </button>
       </div>
 
