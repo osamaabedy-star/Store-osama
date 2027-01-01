@@ -190,6 +190,14 @@ const THEME_DOT: Record<string, string> = {
   slate: '#4B5563',
 };
 
+type ImageSlot = 'student' | 'signature';
+
+/** Where each picture lands the first time it is uploaded. */
+const PICTURE_PRESETS: Record<ImageSlot, { w: number; x: number; y: number; anchor: 'top' | 'bottom' }> = {
+  student: { w: 0.12, x: 0.055, y: 0.17, anchor: 'top' },
+  signature: { w: 0.14, x: 0.06, y: 0.885, anchor: 'bottom' },
+};
+
 const MAX_LINES = 4;
 const MAX_LINE_CHARS = 90;
 
@@ -310,9 +318,15 @@ export function CertificatesSection() {
   const [theme, setTheme] = useState<CertTheme>(CERT_THEMES[0]);
   const [typoPart, setTypoPart] = useState<CertPart>('title');
   const [fontTick, setFontTick] = useState(0);
-  const [image, setImage] = useState<CertImage | null>(null);
-  const imageAspect = useRef(1);
-  const fileRef = useRef<HTMLInputElement | null>(null);
+  const [pictures, setPictures] = useState<Record<ImageSlot, CertImage | null>>({
+    student: null,
+    signature: null,
+  });
+  const aspects = useRef<Record<ImageSlot, number>>({ student: 1, signature: 1 });
+  const fileRefs = useRef<Record<ImageSlot, HTMLInputElement | null>>({
+    student: null,
+    signature: null,
+  });
 
   const updateTypo = useCallback((part: CertPart, patch: Partial<CertTypography[CertPart]>) => {
     setTypo((prev) => ({ ...prev, [part]: { ...prev[part], ...patch } }));
@@ -354,9 +368,10 @@ export function CertificatesSection() {
       signatureName: signerName.trim(),
       typography: typo,
       theme,
-      image: image || undefined,
+      image: pictures.signature || undefined,
+      photo: pictures.student || undefined,
     };
-  }, [boldLine, dateText, image, occasion, signerName, studentName, theme, typo, wording]);
+  }, [boldLine, dateText, occasion, pictures, signerName, studentName, theme, typo, wording]);
 
   // The preview follows typing a beat behind, so the canvas never blocks the input.
   const previewData = useDeferredValue(data);
@@ -448,7 +463,7 @@ export function CertificatesSection() {
 
   const designIndex = CERT_DESIGNS.findIndex((d) => d.id === heroDesignId);
 
-  const pickImage = useCallback(async (file: File) => {
+  const pickPicture = useCallback(async (slot: ImageSlot, file: File) => {
     if (!file.type.startsWith('image/')) {
       setNote('الملف لازم يكون صورة (PNG أو JPG).');
       return;
@@ -468,31 +483,75 @@ export function CertificatesSection() {
       setNote('تعذّر عرض الصورة، جرّب صورة PNG أو JPG.');
       return;
     }
-    imageAspect.current = size.height / size.width;
-    const w = 0.14;
-    const h = (w * CERT_W * imageAspect.current) / CERT_H;
-    // Default: sits on the signature line, bottom aligned just above it.
-    setImage({ src, x: 0.06, y: Math.max(0.04, 0.885 - h), w, h });
-    setNote('أُضيفت الصورة فوق مكان التوقيع. اسحبها على الشهادة لتحريكها.');
+    aspects.current[slot] = size.height / size.width;
+    const preset = PICTURE_PRESETS[slot];
+    const w = preset.w;
+    const h = (w * CERT_W * aspects.current[slot]) / CERT_H;
+    setPictures((prev) => ({
+      ...prev,
+      [slot]: {
+        src,
+        x: preset.x,
+        y: preset.anchor === 'bottom' ? Math.max(0.04, preset.y - h) : preset.y,
+        w,
+        h,
+        shape: 'rect',
+      },
+    }));
+    setNote(
+      slot === 'student'
+        ? 'أُضيفت صورة الطالب في الزاوية العلوية. اسحبها على الشهادة لتحريكها.'
+        : 'أُضيفت الصورة فوق مكان التوقيع. اسحبها على الشهادة لتحريكها.'
+    );
   }, []);
 
-  const resizeImage = useCallback((widthFraction: number) => {
-    setImage((prev) => {
-      if (!prev) return prev;
-      const w = widthFraction;
-      const h = (w * CERT_W * imageAspect.current) / CERT_H;
-      return { ...prev, w, h, y: Math.min(0.98 - h, prev.y) };
-    });
+  const sizeFor = useCallback((slot: ImageSlot, w: number, shape: 'circle' | 'rect') => {
+    // A circular frame must be square on the page, so the height follows the width.
+    const h = shape === 'circle' ? (w * CERT_W) / CERT_H : (w * CERT_W * aspects.current[slot]) / CERT_H;
+    return { w, h };
   }, []);
 
-  const dragRef = useRef<{ x: number; y: number } | null>(null);
+  const resizePicture = useCallback(
+    (slot: ImageSlot, widthFraction: number) => {
+      setPictures((prev) => {
+        const current = prev[slot];
+        if (!current) return prev;
+        const { w, h } = sizeFor(slot, widthFraction, current.shape || 'rect');
+        return { ...prev, [slot]: { ...current, w, h, y: Math.min(1 - h, current.y) } };
+      });
+    },
+    [sizeFor]
+  );
+
+  const setShape = useCallback(
+    (slot: ImageSlot, shape: 'circle' | 'rect') => {
+      setPictures((prev) => {
+        const current = prev[slot];
+        if (!current) return prev;
+        const { h } = sizeFor(slot, current.w, shape);
+        return { ...prev, [slot]: { ...current, shape, h, y: Math.min(1 - h, current.y) } };
+      });
+    },
+    [sizeFor]
+  );
+
+  const dragRef = useRef<{ x: number; y: number; slot: ImageSlot } | null>(null);
   const startDrag = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
-      if (!image) return;
-      dragRef.current = { x: e.clientX, y: e.clientY };
+      const rect = e.currentTarget.getBoundingClientRect();
+      const nx = (e.clientX - rect.left) / rect.width;
+      const ny = (e.clientY - rect.top) / rect.height;
+      const slot = (['student', 'signature'] as ImageSlot[]).find((key) => {
+        const picture = pictures[key];
+        return (
+          picture && nx >= picture.x && nx <= picture.x + picture.w && ny >= picture.y && ny <= picture.y + picture.h
+        );
+      });
+      if (!slot) return;
+      dragRef.current = { x: e.clientX, y: e.clientY, slot };
       e.currentTarget.setPointerCapture(e.pointerId);
     },
-    [image]
+    [pictures]
   );
   const moveDrag = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
     const from = dragRef.current;
@@ -500,16 +559,19 @@ export function CertificatesSection() {
     const rect = e.currentTarget.getBoundingClientRect();
     const dx = (e.clientX - from.x) / rect.width;
     const dy = (e.clientY - from.y) / rect.height;
-    dragRef.current = { x: e.clientX, y: e.clientY };
-    setImage((prev) =>
-      prev
-        ? {
-            ...prev,
-            x: Math.min(1 - prev.w, Math.max(0, prev.x + dx)),
-            y: Math.min(1 - prev.h, Math.max(0, prev.y + dy)),
-          }
-        : prev
-    );
+    dragRef.current = { x: e.clientX, y: e.clientY, slot: from.slot };
+    setPictures((prev) => {
+      const picture = prev[from.slot];
+      if (!picture) return prev;
+      return {
+        ...prev,
+        [from.slot]: {
+          ...picture,
+          x: Math.min(1 - picture.w, Math.max(0, picture.x + dx)),
+          y: Math.min(1 - picture.h, Math.max(0, picture.y + dy)),
+        },
+      };
+    });
   }, []);
   const endDrag = useCallback(() => {
     dragRef.current = null;
@@ -547,7 +609,7 @@ export function CertificatesSection() {
           {/* Preview on top */}
           <div
             className={`relative rounded-2xl overflow-hidden border border-[#E5E3DC] bg-white shadow-[0_10px_30px_rgba(20,20,19,0.07)] ${
-              image ? 'touch-none cursor-move' : ''
+              pictures.student || pictures.signature ? 'touch-none' : ''
             }`}
             onPointerDown={startDrag}
             onPointerMove={moveDrag}
@@ -555,18 +617,25 @@ export function CertificatesSection() {
             onPointerCancel={endDrag}
           >
             <HeroCanvas key={`hero-${fontTick}`} design={heroDesign} data={previewData} className="w-full h-auto block" />
-            {image && (
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute rounded-md border border-dashed border-[#0F5C4D]/70"
-                style={{
-                  left: `${image.x * 100}%`,
-                  top: `${image.y * 100}%`,
-                  width: `${image.w * 100}%`,
-                  height: `${image.h * 100}%`,
-                }}
-              />
-            )}
+            {(['student', 'signature'] as ImageSlot[]).map((slot) => {
+              const picture = pictures[slot];
+              if (!picture) return null;
+              return (
+                <span
+                  key={slot}
+                  aria-hidden="true"
+                  className={`pointer-events-none absolute border border-dashed ${
+                    slot === 'student' ? 'border-[#D4AF37]' : 'border-[#0F5C4D]/70'
+                  } ${picture.shape === 'circle' ? 'rounded-full' : 'rounded-md'}`}
+                  style={{
+                    left: `${picture.x * 100}%`,
+                    top: `${picture.y * 100}%`,
+                    width: `${picture.w * 100}%`,
+                    height: `${picture.h * 100}%`,
+                  }}
+                />
+              );
+            })}
           </div>
 
           {/* All ten designs as a strip you swipe through right to left */}
@@ -696,65 +765,120 @@ export function CertificatesSection() {
                 })}
               </div>
 
-              <div className="flex items-center justify-between gap-2 pt-1 border-t border-[#EFEDE6]">
-                <p className="text-[11px] font-extrabold text-[#141413]">
-                  صورة
-                  <span className="text-[#8E8B82] font-bold"> · توقيع أو شعار</span>
-                </p>
-                <div className="flex items-center gap-1.5">
-                  <input
-                    ref={fileRef}
-                    type="file"
-                    accept="image/png,image/jpeg,image/webp"
-                    className="hidden"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      e.target.value = '';
-                      if (file) void pickImage(file);
-                    }}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => fileRef.current?.click()}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#E5E3DC] bg-white hover:border-[#0F5C4D]/40 text-[10.5px] font-bold text-[#141413]"
-                  >
-                    <ImagePlus className="w-3.5 h-3.5" />
-                    <span>{image ? 'تغيير الصورة' : 'رفع صورة'}</span>
-                  </button>
-                  {image && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setImage(null);
-                        setNote('أُزيلت الصورة.');
-                      }}
-                      aria-label="إزالة الصورة"
-                      className="w-7 h-7 rounded-lg border border-[#E5E3DC] bg-white text-[#5C5A54] hover:text-[#7B1E2B] flex items-center justify-center"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  )}
+              <div className="space-y-2 pt-2 border-t border-[#EFEDE6]">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[11px] font-extrabold text-[#141413]">
+                    صور
+                    <span className="hidden sm:inline text-[#8E8B82] font-bold"> · اسحبها على الشهادة لتحريكها</span>
+                  </p>
+                  <div className="flex items-center gap-1.5">
+                    {(['student', 'signature'] as ImageSlot[]).map((slot) => {
+                      const picture = pictures[slot];
+                      const label = slot === 'student' ? 'الطالب' : 'التوقيع';
+                      const longLabel = slot === 'student' ? 'صورة الطالب' : 'التوقيع';
+                      return (
+                        <span key={slot} className="inline-flex items-center gap-1">
+                          <input
+                            ref={(node) => {
+                              fileRefs.current[slot] = node;
+                            }}
+                            type="file"
+                            accept="image/png,image/jpeg,image/webp"
+                            className="hidden"
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              e.target.value = '';
+                              if (file) void pickPicture(slot, file);
+                            }}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => fileRefs.current[slot]?.click()}
+                            aria-label={longLabel}
+                            className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border text-[10.5px] font-bold whitespace-nowrap ${
+                              picture
+                                ? 'border-[#0F5C4D] bg-[#0F5C4D]/[0.07] text-[#0F5C4D]'
+                                : 'border-[#E5E3DC] bg-white text-[#141413] hover:border-[#0F5C4D]/40'
+                            }`}
+                          >
+                            <ImagePlus className="w-3.5 h-3.5" />
+                            <span>{label}</span>
+                          </button>
+                          {picture && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPictures((prev) => ({ ...prev, [slot]: null }));
+                                setNote('أُزيلت الصورة.');
+                              }}
+                              aria-label={`إزالة ${longLabel}`}
+                              className="w-6 h-6 rounded-lg border border-[#E5E3DC] bg-white text-[#5C5A54] hover:text-[#7B1E2B] flex items-center justify-center"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          )}
+                        </span>
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
 
-              {image && (
-                <div className="flex items-center gap-2">
-                  <span className="text-[11px] font-bold text-[#5C5A54] shrink-0">حجم الصورة</span>
-                  <input
-                    type="range"
-                    min={6}
-                    max={40}
-                    step={1}
-                    value={Math.round(image.w * 100)}
-                    onChange={(e) => resizeImage(Number(e.target.value) / 100)}
-                    aria-label="حجم الصورة"
-                    className="flex-1 h-1.5 accent-[#0F5C4D] cursor-pointer"
-                  />
-                  <span className="w-7 text-center text-[11px] font-extrabold text-[#0F5C4D] font-mono-num shrink-0">
-                    {Math.round(image.w * 100)}
-                  </span>
-                </div>
-              )}
+                {(['student', 'signature'] as ImageSlot[]).map((slot) => {
+                  const picture = pictures[slot];
+                  if (!picture) return null;
+                  return (
+                    <div key={slot} className="flex items-center gap-2">
+                      <span className="text-[11px] font-bold text-[#5C5A54] shrink-0">
+                        {slot === 'student' ? 'حجم صورة الطالب' : 'حجم التوقيع'}
+                      </span>
+                      <input
+                        type="range"
+                        min={6}
+                        max={40}
+                        step={1}
+                        value={Math.round(picture.w * 100)}
+                        onChange={(e) => resizePicture(slot, Number(e.target.value) / 100)}
+                        aria-label={slot === 'student' ? 'حجم صورة الطالب' : 'حجم التوقيع'}
+                        className="flex-1 h-1.5 accent-[#0F5C4D] cursor-pointer"
+                      />
+                      <span className="w-7 text-center text-[11px] font-extrabold text-[#0F5C4D] font-mono-num shrink-0">
+                        {Math.round(picture.w * 100)}
+                      </span>
+                    </div>
+                  );
+                })}
+
+                {pictures.student && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold text-[#5C5A54] shrink-0">شكل الصورة</span>
+                    <div className="flex items-center gap-1">
+                      {(
+                        [
+                          { id: 'circle', label: 'دائري' },
+                          { id: 'rect', label: 'مستطيل' },
+                        ] as Array<{ id: 'circle' | 'rect'; label: string }>
+                      ).map((option) => {
+                        const active = (pictures.student?.shape || 'rect') === option.id;
+                        return (
+                          <button
+                            key={option.id}
+                            type="button"
+                            onClick={() => setShape('student', option.id)}
+                            aria-pressed={active}
+                            className={`px-2.5 py-1 rounded-lg border text-[10.5px] font-bold whitespace-nowrap ${
+                              active
+                                ? 'bg-[#0F5C4D] border-[#0F5C4D] text-white'
+                                : 'bg-white border-[#E5E3DC] text-[#5C5A54] hover:border-[#0F5C4D]/40'
+                            }`}
+                          >
+                            {option.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
 
               {(() => {
                 const row = TYPO_ROWS.find((r) => r.part === typoPart) || TYPO_ROWS[0];
