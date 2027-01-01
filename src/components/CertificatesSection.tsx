@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Download, Eye, Loader2, Sparkles } from 'lucide-react';
+import { ArrowRight, Check, ChevronLeft, ChevronRight, Download, Loader2, Minus, Plus, Sparkles } from 'lucide-react';
 import {
   CERT_DESIGNS,
   CERT_FONT_OPTIONS,
+  CERT_THEMES,
   CERT_H,
   CERT_W,
   DEFAULT_TYPOGRAPHY,
@@ -11,14 +12,21 @@ import {
   type CertData,
   type CertDesign,
   type CertPart,
+  type CertTheme,
   type CertTypography,
 } from '../lib/certificateDesigns';
 
-const TYPO_ROWS: Array<{ part: CertPart; label: string; min: number; max: number }> = [
-  { part: 'title', label: 'العنوان', min: 60, max: 150 },
-  { part: 'name', label: 'اسم الطالب', min: 40, max: 120 },
-  { part: 'body', label: 'المحتوى', min: 18, max: 52 },
-  { part: 'signature', label: 'التوقيع', min: 20, max: 70 },
+const TYPO_ROWS: Array<{
+  part: CertPart;
+  label: string;
+  sample: string;
+  min: number;
+  max: number;
+}> = [
+  { part: 'title', label: 'العنوان', sample: 'شهادة تفوّق', min: 60, max: 150 },
+  { part: 'name', label: 'اسم الطالب', sample: 'محمد عبدالله العتيبي', min: 40, max: 120 },
+  { part: 'body', label: 'المحتوى', sample: 'بمناسبة تفوّقه الدراسي', min: 18, max: 52 },
+  { part: 'signature', label: 'التوقيع', sample: 'أ. محمد العتيبي', min: 20, max: 70 },
 ];
 
 interface OccasionPreset {
@@ -170,6 +178,15 @@ function todayHijri(): string {
   }
 }
 
+const THEME_DOT: Record<string, string> = {
+  original: '#0F5C4D',
+  royal: '#1E3A8A',
+  wine: '#7B1E2B',
+  violet: '#5B21B6',
+  amber: '#B45309',
+  slate: '#4B5563',
+};
+
 const MAX_LINES = 4;
 const MAX_LINE_CHARS = 90;
 
@@ -221,7 +238,10 @@ export function CertificatesSection() {
   const [percent, setPercent] = useState<string>('٩٨');
   const [signerName, setSignerName] = useState<string>('');
   const [typo, setTypo] = useState<CertTypography>(DEFAULT_TYPOGRAPHY);
-  const [typographyOpen, setTypographyOpen] = useState(false);
+  const [studioOpen, setStudioOpen] = useState(false);
+  const [studioDesignId, setStudioDesignId] = useState<string>(CERT_DESIGNS[0].id);
+  const [heroDesignId, setHeroDesignId] = useState<string>(CERT_DESIGNS[0].id);
+  const [theme, setTheme] = useState<CertTheme>(CERT_THEMES[0]);
 
   const updateTypo = useCallback((part: CertPart, patch: Partial<CertTypography[CertPart]>) => {
     setTypo((prev) => ({ ...prev, [part]: { ...prev[part], ...patch } }));
@@ -262,13 +282,40 @@ export function CertificatesSection() {
       signatureLabel: 'التوقيع',
       signatureName: signerName.trim(),
       typography: typo,
+      theme,
     };
-  }, [boldLine, dateText, occasion, signerName, studentName, typo, wording]);
+  }, [boldLine, dateText, occasion, signerName, studentName, theme, typo, wording]);
 
   const openDesign = useMemo(
     () => CERT_DESIGNS.find((d) => d.id === openDesignId) || null,
     [openDesignId]
   );
+
+  const heroDesign = useMemo(
+    () => CERT_DESIGNS.find((d) => d.id === heroDesignId) || CERT_DESIGNS[0],
+    [heroDesignId]
+  );
+
+  const studioDesign = useMemo(
+    () => CERT_DESIGNS.find((d) => d.id === studioDesignId) || CERT_DESIGNS[0],
+    [studioDesignId]
+  );
+
+  const openStudio = useCallback(() => {
+    setStudioDesignId((current) => openDesignId || current);
+    setStudioOpen(true);
+  }, [openDesignId]);
+
+  // The studio covers the page on a phone, so stop the page behind it scrolling.
+  useEffect(() => {
+    if (!studioOpen) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = previous;
+    };
+  }, [studioOpen]);
+
 
   const showPreview = useCallback((design: CertDesign) => {
     setOpenDesignId(design.id);
@@ -317,223 +364,288 @@ export function CertificatesSection() {
     [data, previewed, showPreview, studentName]
   );
 
+  const saveStudio = () => {
+    setStudioOpen(false);
+    setNote('تم حفظ التنسيق على الشهادة. تقدر تحمّلها الآن أو ترجع تعدّل.');
+  };
+
   return (
-    <section className="max-w-6xl mx-auto px-3 sm:px-6 pb-10 space-y-4">
-      <div className="bg-white border border-[#E5E3DC] rounded-2xl p-4 sm:p-6 space-y-4">
-        <div className="flex items-start gap-2.5">
-          <div className="w-9 h-9 rounded-full bg-[#F2EFE9] text-[#0F5C4D] flex items-center justify-center shrink-0">
-            <Sparkles className="w-4 h-4" />
-          </div>
-          <div>
-            <h2 className="text-base sm:text-lg font-extrabold text-[#141413]">شهادات تقدير</h2>
-            <p className="text-[11px] sm:text-xs text-[#5C5A54] leading-relaxed mt-0.5">
-              اكتب بيانات الطالب، اختر المناسبة وعدّل النص إن رغبت، ثم اعرض الشهادة وحمّلها.
-            </p>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          <label className="block">
-            <span className="block text-xs font-semibold text-[#141413] mb-1">اسم الطالب</span>
-            <input
-              type="text"
-              value={studentName}
-              onChange={(e) => setStudentName(e.target.value.slice(0, 60))}
-              placeholder="مثال: محمد عبدالله"
-              className="w-full px-3 py-2 bg-white border border-[#E5E3DC] rounded-lg text-sm focus:outline-none focus:border-[#0F5C4D]"
-            />
-          </label>
-
-          <label className="block">
-            <span className="block text-xs font-semibold text-[#141413] mb-1">مناسبة الشهادة</span>
-            <select
-              value={occasionId}
-              onChange={(e) => {
-                setOccasionId(e.target.value);
-                setCustomText('');
-              }}
-              className="w-full px-3 py-2 bg-white border border-[#E5E3DC] rounded-lg text-sm focus:outline-none focus:border-[#0F5C4D]"
+    <section className="max-w-6xl mx-auto px-3 sm:px-6 pb-12 space-y-3">
+      {studioOpen ? (
+        <div className="space-y-3">
+          {/* Studio top bar */}
+          <div className="flex items-center justify-between gap-1.5">
+            <button
+              type="button"
+              onClick={() => setStudioOpen(false)}
+              className="inline-flex items-center gap-1 px-2.5 py-2 bg-white border border-[#E5E3DC] hover:bg-[#F7F5EF] text-[#141413] text-[11px] font-bold rounded-xl transition-colors shrink-0"
             >
-              {OCCASIONS.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
-          </label>
+              <ArrowRight className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">رجوع للبيانات</span>
+              <span className="sm:hidden">رجوع</span>
+            </button>
 
-          {occasion.usesPercent && (
-            <label className="block">
-              <span className="block text-xs font-semibold text-[#141413] mb-1">النسبة ٪</span>
-              <input
-                type="text"
-                inputMode="numeric"
-                value={percent}
-                onChange={(e) => setPercent(e.target.value.slice(0, 6))}
-                placeholder="٩٨"
-                className="w-full px-3 py-2 bg-white border border-[#E5E3DC] rounded-lg text-sm focus:outline-none focus:border-[#0F5C4D]"
-              />
-            </label>
-          )}
-
-          <label className="block">
-            <span className="block text-xs font-semibold text-[#141413] mb-1">
-              اسم الموقّع (اختياري)
-            </span>
-            <input
-              type="text"
-              value={signerName}
-              onChange={(e) => setSignerName(e.target.value.slice(0, 60))}
-              placeholder="مثال: أ. محمد العتيبي"
-              className="w-full px-3 py-2 bg-white border border-[#E5E3DC] rounded-lg text-sm focus:outline-none focus:border-[#0F5C4D]"
-            />
-          </label>
-
-          <label className="block">
-            <span className="block text-xs font-semibold text-[#141413] mb-1">التاريخ</span>
-            <input
-              type="text"
-              value={dateText}
-              onChange={(e) => setDateText(e.target.value.slice(0, 40))}
-              placeholder="١٤٤٨/٠٧/١٢ هـ"
-              className="w-full px-3 py-2 bg-white border border-[#E5E3DC] rounded-lg text-sm focus:outline-none focus:border-[#0F5C4D]"
-            />
-          </label>
-        </div>
-
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="block text-xs font-semibold text-[#141413]">
-              نص الشهادة (قابل للتعديل)
-            </span>
-            {customText.trim() && (
-              <button
-                type="button"
-                onClick={() => setCustomText('')}
-                className="text-[11px] font-semibold text-[#0F5C4D] hover:underline"
+            <div className="flex items-center gap-1.5 min-w-0 flex-1 justify-center">
+              <label htmlFor="cert-design-select" className="text-[11px] font-bold text-[#5C5A54] shrink-0">
+                التصميم
+              </label>
+              <select
+                id="cert-design-select"
+                value={heroDesignId}
+                onChange={(e) => setHeroDesignId(e.target.value)}
+                className="min-w-0 max-w-[190px] px-2.5 py-2 bg-white border border-[#E5E3DC] rounded-xl text-[11.5px] font-bold text-[#141413] focus:outline-none focus:border-[#0F5C4D]"
               >
-                استعادة نص المناسبة
-              </button>
-            )}
-          </div>
-          <textarea
-            value={wording}
-            onChange={(e) => setCustomText(e.target.value.slice(0, MAX_LINES * (MAX_LINE_CHARS + 1)))}
-            rows={4}
-            className="w-full px-3 py-2 bg-white border border-[#E5E3DC] rounded-lg text-sm leading-7 focus:outline-none focus:border-[#0F5C4D]"
-            placeholder="اكتب عبارة الشهادة، كل سطر يظهر في سطر مستقل."
-          />
-          <p className="text-[11px] text-[#8E8B82]">
-            حتى {MAX_LINES} أسطر. السطر المميّز في المناسبة يبقى غامقاً إذا لم تغيّره.
-          </p>
-        </div>
-
-        <div className="border border-[#E5E3DC] rounded-xl">
-          <button
-            type="button"
-            onClick={() => setTypographyOpen((v) => !v)}
-            className="w-full flex items-center justify-between gap-2 px-3 py-2.5 text-xs font-bold text-[#141413]"
-          >
-            <span>تنسيق الخطوط (نوع الخط وحجمه لكل جزء)</span>
-            <span className="text-[#8E8B82]">{typographyOpen ? 'إخفاء' : 'تعديل'}</span>
-          </button>
-          {typographyOpen && (
-            <div className="px-3 pb-3 space-y-2">
-              {TYPO_ROWS.map((row) => (
-                <div key={row.part} className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-end">
-                  <span className="text-[11px] font-semibold text-[#5C5A54]">{row.label}</span>
-                  <select
-                    value={typo[row.part].family}
-                    onChange={(e) => updateTypo(row.part, { family: e.target.value })}
-                    className="w-full px-2 py-1.5 bg-white border border-[#E5E3DC] rounded-lg text-xs focus:outline-none focus:border-[#0F5C4D]"
-                  >
-                    {CERT_FONT_OPTIONS.map((f) => (
-                      <option key={f.id} value={f.stack}>
-                        {f.label}
-                      </option>
-                    ))}
-                  </select>
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="range"
-                      min={row.min}
-                      max={row.max}
-                      value={typo[row.part].size}
-                      onChange={(e) => updateTypo(row.part, { size: Number(e.target.value) })}
-                      className="w-full accent-[#0F5C4D]"
-                      aria-label={`حجم خط ${row.label}`}
-                    />
-                    <span className="text-[11px] font-bold text-[#141413] w-8 text-center">
-                      {typo[row.part].size}
-                    </span>
-                  </div>
-                </div>
-              ))}
-              <button
-                type="button"
-                onClick={() => setTypo(DEFAULT_TYPOGRAPHY)}
-                className="text-[11px] font-semibold text-[#0F5C4D] hover:underline"
-              >
-                استعادة المقاسات الافتراضية
-              </button>
+                {CERT_DESIGNS.map((design, index) => (
+                  <option key={design.id} value={design.id}>
+                    {index + 1}. {design.label}
+                  </option>
+                ))}
+              </select>
             </div>
-          )}
-        </div>
 
-        {note && (
-          <p role="status" className="text-[11px] sm:text-xs font-semibold text-[#0F5C4D]">
-            {note}
-          </p>
-        )}
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
-        {CERT_DESIGNS.map((design) => {
-          const canDownload = Boolean(previewed[design.id]);
-          return (
-            <div
-              key={design.id}
-              className="bg-white border border-[#E5E3DC] rounded-xl overflow-hidden min-w-0"
-              style={{ minWidth: 0 }}
+            <button
+              type="button"
+              onClick={saveStudio}
+              className="inline-flex items-center gap-1.5 px-3 py-2 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-[11px] font-bold rounded-xl transition-colors shrink-0"
             >
-              <CertificateCanvas design={design} data={data} className="w-full h-auto block bg-[#FAF9F6]" />
-              <div className="flex items-center justify-between gap-2 px-3 py-2.5 border-t border-[#E5E3DC]">
-                <span className="text-xs font-bold text-[#141413] truncate">{design.label}</span>
-                <div className="flex items-center gap-1.5 shrink-0">
+              <Check className="w-3.5 h-3.5" />
+              <span>حفظ</span>
+            </button>
+          </div>
+
+          {/* Preview on top */}
+          <div className="rounded-2xl overflow-hidden border border-[#E5E3DC] bg-white shadow-[0_10px_30px_rgba(20,20,19,0.07)]">
+            <CertificateCanvas design={heroDesign} data={data} className="w-full h-auto block" />
+          </div>
+
+          {/* Compact controls below */}
+          <div className="bg-white border border-[#E5E3DC] rounded-2xl p-3 sm:p-4 space-y-3">
+            <div>
+              <p className="text-[11px] font-extrabold text-[#141413] mb-1.5">الألوان</p>
+              <div className="flex flex-wrap gap-1.5">
+                {CERT_THEMES.map((t) => (
                   <button
+                    key={t.id}
                     type="button"
-                    onClick={() => showPreview(design)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#F2EFE9] hover:bg-[#E7E2D8] text-[#141413] text-[11px] font-semibold rounded-lg transition-colors whitespace-nowrap"
+                    onClick={() => setTheme(t)}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-[11px] font-bold border transition-colors ${
+                      theme.id === t.id
+                        ? 'bg-[#0F5C4D] text-white border-[#0F5C4D]'
+                        : 'bg-[#FBFAF7] text-[#5C5A54] border-[#E5E3DC] hover:border-[#0F5C4D]/40'
+                    }`}
                   >
-                    <Eye className="w-3.5 h-3.5" />
-                    <span>معاينة</span>
+                    <span
+                      className="w-2.5 h-2.5 rounded-full border border-black/10 shrink-0"
+                      style={{ background: THEME_DOT[t.id] || '#0F5C4D' }}
+                    />
+                    {t.label}
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => void download(design)}
-                    disabled={!canDownload || busyId === design.id}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-[11px] font-semibold rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
-                  >
-                    {busyId === design.id ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <Download className="w-3.5 h-3.5" />
-                    )}
-                    <span>تحميل</span>
-                  </button>
-                </div>
+                ))}
               </div>
             </div>
-          );
-        })}
-      </div>
 
-      <p className="text-[11px] text-[#8E8B82] leading-relaxed text-center">
-        اعرض الشهادة أولاً، وبعدها يشتغل زر التحميل. الصور تُحمّل بدقة عالية (A4 عرضي) وجاهزة للطباعة.
-      </p>
+            <div className="space-y-1.5">
+              <p className="text-[11px] font-extrabold text-[#141413]">الخطوط والأحجام</p>
+              {TYPO_ROWS.map((row) => {
+                const value = typo[row.part];
+                return (
+                  <div
+                    key={row.part}
+                    className="grid grid-cols-[56px_minmax(0,1fr)_auto] items-center gap-1.5"
+                  >
+                    <span className="text-[11px] font-bold text-[#5C5A54]">{row.label}</span>
+                    <select
+                      value={value.family}
+                      onChange={(e) => updateTypo(row.part, { family: e.target.value })}
+                      aria-label={`خط ${row.label}`}
+                      className="min-w-0 w-full px-2 py-1.5 bg-[#FBFAF7] border border-[#E5E3DC] rounded-lg text-[11px] focus:outline-none focus:border-[#0F5C4D]"
+                    >
+                      {CERT_FONT_OPTIONS.map((font) => (
+                        <option key={font.id} value={font.stack}>
+                          {font.label}
+                        </option>
+                      ))}
+                    </select>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => updateTypo(row.part, { size: Math.max(row.min, value.size - 2) })}
+                        disabled={value.size <= row.min}
+                        aria-label={`تصغير خط ${row.label}`}
+                        className="w-7 h-7 rounded-lg border border-[#E5E3DC] bg-white text-[#141413] flex items-center justify-center disabled:opacity-40"
+                      >
+                        <Minus className="w-3 h-3" />
+                      </button>
+                      <span className="w-7 text-center text-[11px] font-extrabold text-[#0F5C4D] font-mono-num">
+                        {value.size}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => updateTypo(row.part, { size: Math.min(row.max, value.size + 2) })}
+                        disabled={value.size >= row.max}
+                        aria-label={`تكبير خط ${row.label}`}
+                        className="w-7 h-7 rounded-lg border border-[#E5E3DC] bg-white text-[#141413] flex items-center justify-center disabled:opacity-40"
+                      >
+                        <Plus className="w-3 h-3" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => void download(heroDesign)}
+                disabled={busyId === heroDesign.id}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 bg-[#F2EFE9] hover:bg-[#E7E2D8] text-[#141413] text-[12px] font-bold rounded-xl transition-colors disabled:opacity-50"
+              >
+                {busyId === heroDesign.id ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Download className="w-4 h-4" />
+                )}
+                <span>تحميل PDF</span>
+              </button>
+              <button
+                type="button"
+                onClick={saveStudio}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-[12px] font-bold rounded-xl transition-colors"
+              >
+                <Check className="w-4 h-4" />
+                <span>حفظ التنسيق</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <>
+          {/* Step 1 — the small, clear data card */}
+          <div className="rounded-2xl overflow-hidden border border-[#E5E3DC] bg-white">
+            <CertificateCanvas design={heroDesign} data={data} className="w-full h-auto block" />
+          </div>
+
+          <div className="bg-white border border-[#E5E3DC] rounded-2xl p-3.5 sm:p-5 space-y-3.5">
+            <div className="flex items-center gap-2">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#D4AF37]" />
+              <h2 className="text-sm font-extrabold text-[#141413]">بيانات الشهادة</h2>
+            </div>
+
+            <label className="block">
+              <span className="block text-xs font-semibold text-[#141413] mb-1">اسم الطالب</span>
+              <input
+                type="text"
+                value={studentName}
+                onChange={(e) => setStudentName(e.target.value.slice(0, 60))}
+                placeholder="مثال: محمد عبدالله"
+                className="w-full px-3.5 py-2.5 bg-[#FBFAF7] border border-[#E5E3DC] rounded-xl text-sm font-bold focus:outline-none focus:border-[#0F5C4D] focus:bg-white"
+              />
+            </label>
+
+            <label className="block">
+              <span className="block text-xs font-semibold text-[#141413] mb-1">اسم كاتب الشهادة</span>
+              <input
+                type="text"
+                value={signerName}
+                onChange={(e) => setSignerName(e.target.value.slice(0, 60))}
+                placeholder="مثال: أ. أسامة إبراهيم"
+                className="w-full px-3.5 py-2.5 bg-[#FBFAF7] border border-[#E5E3DC] rounded-xl text-sm focus:outline-none focus:border-[#0F5C4D] focus:bg-white"
+              />
+            </label>
+
+            <div>
+              <span className="block text-xs font-semibold text-[#141413] mb-1.5">المحتوى</span>
+              <div className="flex flex-wrap gap-1.5">
+                {OCCASIONS.map((o) => (
+                  <button
+                    key={o.id}
+                    type="button"
+                    onClick={() => {
+                      setOccasionId(o.id);
+                      setCustomText('');
+                    }}
+                    className={`px-3 py-1.5 rounded-full text-[11.5px] font-bold border transition-colors ${
+                      occasionId === o.id
+                        ? 'bg-[#0F5C4D] text-white border-[#0F5C4D]'
+                        : 'bg-[#FBFAF7] text-[#5C5A54] border-[#E5E3DC] hover:border-[#0F5C4D]/40'
+                    }`}
+                  >
+                    {o.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {occasion.usesPercent && (
+              <label className="block">
+                <span className="block text-xs font-semibold text-[#141413] mb-1">النسبة ٪</span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={percent}
+                  onChange={(e) => setPercent(e.target.value.slice(0, 6))}
+                  placeholder="٩٨"
+                  className="w-full px-3.5 py-2.5 bg-[#FBFAF7] border border-[#E5E3DC] rounded-xl text-sm focus:outline-none focus:border-[#0F5C4D] focus:bg-white"
+                />
+              </label>
+            )}
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="block text-xs font-semibold text-[#141413]">نص الشهادة (قابل للتعديل)</span>
+                {customText.trim() && (
+                  <button
+                    type="button"
+                    onClick={() => setCustomText('')}
+                    className="text-[11px] font-semibold text-[#0F5C4D] hover:underline"
+                  >
+                    استعادة النص الجاهز
+                  </button>
+                )}
+              </div>
+              <textarea
+                value={wording}
+                onChange={(e) =>
+                  setCustomText(e.target.value.slice(0, MAX_LINES * (MAX_LINE_CHARS + 1)))
+                }
+                rows={4}
+                className="w-full px-3.5 py-2.5 bg-[#FBFAF7] border border-[#E5E3DC] rounded-xl text-sm leading-7 focus:outline-none focus:border-[#0F5C4D] focus:bg-white"
+                placeholder="اكتب عبارة الشهادة، كل سطر يظهر في سطر مستقل."
+              />
+            </div>
+
+            {note && (
+              <p role="status" className="text-[11px] font-semibold text-[#0F5C4D]">
+                {note}
+              </p>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                setNote('');
+                setStudioOpen(true);
+              }}
+              className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-sm font-extrabold rounded-xl transition-colors"
+            >
+              <Sparkles className="w-4 h-4" />
+              <span>افتح الاستوديو — صمّم شهادتك</span>
+            </button>
+            <p className="text-[10.5px] text-[#8E8B82] text-center">
+              داخل الاستوديو: الشهادة كبيرة فوق، والتحكم تحت — تصميم، خط، حجم، ألوان.
+            </p>
+          </div>
+        </>
+      )}
 
       {openDesign && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-3 sm:p-6">
+        <div
+          className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-3"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`معاينة ${openDesign.label}`}
+        >
           <div className="bg-white rounded-2xl max-w-4xl w-full max-h-[92vh] overflow-auto">
             <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-[#E5E3DC] sticky top-0 bg-white">
               <span className="text-sm font-extrabold text-[#141413]">
@@ -548,11 +660,14 @@ export function CertificatesSection() {
               </button>
             </div>
             <div className="p-3 sm:p-4 space-y-3">
-              <CertificateCanvas design={openDesign} data={data} scale={1} className="w-full h-auto block border border-[#E5E3DC] rounded-lg" />
+              <CertificateCanvas
+                design={openDesign}
+                data={data}
+                scale={1}
+                className="w-full h-auto block border border-[#E5E3DC] rounded-lg"
+              />
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[11px] text-[#8E8B82]">
-                  هكذا ستظهر الشهادة عند الطباعة (A4 عرضي).
-                </span>
+                <span className="text-[11px] text-[#8E8B82]">هكذا ستظهر الشهادة عند الطباعة (A4 عرضي).</span>
                 <button
                   type="button"
                   onClick={() => void download(openDesign)}
