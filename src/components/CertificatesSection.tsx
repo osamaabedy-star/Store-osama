@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Download, Loader2, Sparkles } from 'lucide-react';
+import { Download, Eye, Loader2, Sparkles } from 'lucide-react';
 import {
   CERT_DESIGNS,
   CERT_H,
@@ -159,13 +159,18 @@ function todayHijri(): string {
   }
 }
 
+const MAX_LINES = 4;
+const MAX_LINE_CHARS = 90;
+
 function CertificateCanvas({
   design,
   data,
+  scale = 0.5,
   className,
 }: {
   design: CertDesign;
   data: CertData;
+  scale?: number;
   className?: string;
 }) {
   const ref = useRef<HTMLCanvasElement | null>(null);
@@ -174,7 +179,6 @@ function CertificateCanvas({
     const paint = () => {
       const canvas = ref.current;
       if (!canvas || cancelled) return;
-      const scale = 0.5;
       canvas.width = Math.round(CERT_W * scale);
       canvas.height = Math.round(CERT_H * scale);
       const ctx = canvas.getContext('2d');
@@ -188,7 +192,7 @@ function CertificateCanvas({
     return () => {
       cancelled = true;
     };
-  }, [design, data]);
+  }, [design, data, scale]);
   return (
     <canvas
       ref={ref}
@@ -204,6 +208,9 @@ export function CertificatesSection() {
   const [occasionId, setOccasionId] = useState<string>(OCCASIONS[0].id);
   const [dateText, setDateText] = useState<string>(() => todayHijri());
   const [percent, setPercent] = useState<string>('٩٨');
+  const [customText, setCustomText] = useState<string>('');
+  const [previewed, setPreviewed] = useState<Record<string, boolean>>({});
+  const [openDesignId, setOpenDesignId] = useState<string>('');
   const [busyId, setBusyId] = useState<string>('');
   const [note, setNote] = useState<string>('');
 
@@ -212,25 +219,51 @@ export function CertificatesSection() {
     [occasionId]
   );
 
-  const data: CertData = useMemo(
-    () => ({
+  const presetLines = useMemo(() => occasion.lines(percent.trim()), [occasion, percent]);
+  const presetText = useMemo(() => presetLines.map((l) => l.text).join('\n'), [presetLines]);
+  const boldLine = useMemo(() => (presetLines.find((l) => l.bold)?.text || '').trim(), [presetLines]);
+
+  const wording = customText.trim() ? customText : presetText;
+
+  const data: CertData = useMemo(() => {
+    const lines = wording
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .slice(0, MAX_LINES)
+      .map((line) => ({ text: line.slice(0, MAX_LINE_CHARS), bold: line === boldLine }));
+    return {
       eyebrow: 'شهادة',
       title: occasion.title,
       sub: 'CERTIFICATE OF APPRECIATION',
       lead: occasion.lead,
       studentName: studentName.trim(),
-      lines: occasion.lines(percent.trim()),
+      lines,
       dateLabel: 'التاريخ',
       dateText: dateText.trim(),
       signatureLabel: 'التوقيع',
-    }),
-    [occasion, studentName, dateText, percent]
+    };
+  }, [boldLine, dateText, occasion, studentName, wording]);
+
+  const openDesign = useMemo(
+    () => CERT_DESIGNS.find((d) => d.id === openDesignId) || null,
+    [openDesignId]
   );
+
+  const showPreview = useCallback((design: CertDesign) => {
+    setOpenDesignId(design.id);
+    setPreviewed((prev) => (prev[design.id] ? prev : { ...prev, [design.id]: true }));
+  }, []);
 
   const download = useCallback(
     async (design: CertDesign) => {
       if (!studentName.trim()) {
         setNote('اكتب اسم الطالب أولاً حتى يظهر على الشهادة.');
+        return;
+      }
+      if (!previewed[design.id]) {
+        showPreview(design);
+        setNote('اعرض الشهادة أولاً، وبعدها يشتغل زر التحميل.');
         return;
       }
       setBusyId(design.id);
@@ -261,7 +294,7 @@ export function CertificatesSection() {
         setBusyId('');
       }
     },
-    [data, studentName]
+    [data, previewed, showPreview, studentName]
   );
 
   return (
@@ -274,7 +307,7 @@ export function CertificatesSection() {
           <div>
             <h2 className="text-base sm:text-lg font-extrabold text-[#141413]">شهادات تقدير</h2>
             <p className="text-[11px] sm:text-xs text-[#5C5A54] leading-relaxed mt-0.5">
-              اكتب بيانات الطالب، ثم اختر التصميم الذي يعجبك وحمّل الشهادة جاهزة للطباعة.
+              اكتب بيانات الطالب، اختر المناسبة وعدّل النص إن رغبت، ثم اعرض الشهادة وحمّلها.
             </p>
           </div>
         </div>
@@ -295,7 +328,10 @@ export function CertificatesSection() {
             <span className="block text-xs font-semibold text-[#141413] mb-1">مناسبة الشهادة</span>
             <select
               value={occasionId}
-              onChange={(e) => setOccasionId(e.target.value)}
+              onChange={(e) => {
+                setOccasionId(e.target.value);
+                setCustomText('');
+              }}
               className="w-full px-3 py-2 bg-white border border-[#E5E3DC] rounded-lg text-sm focus:outline-none focus:border-[#0F5C4D]"
             >
               {OCCASIONS.map((o) => (
@@ -332,6 +368,33 @@ export function CertificatesSection() {
           </label>
         </div>
 
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="block text-xs font-semibold text-[#141413]">
+              نص الشهادة (قابل للتعديل)
+            </span>
+            {customText.trim() && (
+              <button
+                type="button"
+                onClick={() => setCustomText('')}
+                className="text-[11px] font-semibold text-[#0F5C4D] hover:underline"
+              >
+                استعادة نص المناسبة
+              </button>
+            )}
+          </div>
+          <textarea
+            value={wording}
+            onChange={(e) => setCustomText(e.target.value.slice(0, MAX_LINES * (MAX_LINE_CHARS + 1)))}
+            rows={4}
+            className="w-full px-3 py-2 bg-white border border-[#E5E3DC] rounded-lg text-sm leading-7 focus:outline-none focus:border-[#0F5C4D]"
+            placeholder="اكتب عبارة الشهادة، كل سطر يظهر في سطر مستقل."
+          />
+          <p className="text-[11px] text-[#8E8B82]">
+            حتى {MAX_LINES} أسطر. السطر المميّز في المناسبة يبقى غامقاً إذا لم تغيّره.
+          </p>
+        </div>
+
         {note && (
           <p role="status" className="text-[11px] sm:text-xs font-semibold text-[#0F5C4D]">
             {note}
@@ -340,35 +403,89 @@ export function CertificatesSection() {
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
-        {CERT_DESIGNS.map((design) => (
-          <div
-            key={design.id}
-            className="bg-white border border-[#E5E3DC] rounded-xl overflow-hidden min-w-0"
-          >
-            <CertificateCanvas design={design} data={data} className="w-full h-auto block bg-[#FAF9F6]" />
-            <div className="flex items-center justify-between gap-2 px-3 py-2.5 border-t border-[#E5E3DC]">
-              <span className="text-xs font-bold text-[#141413] truncate">{design.label}</span>
-              <button
-                type="button"
-                onClick={() => void download(design)}
-                disabled={busyId === design.id}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-[11px] font-semibold rounded-lg transition-colors disabled:opacity-60 whitespace-nowrap"
-              >
-                {busyId === design.id ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Download className="w-3.5 h-3.5" />
-                )}
-                <span>تحميل</span>
-              </button>
+        {CERT_DESIGNS.map((design) => {
+          const canDownload = Boolean(previewed[design.id]);
+          return (
+            <div
+              key={design.id}
+              className="bg-white border border-[#E5E3DC] rounded-xl overflow-hidden min-w-0"
+              style={{ minWidth: 0 }}
+            >
+              <CertificateCanvas design={design} data={data} className="w-full h-auto block bg-[#FAF9F6]" />
+              <div className="flex items-center justify-between gap-2 px-3 py-2.5 border-t border-[#E5E3DC]">
+                <span className="text-xs font-bold text-[#141413] truncate">{design.label}</span>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => showPreview(design)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#F2EFE9] hover:bg-[#E7E2D8] text-[#141413] text-[11px] font-semibold rounded-lg transition-colors whitespace-nowrap"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    <span>معاينة</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void download(design)}
+                    disabled={!canDownload || busyId === design.id}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-[11px] font-semibold rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
+                  >
+                    {busyId === design.id ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Download className="w-3.5 h-3.5" />
+                    )}
+                    <span>تحميل</span>
+                  </button>
+                </div>
+              </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
 
       <p className="text-[11px] text-[#8E8B82] leading-relaxed text-center">
-        الصور تُحمّل بدقة عالية (A4 عرضي) وجاهزة للطباعة أو الإرسال.
+        اعرض الشهادة أولاً، وبعدها يشتغل زر التحميل. الصور تُحمّل بدقة عالية (A4 عرضي) وجاهزة للطباعة.
       </p>
+
+      {openDesign && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-3 sm:p-6">
+          <div className="bg-white rounded-2xl max-w-4xl w-full max-h-[92vh] overflow-auto">
+            <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-[#E5E3DC] sticky top-0 bg-white">
+              <span className="text-sm font-extrabold text-[#141413]">
+                معاينة: {openDesign.label}
+              </span>
+              <button
+                type="button"
+                onClick={() => setOpenDesignId('')}
+                className="px-3 py-1.5 bg-[#F2EFE9] hover:bg-[#E7E2D8] text-[#141413] text-xs font-semibold rounded-lg transition-colors"
+              >
+                إغلاق
+              </button>
+            </div>
+            <div className="p-3 sm:p-4 space-y-3">
+              <CertificateCanvas design={openDesign} data={data} scale={1} className="w-full h-auto block border border-[#E5E3DC] rounded-lg" />
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] text-[#8E8B82]">
+                  هكذا ستظهر الشهادة عند الطباعة (A4 عرضي).
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void download(openDesign)}
+                  disabled={busyId === openDesign.id}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-semibold rounded-lg transition-colors disabled:opacity-60"
+                >
+                  {busyId === openDesign.id ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Download className="w-4 h-4" />
+                  )}
+                  <span>تحميل PNG</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }
