@@ -208,6 +208,7 @@ export function CertificatesSection() {
   const [occasionId, setOccasionId] = useState<string>(OCCASIONS[0].id);
   const [dateText, setDateText] = useState<string>(() => todayHijri());
   const [percent, setPercent] = useState<string>('٩٨');
+  const [signerName, setSignerName] = useState<string>('');
   const [customText, setCustomText] = useState<string>('');
   const [previewed, setPreviewed] = useState<Record<string, boolean>>({});
   const [openDesignId, setOpenDesignId] = useState<string>('');
@@ -242,8 +243,9 @@ export function CertificatesSection() {
       dateLabel: 'التاريخ',
       dateText: dateText.trim(),
       signatureLabel: 'التوقيع',
+      signatureName: signerName.trim(),
     };
-  }, [boldLine, dateText, occasion, studentName, wording]);
+  }, [boldLine, dateText, occasion, signerName, studentName, wording]);
 
   const openDesign = useMemo(
     () => CERT_DESIGNS.find((d) => d.id === openDesignId) || null,
@@ -355,6 +357,19 @@ export function CertificatesSection() {
               />
             </label>
           )}
+
+          <label className="block">
+            <span className="block text-xs font-semibold text-[#141413] mb-1">
+              اسم الموقّع (اختياري)
+            </span>
+            <input
+              type="text"
+              value={signerName}
+              onChange={(e) => setSignerName(e.target.value.slice(0, 60))}
+              placeholder="مثال: أ. محمد العتيبي"
+              className="w-full px-3 py-2 bg-white border border-[#E5E3DC] rounded-lg text-sm focus:outline-none focus:border-[#0F5C4D]"
+            />
+          </label>
 
           <label className="block">
             <span className="block text-xs font-semibold text-[#141413] mb-1">التاريخ</span>
