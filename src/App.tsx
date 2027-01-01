@@ -84,6 +84,8 @@ import {
   type StageId,
   type StoreBundle,
   type StoreSettings,
+  CERTIFICATES_CLOSED_MESSAGE,
+  isCertificatesSectionClosed,
   type StudyNote,
 } from './types';
 
@@ -1865,7 +1867,7 @@ function StorefrontApp() {
                         : 'text-[#5C5A54] hover:text-[#141413]'
                     }`}
                   >
-                    {settings.isCertificatesClosed ? (
+                    {isCertificatesSectionClosed(settings) ? (
                       <Lock className="hidden sm:block w-3.5 h-3.5 shrink-0 text-[#8E8B82]" />
                     ) : (
                       <Award className="hidden sm:block w-3.5 h-3.5 shrink-0 text-[#0F5C4D]" />
@@ -1876,7 +1878,7 @@ function StorefrontApp() {
               </div>
 
               {storeSection === 'certificates' ? (
-                settings.isCertificatesClosed ? (
+                isCertificatesSectionClosed(settings) ? (
                   <section className="max-w-xl mx-auto px-3 sm:px-6 pb-10">
                     <div className="bg-white border border-[#E5E3DC] rounded-2xl p-8 text-center space-y-3.5">
                       <div className="w-11 h-11 rounded-full bg-[#F2EFE9] text-[#141413] flex items-center justify-center mx-auto">
@@ -1886,8 +1888,7 @@ function StorefrontApp() {
                         قسم شهادات التقدير مغلق مؤقتاً
                       </h2>
                       <p className="text-xs sm:text-sm text-[#5C5A54] leading-relaxed">
-                        {settings.closedCertificatesMessage ||
-                          DEFAULT_STORE_SETTINGS.closedCertificatesMessage}
+                        {CERTIFICATES_CLOSED_MESSAGE}
                       </p>
                       <button
                         type="button"
