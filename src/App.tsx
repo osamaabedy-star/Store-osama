@@ -1670,7 +1670,7 @@ function StorefrontApp() {
                       {settings.storeName}
                     </h1>
                     {settings.tagline && (
-                      <p className="text-[11px] sm:text-xs text-[#5C5A54] mt-0.5 truncate">
+                      <p className="text-[10.5px] sm:text-xs text-[#5C5A54] mt-0.5 truncate whitespace-nowrap">
                         {settings.tagline}
                       </p>
                     )}
