@@ -30,6 +30,7 @@ service cloud.firestore {
             'hiddenAutoBundleGrades', 'appIconUrl',
             'isQuizClosed', 'closedQuizMessage',
             'isSpeedReadingClosed', 'closedSpeedReadingMessage',
+            'isCertificatesClosed', 'closedCertificatesMessage',
             'updatedAt'
           ])
           && data.storeName is string && data.storeName.size() >= 2 && data.storeName.size() <= 80
@@ -63,6 +64,8 @@ service cloud.firestore {
           && (!('closedQuizMessage' in data) || (data.closedQuizMessage is string && data.closedQuizMessage.size() <= 300))
           && (!('isSpeedReadingClosed' in data) || data.isSpeedReadingClosed is bool)
           && (!('closedSpeedReadingMessage' in data) || (data.closedSpeedReadingMessage is string && data.closedSpeedReadingMessage.size() <= 300))
+          && (!('isCertificatesClosed' in data) || data.isCertificatesClosed is bool)
+          && (!('closedCertificatesMessage' in data) || (data.closedCertificatesMessage is string && data.closedCertificatesMessage.size() <= 300))
           && data.updatedAt == request.time;
       }
 
@@ -82,6 +85,7 @@ service cloud.firestore {
           'hiddenAutoBundleGrades', 'appIconUrl',
           'isQuizClosed', 'closedQuizMessage',
           'isSpeedReadingClosed', 'closedSpeedReadingMessage',
+          'isCertificatesClosed', 'closedCertificatesMessage',
           'updatedAt'
         ]);
       allow delete: if false;
