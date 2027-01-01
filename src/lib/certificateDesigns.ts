@@ -49,6 +49,105 @@ export interface CertData {
   signatureName?: string;
   /** Per-part font family and size, chosen by whoever issues the certificate. */
   typography?: CertTypography;
+  /** Colour mood of the design, applied after the design draws itself. */
+  theme?: CertTheme;
+}
+
+export interface CertTheme {
+  id: string;
+  label: string;
+  /** Hue rotation in degrees, applied to every coloured pixel of the design. */
+  hue: number;
+  /** Multiplier on saturation (1 keeps the design as drawn). */
+  sat: number;
+}
+
+export const CERT_THEMES: CertTheme[] = [
+  { id: 'original', label: 'كما هو', hue: 0, sat: 1 },
+  { id: 'royal', label: 'أزرق ملكي', hue: 45, sat: 1 },
+  { id: 'wine', label: 'عنابي', hue: 175, sat: 0.95 },
+  { id: 'violet', label: 'بنفسجي', hue: 100, sat: 0.9 },
+  { id: 'amber', label: 'عنبري', hue: -115, sat: 1.05 },
+  { id: 'slate', label: 'رمادي راقي', hue: 0, sat: 0.12 },
+];
+
+function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
+  const rr = r / 255;
+  const gg = g / 255;
+  const bb = b / 255;
+  const max = Math.max(rr, gg, bb);
+  const min = Math.min(rr, gg, bb);
+  const l = (max + min) / 2;
+  if (max === min) return [0, 0, l];
+  const d = max - min;
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  let h: number;
+  if (max === rr) h = ((gg - bb) / d + (gg < bb ? 6 : 0)) / 6;
+  else if (max === gg) h = ((bb - rr) / d + 2) / 6;
+  else h = ((rr - gg) / d + 4) / 6;
+  return [h * 360, s, l];
+}
+
+function hslToRgb(h: number, s: number, l: number): [number, number, number] {
+  const hue = ((h % 360) + 360) % 360 / 360;
+  if (s === 0) {
+    const v = Math.round(l * 255);
+    return [v, v, v];
+  }
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+  const p = 2 * l - q;
+  const conv = (t: number) => {
+    let tt = t;
+    if (tt < 0) tt += 1;
+    if (tt > 1) tt -= 1;
+    if (tt < 1 / 6) return p + (q - p) * 6 * tt;
+    if (tt < 1 / 2) return q;
+    if (tt < 2 / 3) return p + (q - p) * (2 / 3 - tt) * 6;
+    return p;
+  };
+  return [
+    Math.round(conv(hue + 1 / 3) * 255),
+    Math.round(conv(hue) * 255),
+    Math.round(conv(hue - 1 / 3) * 255),
+  ];
+}
+
+/**
+ * Recolours a finished certificate without touching any of the ten designs: every
+ * pixel with real colour gets its hue rotated and its saturation scaled, while paper,
+ * ink and greys stay exactly as drawn.
+ */
+export function applyCertificateTheme(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  theme: CertTheme
+) {
+  if (!theme || (theme.hue === 0 && theme.sat === 1)) return;
+  if (typeof ctx.getImageData !== 'function') return;
+  let image: ImageData;
+  try {
+    image = ctx.getImageData(0, 0, width, height);
+  } catch {
+    return;
+  }
+  const data = image.data;
+  for (let i = 0; i < data.length; i += 4) {
+    const r = data[i];
+    const g = data[i + 1];
+    const b = data[i + 2];
+    if (data[i + 3] === 0) continue;
+    const [h, sat, l] = rgbToHsl(r, g, b);
+    // Only the design's cool brand colour moves; gold ornaments, paper and ink stay put.
+    if (sat < 0.22 || l < 0.04 || l > 0.9) continue;
+    if (h < 90 || h > 250) continue;
+    const nextSat = Math.min(1, sat * theme.sat);
+    const [nr, ng, nb] = hslToRgb(h + theme.hue, nextSat, l);
+    data[i] = nr;
+    data[i + 1] = ng;
+    data[i + 2] = nb;
+  }
+  ctx.putImageData(image, 0, 0);
 }
 
 export interface CertDesign {
@@ -1277,5 +1376,6 @@ export function drawCertificate(
   ctx.fillStyle = '#FFFFFF';
   ctx.fillRect(0, 0, W, H);
   design.draw(ctx, W, H, data);
+  if (data.theme) applyCertificateTheme(ctx, Math.round(W * scale), Math.round(H * scale), data.theme);
   ctx.restore();
 }
