@@ -206,6 +206,19 @@ export function withCertificatesFloatHidden(
   return hidden ? [...current, CERT_FLOAT_HIDDEN_KEY] : current;
 }
 
+/** Hides the floating «شرح مصوّر» video button for good. Same reason as above: it rides
+ * inside closedSubjects so the Firestore key whitelist stays untouched. */
+export const HOWTO_FLOAT_HIDDEN_KEY = '__howto_float_hidden__';
+
+export function isHowToFloatHidden(settings: StoreSettings): boolean {
+  return (settings.closedSubjects || []).includes(HOWTO_FLOAT_HIDDEN_KEY);
+}
+
+export function withHowToFloatHidden(settings: StoreSettings, hidden: boolean): string[] {
+  const current = (settings.closedSubjects || []).filter((s) => s !== HOWTO_FLOAT_HIDDEN_KEY);
+  return hidden ? [...current, HOWTO_FLOAT_HIDDEN_KEY] : current;
+}
+
 export function getDefaultSemester(settings: StoreSettings): DefaultSemester {
   const raw = (settings.closedSubjects || []).find((s) => s.startsWith(DEFAULT_SEMESTER_PREFIX));
   if (!raw) return 'all';
