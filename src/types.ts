@@ -164,8 +164,23 @@ export interface StoreSettings {
   closedQuizMessage?: string;
   isSpeedReadingClosed?: boolean;
   closedSpeedReadingMessage?: string;
-  isCertificatesClosed?: boolean;
-  closedCertificatesMessage?: string;
+}
+
+/**
+ * Gate for the «شهادات تقدير» section. It travels inside closedSubjects because
+ * the Firestore rules whitelist the keys of storeSettings/main; the value can
+ * never collide with a real subject name.
+ */
+export const CERTIFICATES_CLOSED_KEY = '__certificates_closed__';
+export const CERTIFICATES_CLOSED_MESSAGE = 'قسم شهادات التقدير مغلق حالياً للتجهيز، نعود قريباً.';
+
+export function isCertificatesSectionClosed(settings: StoreSettings): boolean {
+  return (settings.closedSubjects || []).includes(CERTIFICATES_CLOSED_KEY);
+}
+
+export function withCertificatesClosed(settings: StoreSettings, closed: boolean): string[] {
+  const current = (settings.closedSubjects || []).filter((s) => s !== CERTIFICATES_CLOSED_KEY);
+  return closed ? [...current, CERTIFICATES_CLOSED_KEY] : current;
 }
 
 export function isGradeOpen(grade: string, settings: StoreSettings): boolean {
@@ -387,8 +402,6 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   closedQuizMessage: 'قسم الأسئلة الإلكترونية مغلق حالياً للتجهيز، نعود قريباً.',
   isSpeedReadingClosed: true,
   closedSpeedReadingMessage: 'قسم القراءة السريعة مغلق حالياً للتجهيز، نعود قريباً.',
-  isCertificatesClosed: true,
-  closedCertificatesMessage: 'قسم شهادات التقدير مغلق حالياً للتجهيز، نعود قريباً.',
 };
 
 export const COVER_PRESETS = [
