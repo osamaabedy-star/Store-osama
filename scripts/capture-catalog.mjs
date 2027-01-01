@@ -9,6 +9,7 @@
 import { writeFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { SETTINGS_FIELDS } from './catalog-fields.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const config = JSON.parse(readFileSync(join(root, 'firebase-applet-config.json'), 'utf8'));
@@ -81,15 +82,6 @@ const NOTE_FIELDS = [
 const BUNDLE_FIELDS = [
   'title', 'subtitle', 'noteIds', 'discountMode', 'discountPercent', 'customPrice',
   'isFeatured',
-];
-const SETTINGS_FIELDS = [
-  'storeName', 'tagline', 'tiktokHandle', 'whatsappNumber', 'currency',
-  'transferTitle', 'transferInstructions', 'transferAccountNumber', 'transferAccountName',
-  'closedStages', 'closedGrades', 'closedStageMessage', 'isStoreClosed', 'closedStoreMessage',
-  'closedSemesters', 'closedSubjects', 'bundlePromoMode', 'tier2Percent', 'tier3Percent',
-  'tier4Percent', 'flatBundlePercent', 'fullGradeBundlePercent', 'promoBannerEnabled',
-  'promoBannerText', 'promoBannerStyle', 'hiddenAutoBundleGrades', 'appIconUrl',
-  'isQuizClosed', 'closedQuizMessage', 'isSpeedReadingClosed', 'closedSpeedReadingMessage',
 ];
 
 const audit = { dropped: new Set(), flags: [] };
