@@ -680,7 +680,7 @@ export function ElectronicQuizSection({
     };
   }, [activeCatalog, matchingLessons, progressMap, readingProgressMap]);
 
-  const semesterLabel = semester === 'first' ? 'الفصل الأول' : 'الفصل الثاني';
+  const semesterLabel = semester === 'first' ? 'الفصل الدراسي الأول' : 'الفصل الدراسي الثاني';
 
   const handleGradeChange = (nextGrade: string) => {
     const norm = normalizeGradeLabel(nextGrade);
@@ -991,15 +991,6 @@ export function ElectronicQuizSection({
               >
                 {shareLinkCopied ? <Check className="w-4 h-4" /> : <Link2 className="w-4 h-4" />}
               </button>
-              <button
-                type="button"
-                onClick={onBackToNotes}
-                aria-label="العودة إلى المذكرات"
-                title="العودة إلى المذكرات"
-                className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-white/10 border border-white/20 hover:bg-white/20 text-white/90 transition-colors"
-              >
-                <ArrowRight className="w-4 h-4" />
-              </button>
             </div>
           </div>
 
@@ -1051,7 +1042,7 @@ export function ElectronicQuizSection({
                     : 'text-[#5C5A54] hover:text-[#141413]'
                 }`}
               >
-                {semId === 'first' ? 'الفصل الأول' : 'الفصل الثاني'}
+                {semId === 'first' ? 'الفصل الدراسي الأول' : 'الفصل الدراسي الثاني'}
               </button>
             );
           })}
@@ -1161,7 +1152,7 @@ export function ElectronicQuizSection({
                   className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-extrabold rounded-xl transition-colors"
                 >
                   <span>
-                    {otherSemesterLessonCount} درساً لـ {subject} في {semester === 'first' ? 'الفصل الثاني' : 'الفصل الأول'} — افتحها
+                    {otherSemesterLessonCount} درساً لـ {subject} في {semester === 'first' ? 'الفصل الدراسي الثاني' : 'الفصل الدراسي الأول'} — افتحها
                   </span>
                 </button>
               )}
