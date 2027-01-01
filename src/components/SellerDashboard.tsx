@@ -98,6 +98,9 @@ import {
   SEMESTERS,
   SUBJECT_SUGGESTIONS,
   WHATSAPP_PATTERN,
+  CERTIFICATES_CLOSED_KEY,
+  isCertificatesSectionClosed,
+  withCertificatesClosed,
   type BundleDiscountMode,
   type BundlePromoMode,
   type DownloadCodeItem,
@@ -1861,12 +1864,6 @@ export function SellerDashboard({
           .trim()
           .slice(0, FIELD_LIMITS.closedSpeedReadingMessageMax) ||
         'قسم القراءة السريعة مغلق حالياً للتجهيز، نعود قريباً.',
-      isCertificatesClosed: Boolean(nextSettings.isCertificatesClosed),
-      closedCertificatesMessage:
-        (nextSettings.closedCertificatesMessage || '')
-          .trim()
-          .slice(0, FIELD_LIMITS.closedCertificatesMessageMax) ||
-        'قسم شهادات التقدير مغلق حالياً للتجهيز، نعود قريباً.',
     };
 
     setSavingSettings(true);
@@ -1936,11 +1933,13 @@ export function SellerDashboard({
     );
   };
 
+  const certificatesClosed = isCertificatesSectionClosed(settingsForm);
+
   const handleToggleCertificatesClosed = async () => {
     await persistStoreSettings(
       {
         ...settingsForm,
-        isCertificatesClosed: !settingsForm.isCertificatesClosed,
+        closedSubjects: withCertificatesClosed(settingsForm, !certificatesClosed),
       },
       'settings'
     );
@@ -5391,7 +5390,7 @@ export function SellerDashboard({
               {/* Certificates Section Lock / Unlock Card */}
               <div
                 className={`border rounded-xl p-5 space-y-3.5 ${
-                  settingsForm.isCertificatesClosed
+                  certificatesClosed
                     ? 'bg-amber-50/70 border-amber-200'
                     : 'bg-white border-[#E5E3DC]'
                 }`}
@@ -5402,7 +5401,7 @@ export function SellerDashboard({
                       قفل أو فتح قسم شهادات التقدير
                     </h2>
                     <p className="text-xs text-[#5C5A54] mt-0.5">
-                      {settingsForm.isCertificatesClosed
+                      {certificatesClosed
                         ? 'قسم الشهادات مغلق حالياً وتظهر رسالة الإغلاق للزوار.'
                         : 'قسم الشهادات مفتوح: الزائر يكتب البيانات ثم يحمّل أي تصميم من العشرة.'}
                     </p>
@@ -5412,41 +5411,25 @@ export function SellerDashboard({
                     disabled={savingSettings}
                     onClick={handleToggleCertificatesClosed}
                     className={`inline-flex items-center gap-1.5 px-4 py-2 text-white text-xs font-semibold rounded-lg transition-colors disabled:opacity-60 whitespace-nowrap ${
-                      settingsForm.isCertificatesClosed
+                      certificatesClosed
                         ? 'bg-[#0F5C4D] hover:bg-[#0A4237]'
                         : 'bg-[#141413] hover:bg-[#2A2926]'
                     }`}
                   >
                     {savingSettings ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : settingsForm.isCertificatesClosed ? (
+                    ) : certificatesClosed ? (
                       <LockOpen className="w-3.5 h-3.5" />
                     ) : (
                       <Lock className="w-3.5 h-3.5" />
                     )}
                     <span>
-                      {settingsForm.isCertificatesClosed
-                        ? 'فتح قسم الشهادات'
-                        : 'قفل الشهادات مؤقتاً'}
+                      {certificatesClosed ? 'فتح قسم الشهادات' : 'قفل الشهادات مؤقتاً'}
                     </span>
                   </button>
                 </div>
 
-                <label className="block">
-                  <span className="block text-xs font-semibold text-[#141413] mb-1">
-                    رسالة إغلاق قسم الشهادات للزوار
-                  </span>
-                  <input
-                    type="text"
-                    maxLength={FIELD_LIMITS.closedCertificatesMessageMax}
-                    value={settingsForm.closedCertificatesMessage || ''}
-                    onChange={(e) =>
-                      setSettingsForm({ ...settingsForm, closedCertificatesMessage: e.target.value })
-                    }
-                    placeholder="قسم شهادات التقدير مغلق حالياً للتجهيز، نعود قريباً."
-                    className="w-full px-3 py-2 bg-white border border-[#E5E3DC] rounded-lg text-sm focus:outline-none focus:border-[#0F5C4D]"
-                  />
-                </label>
+
               </div>
 
               {/* Speed Reading Section Lock / Unlock Card */}
@@ -6185,7 +6168,9 @@ export function SellerDashboard({
                   {Array.from(
                     new Set([
                       ...adminNotes.map((n) => n.subject.trim()).filter(Boolean),
-                      ...(settingsForm.closedSubjects || []),
+                      ...(settingsForm.closedSubjects || []).filter(
+                        (s) => s !== CERTIFICATES_CLOSED_KEY
+                      ),
                       ...SUBJECT_SUGGESTIONS,
                     ])
                   ).map((subjectName) => {
