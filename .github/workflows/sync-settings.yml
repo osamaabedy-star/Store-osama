@@ -1,0 +1,42 @@
+name: Sync static settings
+
+# The storefront paints its first frame from public/catalog/settings.json before
+# the live Firestore settings arrive. This refresh keeps that file in step with
+# storeSettings/main, so a section the owner closes or opens in the dashboard
+# lands in the snapshot without anyone running the full catalog export by hand.
+on:
+  workflow_dispatch:
+  schedule:
+    # Every 10 minutes. GitHub may delay a scheduled run under load, so treat this
+    # as a safety net: the storefront itself follows the live document within a
+    # second of load.
+    - cron: '*/10 * * * *'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-settings
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Refresh the settings snapshot
+        run: node scripts/sync-settings.mjs
+      - name: Commit the refreshed snapshot
+        run: |
+          git config user.name "settings-sync"
+          git config user.email "actions@users.noreply.github.com"
+          git add public/catalog/settings.json
+          if git diff --cached --quiet; then
+            echo "No settings changes to commit."
+          else
+            git commit -m "chore(catalog): sync the static settings snapshot"
+            git push
+          fi
