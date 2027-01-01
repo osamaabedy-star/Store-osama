@@ -304,11 +304,10 @@ export function SellerDashboard({
       } catch {
         // ignore
       }
-      try {
-        next.quizToday = readNumber(await getDoc(doc(db, 'storeAnalytics', dayKey)), 'visitCount');
-      } catch {
-        // ignore
-      }
+      // The quiz counter keeps a running total in storeAnalytics/quiz and has no
+      // per-day document, so there is no honest "today" figure to show here. The
+      // store's day_ document belongs to the storefront counter, not to the quiz.
+      next.quizToday = null;
       if (alive) setVisitCounters(next);
     })();
     return () => {
@@ -2500,9 +2499,11 @@ export function SellerDashboard({
             <strong className="font-mono-num tabular-nums text-sm text-[#141413]">
               {(visitCounters.quiz ?? 0).toLocaleString('en-US')}
             </strong>
-            <span className="text-[11px] text-[#0F5C4D] font-mono-num tabular-nums font-semibold">
-              (اليوم {(visitCounters.quizToday ?? 0).toLocaleString('en-US')})
-            </span>
+            {visitCounters.quizToday !== null && (
+              <span className="text-[11px] text-[#0F5C4D] font-mono-num tabular-nums font-semibold">
+                (اليوم {visitCounters.quizToday.toLocaleString('en-US')})
+              </span>
+            )}
           </div>
 
           <div className="w-px h-4 bg-[#E5E3DC] hidden sm:block" aria-hidden="true" />
