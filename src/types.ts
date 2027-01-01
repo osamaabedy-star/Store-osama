@@ -183,6 +183,46 @@ export function withCertificatesClosed(settings: StoreSettings, closed: boolean)
   return closed ? [...current, CERTIFICATES_CLOSED_KEY] : current;
 }
 
+/**
+ * The certificates section is a temporary offer, so it is reached through a floating
+ * button instead of a tab. These two flags ride in closedSubjects for the same reason
+ * the lock does: the Firestore rules whitelist the keys of storeSettings/main, so a new
+ * field would block every settings save until the rules are redeployed.
+ */
+export const CERT_FLOAT_HIDDEN_KEY = '__certificates_float_hidden__';
+export const DEFAULT_SEMESTER_PREFIX = '__default_semester__:';
+
+export type DefaultSemester = 'all' | 'first' | 'second';
+
+export function isCertificatesFloatHidden(settings: StoreSettings): boolean {
+  return (settings.closedSubjects || []).includes(CERT_FLOAT_HIDDEN_KEY);
+}
+
+export function withCertificatesFloatHidden(
+  settings: StoreSettings,
+  hidden: boolean
+): string[] {
+  const current = (settings.closedSubjects || []).filter((s) => s !== CERT_FLOAT_HIDDEN_KEY);
+  return hidden ? [...current, CERT_FLOAT_HIDDEN_KEY] : current;
+}
+
+export function getDefaultSemester(settings: StoreSettings): DefaultSemester {
+  const raw = (settings.closedSubjects || []).find((s) => s.startsWith(DEFAULT_SEMESTER_PREFIX));
+  if (!raw) return 'all';
+  const value = raw.slice(DEFAULT_SEMESTER_PREFIX.length);
+  return value === 'first' || value === 'second' ? value : 'all';
+}
+
+export function withDefaultSemester(
+  settings: StoreSettings,
+  semester: DefaultSemester
+): string[] {
+  const current = (settings.closedSubjects || []).filter(
+    (s) => !s.startsWith(DEFAULT_SEMESTER_PREFIX)
+  );
+  return semester === 'all' ? current : [...current, `${DEFAULT_SEMESTER_PREFIX}${semester}`];
+}
+
 export function isGradeOpen(grade: string, settings: StoreSettings): boolean {
   const normalized = normalizeGradeLabel(grade);
   const legacyAlt = REVERSE_LEGACY_GRADE_MAP[normalized];
