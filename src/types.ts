@@ -13,6 +13,7 @@ export const FIELD_LIMITS = {
   closedStoreMessageMax: 300,
   closedQuizMessageMax: 300,
   closedSpeedReadingMessageMax: 300,
+  closedCertificatesMessageMax: 300,
   promoBannerMax: 800,
   titleMax: 120,
   gradeMax: 60,
@@ -163,6 +164,8 @@ export interface StoreSettings {
   closedQuizMessage?: string;
   isSpeedReadingClosed?: boolean;
   closedSpeedReadingMessage?: string;
+  isCertificatesClosed?: boolean;
+  closedCertificatesMessage?: string;
 }
 
 export function isGradeOpen(grade: string, settings: StoreSettings): boolean {
@@ -384,6 +387,8 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   closedQuizMessage: 'قسم الأسئلة الإلكترونية مغلق حالياً للتجهيز، نعود قريباً.',
   isSpeedReadingClosed: true,
   closedSpeedReadingMessage: 'قسم القراءة السريعة مغلق حالياً للتجهيز، نعود قريباً.',
+  isCertificatesClosed: true,
+  closedCertificatesMessage: 'قسم شهادات التقدير مغلق حالياً للتجهيز، نعود قريباً.',
 };
 
 export const COVER_PRESETS = [
