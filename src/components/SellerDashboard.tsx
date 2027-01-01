@@ -2,12 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
+  Award,
   Ban,
   BarChart3,
   BookOpen,
   Calendar,
   Check,
   ClipboardCheck,
+  Gauge,
   Copy,
   Download,
   Eye,
@@ -20,6 +22,7 @@ import {
   Loader2,
   Lock,
   LockOpen,
+  Menu,
   LogIn,
   LogOut,
   Megaphone,
@@ -2482,13 +2485,197 @@ export function SellerDashboard({
     },
   ];
 
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+
   const handleSelectNavTab = (tabId: typeof activeTab) => {
     setActiveTab(tabId);
     loadTabData(tabId);
+    setSidebarOpen(false);
   };
 
+  // The sections below live inside the settings tab, so the sidebar jumps there
+  // and scrolls the matching card into view instead of duplicating the controls.
+  const goToSettingsCard = (cardId: string) => {
+    setSettingsSubTab('general');
+    handleSelectNavTab('settings');
+    window.setTimeout(() => {
+      const el = document.getElementById(cardId);
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 120);
+  };
+
+  const navGroups: Array<{
+    title: string;
+    items: Array<{ key: string; label: string; meta?: string; icon: typeof Settings; onClick: () => void; active: boolean }>;
+  }> = [
+    {
+      title: 'المحتوى',
+      items: [
+        {
+          key: 'notes',
+          label: 'المذكرات',
+          meta: `${publishedNotesCount}`,
+          icon: BookOpen,
+          onClick: () => handleSelectNavTab('notes'),
+          active: activeTab === 'notes',
+        },
+        {
+          key: 'bundles',
+          label: 'الباقات',
+          meta: `${adminBundles.filter((b) => b.isActive).length}`,
+          icon: Package,
+          onClick: () => handleSelectNavTab('bundles'),
+          active: activeTab === 'bundles',
+        },
+      ],
+    },
+    {
+      title: 'الأقسام',
+      items: [
+        {
+          key: 'quiz-section',
+          label: 'الأسئلة',
+          meta: settingsForm.isQuizClosed ? 'مغلق' : 'مفتوح',
+          icon: ClipboardCheck,
+          onClick: () => goToSettingsCard('quiz-lock-card'),
+          active: false,
+        },
+        {
+          key: 'speed-section',
+          label: 'القراءة السريعة',
+          meta: settingsForm.isSpeedReadingClosed ? 'مغلق' : 'مفتوح',
+          icon: Gauge,
+          onClick: () => goToSettingsCard('speed-lock-card'),
+          active: false,
+        },
+        {
+          key: 'certificates-section',
+          label: 'الشهادات',
+          meta: certificatesClosed ? 'مغلق' : 'مفتوح',
+          icon: Award,
+          onClick: () => goToSettingsCard('certificates-lock-card'),
+          active: false,
+        },
+      ],
+    },
+    {
+      title: 'البيانات',
+      items: [
+        {
+          key: 'analytics',
+          label: 'الإحصائيات',
+          icon: BarChart3,
+          onClick: () => handleSelectNavTab('analytics'),
+          active: activeTab === 'analytics',
+        },
+        {
+          key: 'codes',
+          label: 'الأكواد',
+          meta: `${activeCodesCount}`,
+          icon: KeyRound,
+          onClick: () => handleSelectNavTab('codes'),
+          active: activeTab === 'codes',
+        },
+      ],
+    },
+    {
+      title: 'الإعدادات',
+      items: [
+        {
+          key: 'settings',
+          label: 'إعدادات المتجر',
+          meta: settingsForm.isStoreClosed ? 'مغلق' : undefined,
+          icon: Settings,
+          onClick: () => handleSelectNavTab('settings'),
+          active: activeTab === 'settings',
+        },
+      ],
+    },
+  ];
+
+  const storeStatusRows: Array<{
+    label: string;
+    open: boolean;
+    onToggle: () => void;
+  }> = [
+    { label: 'المتجر', open: !settingsForm.isStoreClosed, onToggle: handleToggleStoreClosed },
+    { label: 'الأسئلة', open: !settingsForm.isQuizClosed, onToggle: handleToggleQuizClosed },
+    {
+      label: 'القراءة السريعة',
+      open: !settingsForm.isSpeedReadingClosed,
+      onToggle: handleToggleSpeedReadingClosed,
+    },
+    { label: 'الشهادات', open: !certificatesClosed, onToggle: handleToggleCertificatesClosed },
+  ];
+
+  const renderSidebar = (inDrawer: boolean) => (
+    <div
+      className={`bg-white border border-[#E5E3DC] rounded-xl p-2 space-y-2 ${
+        inDrawer ? '' : 'sticky top-4'
+      }`}
+    >
+      <div className="rounded-lg bg-[#FAF9F6] border border-[#E5E3DC] p-2 space-y-1">
+        <p className="text-[11px] font-extrabold text-[#141413] px-1 pb-1">حالة المتجر</p>
+        {storeStatusRows.map((row) => (
+          <button
+            key={row.label}
+            type="button"
+            disabled={savingSettings}
+            onClick={row.onToggle}
+            className="w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-md hover:bg-white transition-colors disabled:opacity-60"
+          >
+            <span className="text-[11px] font-semibold text-[#141413]">{row.label}</span>
+            <span
+              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                row.open
+                  ? 'bg-[#0F5C4D]/10 text-[#0F5C4D]'
+                  : 'bg-red-50 text-red-600 border border-red-200'
+              }`}
+            >
+              {row.open ? <LockOpen className="w-2.5 h-2.5" /> : <Lock className="w-2.5 h-2.5" />}
+              {row.open ? 'مفتوح' : 'مغلق'}
+            </span>
+          </button>
+        ))}
+      </div>
+
+      {navGroups.map((group) => (
+        <div key={group.title} className="space-y-0.5">
+          <p className="text-[10px] font-bold text-[#8E8B82] px-2 pt-1">{group.title}</p>
+          {group.items.map((item) => {
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.key}
+                type="button"
+                onClick={item.onClick}
+                className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                  item.active
+                    ? 'bg-[#0F5C4D] text-white'
+                    : 'text-[#5C5A54] hover:bg-[#F2EFE9] hover:text-[#141413]'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">{item.label}</span>
+                {item.meta && (
+                  <span
+                    className={`ms-auto text-[10px] font-mono-num tabular-nums ${
+                      item.active ? 'text-white/80' : 'text-[#8E8B82]'
+                    }`}
+                  >
+                    {item.meta}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      ))}
+    </div>
+  );
+
   return (
-    <div className="max-w-5xl mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-4">
+    <div className="max-w-6xl mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-4">
       {/* Minimal Admin Header */}
       <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#E5E3DC]">
         <div className="flex items-center gap-2.5 min-w-0">
@@ -2596,43 +2783,52 @@ export function SellerDashboard({
         </button>
       </div>
 
-      {/* Clean Single-Row Horizontal Navigation Tabs */}
-      <nav
-        aria-label="أقسام لوحة الإدارة"
-        className="flex items-center gap-1 p-1 bg-[#F2EFE9] rounded-xl overflow-x-auto"
-      >
-        {navItems.map((item) => {
-          const Icon = item.icon;
-          const isActive = activeTab === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => handleSelectNavTab(item.id)}
-              className={`flex-1 min-w-fit inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
-                isActive
-                  ? 'bg-white text-[#141413] shadow-sm'
-                  : 'text-[#5C5A54] hover:text-[#141413]'
-              }`}
-            >
-              <Icon className={`w-3.5 h-3.5 shrink-0 ${isActive ? 'text-[#0F5C4D]' : ''}`} />
-              <span>{item.label}</span>
-              {item.meta && (
-                <span
-                  className={`text-[11px] font-mono-num tabular-nums ${
-                    item.meta === 'مغلق' ? 'text-red-600' : 'text-[#8E8B82]'
-                  }`}
-                >
-                  ({item.meta})
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </nav>
+      {/* Sidebar navigation: a fixed column on desktop, a drawer on mobile */}
+      <div className="lg:hidden flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setSidebarOpen(true)}
+          className="inline-flex items-center gap-1.5 px-3 py-2 bg-white border border-[#E5E3DC] rounded-lg text-xs font-bold text-[#141413]"
+        >
+          <Menu className="w-4 h-4" />
+          <span>الأقسام</span>
+        </button>
+        <span className="text-xs font-bold text-[#141413]">
+          {navItems.find((item) => item.id === activeTab)?.label || ''}
+        </span>
+      </div>
+
+      {sidebarOpen && (
+        <div
+          className="lg:hidden fixed inset-0 z-50 bg-black/50"
+          onClick={() => setSidebarOpen(false)}
+        >
+          <div
+            className="absolute inset-y-0 right-0 w-[290px] max-w-[86vw] bg-[#FAF9F6] p-2 overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-1 pb-2">
+              <span className="text-sm font-extrabold text-[#141413]">أقسام اللوحة</span>
+              <button
+                type="button"
+                onClick={() => setSidebarOpen(false)}
+                aria-label="إغلاق القائمة"
+                className="w-7 h-7 rounded-lg bg-white border border-[#E5E3DC] text-[#5C5A54] flex items-center justify-center"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            {renderSidebar(true)}
+          </div>
+        </div>
+      )}
+
+      <div className="lg:grid lg:grid-cols-[240px_1fr] lg:gap-5 lg:items-start">
+        <aside className="hidden lg:block">{renderSidebar(false)}</aside>
 
       {/* Active Section Content */}
       <div className="min-w-0">
+
 
       {activeTab === 'notes' ? (
         showNoteForm || editingNoteId ? (
@@ -5372,6 +5568,7 @@ export function SellerDashboard({
 
               {/* Electronic Quiz Section Lock / Unlock Card */}
               <div
+                id="quiz-lock-card"
                 className={`border rounded-xl p-5 space-y-3.5 ${
                   settingsForm.isQuizClosed
                     ? 'bg-amber-50/70 border-amber-200'
@@ -5433,6 +5630,7 @@ export function SellerDashboard({
 
               {/* Certificates Section Lock / Unlock Card */}
               <div
+                id="certificates-lock-card"
                 className={`border rounded-xl p-5 space-y-3.5 ${
                   certificatesClosed
                     ? 'bg-amber-50/70 border-amber-200'
@@ -5531,6 +5729,7 @@ export function SellerDashboard({
 
               {/* Speed Reading Section Lock / Unlock Card */}
               <div
+                id="speed-lock-card"
                 className={`border rounded-xl p-5 space-y-3.5 ${
                   settingsForm.isSpeedReadingClosed
                     ? 'bg-amber-50/70 border-amber-200'
@@ -6328,6 +6527,7 @@ export function SellerDashboard({
           )}
         </div>
       )}
+      </div>
       </div>
 
       {/* Delete Confirmation Modal (Prevents accidental single-click deletion) */}
