@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, Check, ChevronLeft, ChevronRight, Download, Loader2, Minus, Plus, Sparkles } from 'lucide-react';
+import { ArrowRight, Check, ChevronDown, Download, Loader2, Minus, Plus, Sparkles } from 'lucide-react';
 import {
   CERT_DESIGNS,
   CERT_FONT_OPTIONS,
@@ -359,6 +359,8 @@ export function CertificatesSection() {
     [data, studentName]
   );
 
+  const designIndex = CERT_DESIGNS.findIndex((d) => d.id === heroDesignId);
+
   const saveStudio = () => {
     setStudioOpen(false);
     setNote('تم حفظ التنسيق على الشهادة. تقدر تحمّلها الآن أو ترجع تعدّل.');
@@ -380,23 +382,10 @@ export function CertificatesSection() {
               <span className="sm:hidden">رجوع</span>
             </button>
 
-            <div className="flex items-center gap-1.5 min-w-0 flex-1 justify-center">
-              <label htmlFor="cert-design-select" className="text-[11px] font-bold text-[#5C5A54] shrink-0">
-                التصميم
-              </label>
-              <select
-                id="cert-design-select"
-                value={heroDesignId}
-                onChange={(e) => setHeroDesignId(e.target.value)}
-                className="min-w-0 max-w-[190px] px-2.5 py-2 bg-white border border-[#E5E3DC] rounded-xl text-[11.5px] font-bold text-[#141413] focus:outline-none focus:border-[#0F5C4D]"
-              >
-                {CERT_DESIGNS.map((design, index) => (
-                  <option key={design.id} value={design.id}>
-                    {index + 1}. {design.label}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <span className="min-w-0 flex-1 text-center text-[11px] font-extrabold text-[#141413] truncate">
+              {heroDesign.label}
+              <span className="text-[#8E8B82] font-bold"> · {designIndex + 1}/{CERT_DESIGNS.length}</span>
+            </span>
 
             <button
               type="button"
@@ -411,6 +400,45 @@ export function CertificatesSection() {
           {/* Preview on top */}
           <div className="rounded-2xl overflow-hidden border border-[#E5E3DC] bg-white shadow-[0_10px_30px_rgba(20,20,19,0.07)]">
             <CertificateCanvas design={heroDesign} data={data} className="w-full h-auto block" />
+          </div>
+
+          {/* All ten designs as a strip you swipe through right to left */}
+          <div>
+            <div className="flex items-center justify-between gap-2 px-1 pb-1.5">
+              <span className="text-[11px] font-extrabold text-[#141413]">التصاميم — اسحب واختر</span>
+              <span className="text-[10px] font-bold text-[#8E8B82]">{designIndex + 1} من {CERT_DESIGNS.length}</span>
+            </div>
+            <div
+              dir="rtl"
+              className="flex gap-2 overflow-x-auto pb-2 snap-x snap-mandatory scroll-smooth [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
+            >
+              {CERT_DESIGNS.map((design, index) => {
+                const active = design.id === heroDesignId;
+                return (
+                  <button
+                    key={design.id}
+                    type="button"
+                    onClick={() => setHeroDesignId(design.id)}
+                    aria-label={`اختيار تصميم ${design.label}`}
+                    aria-pressed={active}
+                    className={`snap-start shrink-0 w-[124px] rounded-xl overflow-hidden border-2 bg-white transition-colors ${
+                      active
+                        ? 'border-[#0F5C4D] shadow-[0_6px_16px_rgba(15,92,77,0.18)]'
+                        : 'border-[#E5E3DC] hover:border-[#0F5C4D]/40'
+                    }`}
+                  >
+                    <CertificateCanvas design={design} data={data} className="w-full h-auto block bg-[#FAF9F6]" />
+                    <span
+                      className={`block px-1.5 py-1 text-[10px] font-bold truncate ${
+                        active ? 'bg-[#0F5C4D] text-white' : 'text-[#5C5A54]'
+                      }`}
+                    >
+                      {index + 1}. {design.label}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           {/* Compact controls below */}
@@ -533,6 +561,7 @@ export function CertificatesSection() {
               <h2 className="text-sm font-extrabold text-[#141413]">بيانات الشهادة</h2>
             </div>
 
+            <div className="grid sm:grid-cols-2 gap-3">
             <label className="block">
               <span className="block text-xs font-semibold text-[#141413] mb-1">اسم الطالب</span>
               <input
@@ -555,28 +584,29 @@ export function CertificatesSection() {
               />
             </label>
 
-            <div>
-              <span className="block text-xs font-semibold text-[#141413] mb-1.5">المحتوى</span>
-              <div className="flex flex-wrap gap-1.5">
-                {OCCASIONS.map((o) => (
-                  <button
-                    key={o.id}
-                    type="button"
-                    onClick={() => {
-                      setOccasionId(o.id);
-                      setCustomText('');
-                    }}
-                    className={`px-3 py-1.5 rounded-full text-[11.5px] font-bold border transition-colors ${
-                      occasionId === o.id
-                        ? 'bg-[#0F5C4D] text-white border-[#0F5C4D]'
-                        : 'bg-[#FBFAF7] text-[#5C5A54] border-[#E5E3DC] hover:border-[#0F5C4D]/40'
-                    }`}
-                  >
-                    {o.label}
-                  </button>
-                ))}
-              </div>
             </div>
+
+            <label className="block">
+              <span className="block text-xs font-semibold text-[#141413] mb-1">مضمون الشهادة</span>
+              <div className="relative">
+                <select
+                  id="cert-content-select"
+                  value={occasionId}
+                  onChange={(e) => {
+                    setOccasionId(e.target.value);
+                    setCustomText('');
+                  }}
+                  className="w-full appearance-none px-3.5 py-2.5 pl-9 bg-[#FBFAF7] border border-[#E5E3DC] rounded-xl text-sm font-bold text-[#141413] focus:outline-none focus:border-[#0F5C4D] focus:bg-white"
+                >
+                  {OCCASIONS.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#8E8B82]" />
+              </div>
+            </label>
 
             {occasion.usesPercent && (
               <label className="block">
