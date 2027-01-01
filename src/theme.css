@@ -17,18 +17,18 @@
 }
 
 html[data-theme='night'] {
-  --t-page: #0b1512;
-  --t-surface: #14211c;
-  --t-track: #1b2a24;
-  --t-border: #273a31;
-  --t-text: #ece9e1;
-  --t-text-soft: #b4c0b8;
-  --t-text-mute: #8fa096;
-  --t-brand: #16745f;
-  --t-brand-soft: #0b4b3e;
-  --t-brand-text: #4fc0a0;
-  --t-gold: #e6c77e;
-  --t-tint: rgba(79, 192, 160, 0.14);
+  --t-page: #0d0d0e;
+  --t-surface: #17181a;
+  --t-track: #202125;
+  --t-border: #2d2e33;
+  --t-text: #eeece7;
+  --t-text-soft: #b7b5ae;
+  --t-text-mute: #8d8b85;
+  --t-brand: #8c6a1e;
+  --t-brand-soft: #6d5316;
+  --t-brand-text: #e3c67b;
+  --t-gold: #e3c67b;
+  --t-tint: rgba(227, 198, 123, 0.14);
 }
 
 html[data-theme='calm'] {
@@ -264,4 +264,13 @@ html[data-theme='calm'] body [class*='text-rose-'] {
 html[data-theme='night'] body [class*='bg-white/['],
 html[data-theme='calm'] body [class*='bg-white/['] {
   background-color: rgba(255, 255, 255, 0.14) !important;
+}
+
+/* Night mode: the brand band turns warm bronze instead of green */
+html[data-theme='night'] [class*='from-[#0A3B31]'] {
+  background-image: linear-gradient(to left, #241c12, #33270f, #4a3718) !important;
+}
+
+html[data-theme='night'] body [class*='bg-gradient-to-l'] {
+  background-image: linear-gradient(to left, #6d5316, #8c6a1e) !important;
 }
