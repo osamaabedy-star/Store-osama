@@ -11,6 +11,30 @@ export interface CertLine {
   bold?: boolean;
 }
 
+export type CertPart = 'title' | 'name' | 'body' | 'signature';
+
+export interface CertTypeFace {
+  family: string;
+  size: number;
+}
+
+export type CertTypography = Record<CertPart, CertTypeFace>;
+
+export const CERT_FONT_OPTIONS: Array<{ id: string; label: string; stack: string }> = [
+  { id: 'aref', label: 'رقعة مزخرفة (Aref Ruqaa)', stack: '"Aref Ruqaa", Cairo, serif' },
+  { id: 'cairo', label: 'القاهرة (Cairo)', stack: 'Cairo, sans-serif' },
+  { id: 'amiri', label: 'أميري (Amiri)', stack: 'Amiri, Cairo, serif' },
+  { id: 'reem', label: 'ريم كوفي (Reem Kufi)', stack: '"Reem Kufi", Cairo, sans-serif' },
+  { id: 'plex', label: 'IBM Plex Sans Arabic', stack: '"IBM Plex Sans Arabic", Cairo, sans-serif' },
+];
+
+export const DEFAULT_TYPOGRAPHY: CertTypography = {
+  title: { family: '"Aref Ruqaa", Cairo, serif', size: 104 },
+  name: { family: '"Aref Ruqaa", Cairo, serif', size: 78 },
+  body: { family: 'Cairo, sans-serif', size: 30 },
+  signature: { family: '"Aref Ruqaa", Cairo, serif', size: 40 },
+};
+
 export interface CertData {
   eyebrow: string;
   title: string;
@@ -23,6 +47,8 @@ export interface CertData {
   signatureLabel: string;
   /** Name or body written by the issuer above the signature line. */
   signatureName?: string;
+  /** Per-part font family and size, chosen by whoever issues the certificate. */
+  typography?: CertTypography;
 }
 
 export interface CertDesign {
@@ -449,6 +475,11 @@ interface TextSpec {
 }
 
 function textStack(ctx: Ctx, W: number, H: number, s: TextSpec, d: CertData) {
+  const ty = d.typography || DEFAULT_TYPOGRAPHY;
+  const titleSize = ty.title.size || s.titleSize;
+  const nameSize = ty.name.size || s.nameSize || 62;
+  const bodySize = ty.body.size || 24;
+  const sigSize = ty.signature.size || 30;
   ctx.save();
   ctx.textAlign = 'center';
   ctx.textBaseline = 'top';
@@ -463,9 +494,9 @@ function textStack(ctx: Ctx, W: number, H: number, s: TextSpec, d: CertData) {
   }
 
   ctx.fillStyle = s.titleColor;
-  ctx.font = `700 ${s.titleSize}px "Aref Ruqaa", Cairo, serif`;
+  ctx.font = `700 ${titleSize}px ${ty.title.family}`;
   ctx.fillText(d.title, W / 2, y);
-  y += s.titleSize * 1.02;
+  y += titleSize * 1.02;
 
   if (d.sub) {
     ctx.fillStyle = s.subColor;
@@ -482,9 +513,8 @@ function textStack(ctx: Ctx, W: number, H: number, s: TextSpec, d: CertData) {
   ctx.fillText(d.lead, W / 2, y);
   y += 52;
 
-  const nameSize = s.nameSize ?? 62;
   ctx.fillStyle = s.nameColor;
-  ctx.font = `400 ${nameSize}px "Aref Ruqaa", Cairo, serif`;
+  ctx.font = `400 ${nameSize}px ${ty.name.family}`;
   const name = d.studentName.trim() || 'اسم الطالب';
   ctx.fillText(name, W / 2, y);
   const underlineW = Math.max(660, Math.min(1020, ctx.measureText(name).width + 220));
@@ -502,9 +532,9 @@ function textStack(ctx: Ctx, W: number, H: number, s: TextSpec, d: CertData) {
   d.lines.forEach((line) => {
     if (!line.text) return;
     ctx.fillStyle = line.bold ? s.boldColor : s.bodyColor;
-    ctx.font = `${line.bold ? 700 : 400} 24px Cairo, sans-serif`;
+    ctx.font = `${line.bold ? 700 : 400} ${bodySize}px ${ty.body.family}`;
     ctx.fillText(line.text, W / 2, y);
-    y += 48;
+    y += bodySize * 1.75;
   });
 
   /* bottom row: signatures on the sides, date in the middle */
@@ -522,8 +552,8 @@ function textStack(ctx: Ctx, W: number, H: number, s: TextSpec, d: CertData) {
     if (signerName && index === 0) {
       ctx.save();
       ctx.fillStyle = s.nameColor;
-      ctx.font = '400 30px "Aref Ruqaa", Cairo, serif';
-      ctx.fillText(signerName.slice(0, 60), cx, baseY - 78);
+      ctx.font = `400 ${sigSize}px ${ty.signature.family}`;
+      ctx.fillText(signerName.slice(0, 60), cx, baseY - 78 - (sigSize - 30) * 0.9);
       ctx.restore();
     }
     ctx.beginPath();
