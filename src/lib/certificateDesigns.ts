@@ -75,6 +75,8 @@ export interface CertImage {
   w: number;
   /** Height, 0–1 of the canvas height. */
   h: number;
+  /** Round school-photo frame, or the picture as it is. */
+  shape?: 'circle' | 'rect';
 }
 
 export interface CertTheme {
@@ -543,7 +545,12 @@ function ribbonBanner(ctx: Ctx, W: number, top: number, text: string, c1: string
   ctx.fillStyle = '#3a2a05';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.font = '700 27px Cairo, sans-serif';
+  let size = 34;
+  ctx.font = `700 ${size}px Cairo, sans-serif`;
+  while (ctx.measureText(text).width > w - 70 && size > 16) {
+    size -= 2;
+    ctx.font = `700 ${size}px Cairo, sans-serif`;
+  }
   ctx.fillText(text, W / 2, top + h / 2 + 1);
   ctx.restore();
 }
@@ -641,28 +648,6 @@ function roundedRect(ctx: Ctx, x: number, y: number, w: number, h: number, r: nu
 }
 
 /** Ribbon folded over the top-left corner, carrying «شهادة». */
-function cornerRibbon(ctx: Ctx, size: number, text: string, c1: string, c2: string, ink: string) {
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(0, 0, size, size);
-  ctx.clip();
-  ctx.translate(size / 2, size / 2);
-  ctx.rotate(-Math.PI / 4);
-  const w = size * 1.35;
-  const g = ctx.createLinearGradient(0, -32, 0, 32);
-  g.addColorStop(0, c1);
-  g.addColorStop(1, c2);
-  ctx.fillStyle = g;
-  ctx.fillRect(-w / 2, -30, w, 60);
-  ctx.fillStyle = 'rgba(0,0,0,.16)';
-  ctx.fillRect(-w / 2, 22, w, 8);
-  ctx.fillStyle = ink;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.font = '700 21px Cairo, sans-serif';
-  ctx.fillText(text, 0, -1);
-  ctx.restore();
-}
 
 /* ------------------------------------------------------------- text block */
 
@@ -684,6 +669,7 @@ interface TextSpec {
   sidePad: number;
   nameSize?: number;
   showEyebrow?: boolean;
+  showTitle?: boolean;
 }
 
 function textStack(ctx: Ctx, W: number, H: number, s: TextSpec, d: CertData) {
@@ -698,17 +684,14 @@ function textStack(ctx: Ctx, W: number, H: number, s: TextSpec, d: CertData) {
   ctx.direction = 'rtl';
   let y = s.top;
 
-  if (s.showEyebrow !== false && d.eyebrow) {
-    ctx.fillStyle = s.eyebrowColor;
-    ctx.font = '700 17px Cairo, sans-serif';
-    ctx.fillText(d.eyebrow, W / 2, y);
-    y += 34;
+  if (s.showTitle !== false) {
+    ctx.fillStyle = s.titleColor;
+    ctx.font = `700 ${titleSize}px ${ty.title.family}`;
+    ctx.fillText(d.title, W / 2, y);
+    // The title now owns the line the small «شهادة» word used to sit on, and the
+    // rest of the stack keeps the breathing room it had before.
+    y += titleSize * 1.02 + 34;
   }
-
-  ctx.fillStyle = s.titleColor;
-  ctx.font = `700 ${titleSize}px ${ty.title.family}`;
-  ctx.fillText(d.title, W / 2, y);
-  y += titleSize * 1.02;
 
   if (d.sub) {
     ctx.fillStyle = s.subColor;
@@ -1074,7 +1057,7 @@ export const CERT_DESIGNS: CertDesign[] = [
       frame(ctx, W, H, 44, 'rgba(201,162,39,.55)', 1.6);
       frame(ctx, W, H, 58, 'rgba(201,162,39,.28)', 1.2);
       ornaments4(ctx, W, H, '#D8B44E', 40, 92);
-      ribbonBanner(ctx, W, 62, d.eyebrow || 'شهادة', '#F0D9A0', '#D3AE45', '#A9851D');
+      ribbonBanner(ctx, W, 62, d.title, '#F0D9A0', '#D3AE45', '#A9851D');
       medal(ctx, W - 205, H - 215, 64, '#C9A227', '#8E6E14');
 
       textStack(
@@ -1082,8 +1065,9 @@ export const CERT_DESIGNS: CertDesign[] = [
         W,
         H,
         {
-          top: 190,
+          top: 164,
           titleSize: 104,
+          showTitle: false,
           showEyebrow: false,
           eyebrowColor: '#E6C77E',
           titleColor: '#F2E3B8',
@@ -1163,15 +1147,16 @@ export const CERT_DESIGNS: CertDesign[] = [
       frame(ctx, W, H, 42, 'rgba(212,175,55,.5)', 1.4);
       frame(ctx, W, H, 56, 'rgba(212,175,55,.24)', 1.2);
       ornaments4(ctx, W, H, '#D4AF37', 38, 92);
-      ribbonBanner(ctx, W, 60, d.eyebrow || 'شهادة', '#EFD79A', '#D3AE45', '#A9851D');
+      ribbonBanner(ctx, W, 60, d.title, '#EFD79A', '#D3AE45', '#A9851D');
 
       textStack(
         ctx,
         W,
         H,
         {
-          top: 192,
+          top: 164,
           titleSize: 104,
+          showTitle: false,
           showEyebrow: false,
           eyebrowColor: '#E6C77E',
           titleColor: '#F2E3B8',
@@ -1324,7 +1309,6 @@ export const CERT_DESIGNS: CertDesign[] = [
       ornament(ctx, W - 52, 52, -1, 1, '#B08D2E', 88);
       ornament(ctx, 52, H - 52, 1, -1, '#B08D2E', 88);
       ornament(ctx, W - 52, H - 52, -1, -1, '#B08D2E', 88);
-      cornerRibbon(ctx, 240, d.eyebrow || 'شهادة', '#E9CF86', '#C9A227', '#4a3506');
       starSeal(ctx, W - 235, H - 205, 58, '#0E6E6E', '#0E6E6E');
 
       textStack(
@@ -1409,14 +1393,6 @@ export const CERT_DESIGNS: CertDesign[] = [
       ]);
       waveHeader(ctx, W, '#0E8B7A', '#14A391', '#0C7A6B', '#C9A227');
       ornaments4(ctx, W, H, '#C9A227', 40, 92);
-      ctx.save();
-      ctx.fillStyle = '#F3E3B4';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'top';
-      ctx.direction = 'rtl';
-      ctx.font = '700 17px Cairo, sans-serif';
-      ctx.fillText(d.eyebrow, W / 2, 58);
-      ctx.restore();
       medal(ctx, 210, 340, 92, '#0E8B7A', '#0A6E61');
 
       textStack(
@@ -1507,7 +1483,34 @@ export function drawCertificate(
     if (!picture) return;
     const img = certImageCache.get(picture.src);
     if (!img || !img.complete || img.naturalWidth === 0) return;
-    ctx.drawImage(img, picture.x * W, picture.y * H, picture.w * W, picture.h * H);
+    const boxW = picture.w * W;
+    const boxH = picture.h * H;
+    const px = picture.x * W;
+    const py = picture.y * H;
+    if (picture.shape === 'circle') {
+      const cx = px + boxW / 2;
+      const cy = py + boxH / 2;
+      ctx.save();
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, boxW / 2, boxH / 2, 0, 0, Math.PI * 2);
+      ctx.closePath();
+      ctx.clip();
+      // Cover the frame, so the face fills the circle instead of letterboxing.
+      const ratio = Math.max(boxW / img.naturalWidth, boxH / img.naturalHeight);
+      const drawW = img.naturalWidth * ratio;
+      const drawH = img.naturalHeight * ratio;
+      ctx.drawImage(img, cx - drawW / 2, cy - drawH / 2, drawW, drawH);
+      ctx.restore();
+      ctx.save();
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, boxW / 2, boxH / 2, 0, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(201,162,39,0.85)';
+      ctx.lineWidth = Math.max(2, W * 0.0032);
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+    ctx.drawImage(img, px, py, boxW, boxH);
   };
   paintPicture(data.image);
   paintPicture(data.photo);
