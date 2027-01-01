@@ -89,6 +89,7 @@ import {
 
 type NoteSortOption = 'featured' | 'newest' | 'priceAsc' | 'priceDesc' | 'freeFirst';
 import { CatalogFilterBar } from './components/CatalogFilterBar';
+import { CertificatesSection } from './components/CertificatesSection';
 import { ElectronicQuizSection } from './components/ElectronicQuizSection';
 import { loadStaticCatalog } from './lib/staticCatalog';
 import { ElegantSelect } from './components/ElegantSelect';
@@ -317,13 +318,14 @@ function StorefrontApp() {
     isAdminRouteRequested() ? 'admin' : 'store'
   );
   const [quizInitialSubTab, setQuizInitialSubTab] = useState<'quiz' | 'speed'>('quiz');
-  const [storeSection, setStoreSection] = useState<'notes' | 'quiz'>(() =>
-    initialUrlFilters.quizId ||
-    initialUrlFilters.readingId ||
-    initialUrlFilters.section === 'quiz'
+  const [storeSection, setStoreSection] = useState<'notes' | 'quiz' | 'certificates'>(() => {
+    if (initialUrlFilters.section === 'certificates') return 'certificates';
+    return initialUrlFilters.quizId ||
+      initialUrlFilters.readingId ||
+      initialUrlFilters.section === 'quiz'
       ? 'quiz'
-      : 'notes'
-  );
+      : 'notes';
+  });
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
 
@@ -514,12 +516,14 @@ function StorefrontApp() {
   // The section lives in the URL (?section=quiz) so a reload, a service-worker
   // update or a return from another app never drops the visitor back on the
   // notes list after they opened the questions section.
-  const changeStoreSection = useCallback((next: 'notes' | 'quiz') => {
+  const changeStoreSection = useCallback((next: 'notes' | 'quiz' | 'certificates') => {
     setStoreSection(next);
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
     if (next === 'quiz') {
       params.set('section', 'quiz');
+    } else if (next === 'certificates') {
+      params.set('section', 'certificates');
     } else {
       params.delete('section');
     }
@@ -1805,7 +1809,7 @@ function StorefrontApp() {
             <div className="space-y-4">
               {/* Compact Store Section Switcher: Study Notes vs Electronic Questions */}
               <div className="max-w-6xl mx-auto px-3 sm:px-6">
-                <div className="flex items-center gap-1 p-1 bg-[#F2EFE9] border border-[#E5E3DC] rounded-xl w-full">
+                <div className="grid grid-cols-2 gap-1 p-1 bg-[#F2EFE9] border border-[#E5E3DC] rounded-xl w-full sm:flex sm:items-center">
                   <button
                     type="button"
                     onClick={() => {
@@ -1852,10 +1856,52 @@ function StorefrontApp() {
                     <Gauge className="hidden sm:block w-3.5 h-3.5 shrink-0 text-[#0F5C4D]" />
                     <span>القراءة السريعة</span>
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => changeStoreSection('certificates')}
+                    className={`inline-flex flex-1 min-w-0 items-center justify-center gap-1 px-1.5 sm:px-3.5 py-1.5 text-[11px] sm:text-xs font-bold rounded-lg transition-colors whitespace-nowrap ${
+                      storeSection === 'certificates'
+                        ? 'bg-white text-[#141413] shadow-sm'
+                        : 'text-[#5C5A54] hover:text-[#141413]'
+                    }`}
+                  >
+                    {settings.isCertificatesClosed ? (
+                      <Lock className="hidden sm:block w-3.5 h-3.5 shrink-0 text-[#8E8B82]" />
+                    ) : (
+                      <Award className="hidden sm:block w-3.5 h-3.5 shrink-0 text-[#0F5C4D]" />
+                    )}
+                    <span>شهادات تقدير</span>
+                  </button>
                 </div>
               </div>
 
-              {storeSection === 'quiz' ? (
+              {storeSection === 'certificates' ? (
+                settings.isCertificatesClosed ? (
+                  <section className="max-w-xl mx-auto px-3 sm:px-6 pb-10">
+                    <div className="bg-white border border-[#E5E3DC] rounded-2xl p-8 text-center space-y-3.5">
+                      <div className="w-11 h-11 rounded-full bg-[#F2EFE9] text-[#141413] flex items-center justify-center mx-auto">
+                        <Lock className="w-5 h-5" />
+                      </div>
+                      <h2 className="text-base font-extrabold text-[#141413]">
+                        قسم شهادات التقدير مغلق مؤقتاً
+                      </h2>
+                      <p className="text-xs sm:text-sm text-[#5C5A54] leading-relaxed">
+                        {settings.closedCertificatesMessage ||
+                          DEFAULT_STORE_SETTINGS.closedCertificatesMessage}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => changeStoreSection('notes')}
+                        className="px-4 py-2 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-semibold rounded-lg transition-colors"
+                      >
+                        العودة إلى المذكرات الدراسية
+                      </button>
+                    </div>
+                  </section>
+                ) : (
+                  <CertificatesSection />
+                )
+              ) : storeSection === 'quiz' ? (
                 settings.isQuizClosed ? (
                   <section className="max-w-xl mx-auto px-3 sm:px-6 pb-10">
                     <div className="bg-white border border-[#E5E3DC] rounded-2xl p-8 text-center space-y-3.5">
