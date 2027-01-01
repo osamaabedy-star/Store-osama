@@ -828,10 +828,12 @@ export function QuizExamModal({
 
                 </div>
 
-                {/* Question Prompt — crisp editorial display scale */}
-                <h2 className="text-[20px] sm:text-[26px] font-extrabold text-[#141413] leading-[1.72] tracking-[-0.01em] [text-wrap:balance]">
-                  <MathText text={currentQuestion.prompt} />
-                </h2>
+                {/* Question Prompt — inside its own card */}
+                <div className="rounded-2xl border border-[#E5E3DC] bg-white px-4 py-4 sm:px-5 sm:py-5 shadow-[0_1px_2px_rgba(20,20,19,0.04)]">
+                  <h2 className="text-[19px] sm:text-[24px] font-extrabold text-[#141413] leading-[1.85] tracking-[-0.01em] [text-wrap:balance]">
+                    <MathText text={currentQuestion.prompt} />
+                  </h2>
+                </div>
 
                 {currentQuestion.type === 'written' ? (
                   <div className="space-y-3">
@@ -934,7 +936,7 @@ export function QuizExamModal({
                     const isCorrectOpt = idx === currentQuestion.correctIndex;
 
                     let cardCls =
-                      'bg-[#FAF9F6]/85 border-[#E2DFD7] hover:border-[#0F5C4D]/70 hover:bg-white text-[#141413]';
+                      'bg-white border-[#EAE7DF] shadow-[0_1px_2px_rgba(20,20,19,0.04)] hover:border-[#0F5C4D]/60 hover:bg-white text-[#141413]';
                     let tileCls =
                       'bg-white border border-[#DDD9CE] text-[#4C4A45]';
                     let stateText: string | null = null;
