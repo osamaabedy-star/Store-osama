@@ -1,6 +1,6 @@
 {
  "storeName": "مكتبة أسامة إبراهيم",
- "tagline": "مذكرات دراسية شاملة",
+ "tagline": "مذكرات دراسية وأسئلة إلكترونية تفاعلية وأكثر...",
  "tiktokHandle": "@osam.ibrahem",
  "whatsappNumber": "966541334071",
  "currency": "ر.س",
@@ -27,7 +27,8 @@
  "closedSemesters": [],
  "closedSubjects": [
   "انجليزي",
-  "الكيمياء"
+  "الكيمياء",
+  "__default_semester__:first"
  ],
  "bundlePromoMode": "tiered",
  "tier2Percent": 15,
@@ -39,7 +40,6 @@
  "promoBannerText": "عروض الباقات: خصم يصل إلى 40% عند طلب أكثر من مذكرة\nخصم خاص عند شراء باقة الصف الكامل\nتابعنا على التيك توك لمعرفة جديدنا\nأستاذ أسامة إبراهيم خبرة بالإشراف التعليمي بالمملكة العربية السعودية ١٥ عاما\nقريبا افتتاح قسم خاص للاختبارات الإلكترونية\nتمت إضافة مذكرات ومراجعات جديدة — تصفحها الآن",
  "promoBannerStyle": "emerald",
  "hiddenAutoBundleGrades": [],
- "appIconUrl": "",
  "isQuizClosed": false,
  "closedQuizMessage": "قسم الأسئلة الإلكترونية مغلق حالياً للتجهيز، نعود قريباً.",
  "isSpeedReadingClosed": true,
