@@ -439,7 +439,9 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   isStoreClosed: false,
   closedStoreMessage: 'الموقع مغلق مؤقتاً للتحديث، نعود قريباً.',
   closedSemesters: [],
-  closedSubjects: [],
+  // Fail safe: with no settings source at all (Firestore down and no published
+  // snapshot) the certificates section stays closed instead of flashing open.
+  closedSubjects: [CERTIFICATES_CLOSED_KEY],
   bundlePromoMode: 'tiered',
   tier2Percent: 0,
   tier3Percent: 0,
