@@ -2,13 +2,24 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Download, Eye, Loader2, Sparkles } from 'lucide-react';
 import {
   CERT_DESIGNS,
+  CERT_FONT_OPTIONS,
   CERT_H,
   CERT_W,
+  DEFAULT_TYPOGRAPHY,
   drawCertificate,
   ensureCertFonts,
   type CertData,
   type CertDesign,
+  type CertPart,
+  type CertTypography,
 } from '../lib/certificateDesigns';
+
+const TYPO_ROWS: Array<{ part: CertPart; label: string; min: number; max: number }> = [
+  { part: 'title', label: 'العنوان', min: 60, max: 150 },
+  { part: 'name', label: 'اسم الطالب', min: 40, max: 120 },
+  { part: 'body', label: 'المحتوى', min: 18, max: 52 },
+  { part: 'signature', label: 'التوقيع', min: 20, max: 70 },
+];
 
 interface OccasionPreset {
   id: string;
@@ -209,6 +220,12 @@ export function CertificatesSection() {
   const [dateText, setDateText] = useState<string>(() => todayHijri());
   const [percent, setPercent] = useState<string>('٩٨');
   const [signerName, setSignerName] = useState<string>('');
+  const [typo, setTypo] = useState<CertTypography>(DEFAULT_TYPOGRAPHY);
+  const [typographyOpen, setTypographyOpen] = useState(false);
+
+  const updateTypo = useCallback((part: CertPart, patch: Partial<CertTypography[CertPart]>) => {
+    setTypo((prev) => ({ ...prev, [part]: { ...prev[part], ...patch } }));
+  }, []);
   const [customText, setCustomText] = useState<string>('');
   const [previewed, setPreviewed] = useState<Record<string, boolean>>({});
   const [openDesignId, setOpenDesignId] = useState<string>('');
@@ -244,8 +261,9 @@ export function CertificatesSection() {
       dateText: dateText.trim(),
       signatureLabel: 'التوقيع',
       signatureName: signerName.trim(),
+      typography: typo,
     };
-  }, [boldLine, dateText, occasion, signerName, studentName, wording]);
+  }, [boldLine, dateText, occasion, signerName, studentName, typo, wording]);
 
   const openDesign = useMemo(
     () => CERT_DESIGNS.find((d) => d.id === openDesignId) || null,
@@ -408,6 +426,58 @@ export function CertificatesSection() {
           <p className="text-[11px] text-[#8E8B82]">
             حتى {MAX_LINES} أسطر. السطر المميّز في المناسبة يبقى غامقاً إذا لم تغيّره.
           </p>
+        </div>
+
+        <div className="border border-[#E5E3DC] rounded-xl">
+          <button
+            type="button"
+            onClick={() => setTypographyOpen((v) => !v)}
+            className="w-full flex items-center justify-between gap-2 px-3 py-2.5 text-xs font-bold text-[#141413]"
+          >
+            <span>تنسيق الخطوط (نوع الخط وحجمه لكل جزء)</span>
+            <span className="text-[#8E8B82]">{typographyOpen ? 'إخفاء' : 'تعديل'}</span>
+          </button>
+          {typographyOpen && (
+            <div className="px-3 pb-3 space-y-2">
+              {TYPO_ROWS.map((row) => (
+                <div key={row.part} className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-end">
+                  <span className="text-[11px] font-semibold text-[#5C5A54]">{row.label}</span>
+                  <select
+                    value={typo[row.part].family}
+                    onChange={(e) => updateTypo(row.part, { family: e.target.value })}
+                    className="w-full px-2 py-1.5 bg-white border border-[#E5E3DC] rounded-lg text-xs focus:outline-none focus:border-[#0F5C4D]"
+                  >
+                    {CERT_FONT_OPTIONS.map((f) => (
+                      <option key={f.id} value={f.stack}>
+                        {f.label}
+                      </option>
+                    ))}
+                  </select>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="range"
+                      min={row.min}
+                      max={row.max}
+                      value={typo[row.part].size}
+                      onChange={(e) => updateTypo(row.part, { size: Number(e.target.value) })}
+                      className="w-full accent-[#0F5C4D]"
+                      aria-label={`حجم خط ${row.label}`}
+                    />
+                    <span className="text-[11px] font-bold text-[#141413] w-8 text-center">
+                      {typo[row.part].size}
+                    </span>
+                  </div>
+                </div>
+              ))}
+              <button
+                type="button"
+                onClick={() => setTypo(DEFAULT_TYPOGRAPHY)}
+                className="text-[11px] font-semibold text-[#0F5C4D] hover:underline"
+              >
+                استعادة المقاسات الافتراضية
+              </button>
+            </div>
+          )}
         </div>
 
         {note && (
