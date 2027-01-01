@@ -21,6 +21,8 @@ export interface CertData {
   dateLabel: string;
   dateText: string;
   signatureLabel: string;
+  /** Name or body written by the issuer above the signature line. */
+  signatureName?: string;
 }
 
 export interface CertDesign {
@@ -509,13 +511,21 @@ function textStack(ctx: Ctx, W: number, H: number, s: TextSpec, d: CertData) {
   const baseY = H - s.bottomPad;
   const sigW = 320;
   const sigXs = s.sigCount === 2 ? [s.sidePad + sigW / 2, W - s.sidePad - sigW / 2] : [s.sidePad + sigW / 2];
+  const signerName = (d.signatureName || '').trim();
 
   ctx.strokeStyle = s.mutedColor;
   ctx.globalAlpha = 0.55;
   ctx.lineWidth = 1.6;
   ctx.fillStyle = s.mutedColor;
   ctx.font = '500 19px Cairo, sans-serif';
-  sigXs.forEach((cx) => {
+  sigXs.forEach((cx, index) => {
+    if (signerName && index === 0) {
+      ctx.save();
+      ctx.fillStyle = s.nameColor;
+      ctx.font = '400 30px "Aref Ruqaa", Cairo, serif';
+      ctx.fillText(signerName.slice(0, 60), cx, baseY - 78);
+      ctx.restore();
+    }
     ctx.beginPath();
     ctx.moveTo(cx - sigW / 2, baseY - 34);
     ctx.lineTo(cx + sigW / 2, baseY - 34);
