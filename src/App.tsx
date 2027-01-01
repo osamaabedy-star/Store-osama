@@ -87,6 +87,7 @@ import {
   CERTIFICATES_CLOSED_MESSAGE,
   getDefaultSemester,
   isCertificatesFloatHidden,
+  isHowToFloatHidden,
   isCertificatesSectionClosed,
   type StudyNote,
 } from './types';
@@ -531,6 +532,7 @@ function StorefrontApp() {
     !certificatesGateReady || isCertificatesSectionClosed(settings);
 
   const certificatesFloatHidden = isCertificatesFloatHidden(settings);
+  const howtoFloatHidden = isHowToFloatHidden(settings);
 
   useEffect(() => {
     if (defaultSemesterAppliedRef.current || semesterTouched) return;
@@ -1690,8 +1692,8 @@ function StorefrontApp() {
           <section className="max-w-6xl mx-auto px-3 sm:px-6 pt-3 pb-3">
             <div className="bg-white/95 border border-[#E5E3DC]/90 shadow-[0_1px_3px_rgba(20,20,19,0.03)] rounded-xl px-3.5 sm:px-5 py-3 flex flex-col md:flex-row md:items-center justify-between gap-2.5">
               {/* Row 1 on mobile: Brand (with emerald emblem) on right + Cart at far left */}
-              <div className="flex items-center justify-between gap-2.5 min-w-0">
-                <div className="flex items-center gap-2.5 min-w-0">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between min-w-0">
+                <div className="flex items-center gap-2.5 min-w-0 w-full sm:w-auto">
                   <div className="w-9 h-9 rounded-lg bg-[#0F5C4D] text-white flex items-center justify-center shrink-0 overflow-hidden border border-[#E5E3DC]/70">
                     {settings.appIconUrl?.trim() && !headerIconError ? (
                       <img
@@ -1705,11 +1707,11 @@ function StorefrontApp() {
                     )}
                   </div>
                   <div className="min-w-0">
-                    <h1 className="text-base sm:text-xl font-extrabold text-[#141413] leading-tight truncate">
+                    <h1 className="text-base sm:text-xl font-extrabold text-[#141413] leading-tight break-words">
                       {settings.storeName}
                     </h1>
                     {settings.tagline && (
-                      <p className="text-[10.5px] sm:text-xs text-[#5C5A54] mt-0.5 truncate whitespace-nowrap">
+                      <p className="text-[10.5px] sm:text-xs text-[#5C5A54] mt-0.5 leading-snug break-words">
                         {settings.tagline}
                       </p>
                     )}
@@ -1844,7 +1846,7 @@ function StorefrontApp() {
             <div className="space-y-4">
               {/* Compact Store Section Switcher: Study Notes vs Electronic Questions */}
               <div className="max-w-6xl mx-auto px-3 sm:px-6">
-                <div className="grid grid-cols-2 gap-1 p-1 bg-[#F2EFE9] border border-[#E5E3DC] rounded-xl w-full sm:flex sm:items-center">
+                <div className="grid grid-cols-3 gap-1 p-1 bg-[#F2EFE9] border border-[#E5E3DC] rounded-xl w-full sm:flex sm:items-center">
                   <button
                     type="button"
                     onClick={() => changeStoreSection('notes')}
@@ -1855,7 +1857,8 @@ function StorefrontApp() {
                     }`}
                   >
                     <BookOpen className="hidden sm:block w-3.5 h-3.5 shrink-0 text-[#0F5C4D]" />
-                    <span>المذكرات الدراسية</span>
+                    <span className="sm:hidden">المذكرات</span>
+                    <span className="hidden sm:inline">المذكرات الدراسية</span>
                   </button>
                   <button
                     type="button"
@@ -1871,7 +1874,8 @@ function StorefrontApp() {
                     ) : (
                       <ClipboardCheck className="hidden sm:block w-3.5 h-3.5 shrink-0 text-[#0F5C4D]" />
                     )}
-                    <span>الأسئلة الإلكترونية</span>
+                    <span className="sm:hidden">الأسئلة</span>
+                    <span className="hidden sm:inline">الأسئلة الإلكترونية</span>
                   </button>
                   <button
                     type="button"
@@ -1887,7 +1891,8 @@ function StorefrontApp() {
                     ) : (
                       <Gauge className="hidden sm:block w-3.5 h-3.5 shrink-0 text-[#0F5C4D]" />
                     )}
-                    <span>القراءة السريعة</span>
+                    <span className="sm:hidden">القراءة</span>
+                    <span className="hidden sm:inline">القراءة السريعة</span>
                   </button>
 
                 </div>
@@ -2697,7 +2702,7 @@ function StorefrontApp() {
       )}
 
       {/* Floating, draggable "طريقة الدخول لبنك الأسئلة" video tile */}
-      {viewMode === 'store' && <HowToVideoCard />}
+      {viewMode === 'store' && <HowToVideoCard hidden={howtoFloatHidden} />}
 
       {/* Store Mission Note */}
       <footer className="border-t border-[#E5E3DC]/80">
