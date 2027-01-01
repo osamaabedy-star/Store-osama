@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { MouseEvent as ReactMouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Download, LogIn, Play, X } from 'lucide-react';
+import { useFloatingDrag } from '../lib/useFloatingDrag';
 
 const MENU_WIDTH = 246;
 
@@ -37,6 +38,7 @@ export function HowToVideoCard({ hidden = false }: HowToVideoCardProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [activeVideo, setActiveVideo] = useState<(typeof VIDEOS)[number] | null>(null);
   const [dismissed, setDismissed] = useState(false);
+  const drag = useFloatingDrag('osama_howto_float_pos_v1');
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -58,7 +60,12 @@ export function HowToVideoCard({ hidden = false }: HowToVideoCardProps) {
 
   return (
     <>
-      <div className="fixed z-40 bottom-24 right-3 sm:bottom-6 sm:right-6 print:hidden">
+      <div
+        className={`fixed z-40 print:hidden ${
+          drag.style.left === undefined ? 'bottom-24 right-3 sm:bottom-6 sm:right-6' : ''
+        }`}
+        style={drag.style}
+      >
         {menuOpen && (
           <div
             className="absolute bottom-full mb-2 right-0 rounded-2xl border border-[#E5E3DC] bg-white shadow-[0_10px_30px_rgba(20,20,19,0.18)] overflow-hidden"
@@ -99,10 +106,23 @@ export function HowToVideoCard({ hidden = false }: HowToVideoCardProps) {
         <div className="relative">
           <button
             type="button"
-            onClick={() => setMenuOpen((prev) => !prev)}
+            data-float-key="osama_howto_float_pos_v1"
+            onPointerDown={drag.handlePointerDown}
+            onPointerMove={drag.handlePointerMove}
+            onPointerUp={drag.handlePointerUp}
+            onPointerCancel={drag.handlePointerUp}
+            onClick={() => {
+              if (drag.wasDragged()) return;
+              setMenuOpen((prev) => !prev);
+            }}
+            style={{ touchAction: 'none' }}
             aria-label="شرح مصوّر — فيديوهات طريقة الدخول وتحميل المذكرة"
             aria-expanded={menuOpen}
-            className="inline-flex items-center gap-2 pr-3.5 pl-3 py-2.5 rounded-full bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-extrabold shadow-[0_6px_20px_rgba(15,92,77,0.35)] border border-[#0A4237]/40 transition-colors"
+            className={`inline-flex items-center gap-2 pr-3.5 pl-3 py-2.5 rounded-full bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-extrabold shadow-[0_6px_20px_rgba(15,92,77,0.35)] border border-[#0A4237]/40 select-none transition-[background-color,transform,box-shadow] duration-150 ${
+              drag.dragging
+                ? 'scale-105 shadow-[0_10px_28px_rgba(15,92,77,0.45)] cursor-grabbing'
+                : 'cursor-grab active:scale-95'
+            }`}
           >
             <Play className="w-4 h-4 shrink-0 fill-current" aria-hidden="true" />
             <span>شرح مصوّر</span>
