@@ -73,7 +73,14 @@ if (settings.appIconUrl !== undefined && dropDataUrl(settings.appIconUrl) === un
 }
 
 const next = JSON.stringify(settings, null, 1) + '\n';
-const previous = readFileSync(target, 'utf8');
+// The snapshot may be missing (a deleted file, a fresh clone, a failed upload).
+// Treat that as "nothing published yet" so the run recreates it instead of crashing.
+let previous = '';
+try {
+  previous = readFileSync(target, 'utf8');
+} catch {
+  previous = '';
+}
 if (previous === next) {
   console.log('settings snapshot already current');
   process.exit(0);
