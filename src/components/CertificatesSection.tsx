@@ -957,7 +957,7 @@ export function CertificatesSection({
                       className={`relative rounded-xl border-2 py-2 text-center transition-all ${
                         active
                           ? 'border-[#0F5C4D] bg-[#0F5C4D]/[0.09] shadow-[0_2px_8px_rgba(15,92,77,0.18)]'
-                          : 'border-[#EDEAE3] bg-white hover:border-[#0F5C4D]/35'
+                          : 'border-[#E5E3DC] bg-white hover:bg-[#F7F5EF]'
                       }`}
                     >
                       {active && (
