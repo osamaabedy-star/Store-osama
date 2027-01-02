@@ -1479,7 +1479,7 @@ export function drawCertificate(
   ctx.fillRect(0, 0, W, H);
   design.draw(ctx, W, H, data);
   if (data.theme) applyCertificateTheme(ctx, Math.round(W * scale), Math.round(H * scale), data.theme);
-  const paintPicture = (picture?: CertImage) => {
+  const paintPicture = (picture?: CertImage, rounded = false) => {
     if (!picture) return;
     const img = certImageCache.get(picture.src);
     if (!img || !img.complete || img.naturalWidth === 0) return;
@@ -1510,9 +1510,36 @@ export function drawCertificate(
       ctx.restore();
       return;
     }
+    if (rounded) {
+      // Soft, rounded corners and a light shadow, so a photo sits inside the
+      // design instead of looking pasted on top of it.
+      const r = Math.min(boxW, boxH) * 0.09;
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(px + r, py);
+      ctx.lineTo(px + boxW - r, py);
+      ctx.quadraticCurveTo(px + boxW, py, px + boxW, py + r);
+      ctx.lineTo(px + boxW, py + boxH - r);
+      ctx.quadraticCurveTo(px + boxW, py + boxH, px + boxW - r, py + boxH);
+      ctx.lineTo(px + r, py + boxH);
+      ctx.quadraticCurveTo(px, py + boxH, px, py + boxH - r);
+      ctx.lineTo(px, py + r);
+      ctx.quadraticCurveTo(px, py, px + r, py);
+      ctx.closePath();
+      ctx.shadowColor = 'rgba(20,20,19,0.20)';
+      ctx.shadowBlur = Math.max(3, W * 0.006);
+      ctx.shadowOffsetY = Math.max(1, W * 0.0015);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fill();
+      ctx.shadowColor = 'transparent';
+      ctx.clip();
+      ctx.drawImage(img, px, py, boxW, boxH);
+      ctx.restore();
+      return;
+    }
     ctx.drawImage(img, px, py, boxW, boxH);
   };
   paintPicture(data.image);
-  paintPicture(data.photo);
+  paintPicture(data.photo, true);
   ctx.restore();
 }
