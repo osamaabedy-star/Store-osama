@@ -198,6 +198,10 @@ const PICTURE_PRESETS: Record<ImageSlot, { w: number; x: number; y: number; anch
   signature: { w: 0.14, x: 0.06, y: 0.885, anchor: 'bottom' },
 };
 
+/** The one input look used by every field on the data card, so it reads as editable. */
+const FIELD_CLASS =
+  'w-full px-3 py-2.5 bg-white border border-[#D9D5C8] rounded-xl text-sm placeholder:font-normal placeholder:text-[#B3AFA5] shadow-[inset_0_1px_2px_rgba(20,20,19,0.06)] focus:outline-none focus:border-[#0F5C4D] focus:ring-2 focus:ring-[#0F5C4D]/15';
+
 const MAX_LINES = 4;
 const MAX_LINE_CHARS = 90;
 
@@ -943,35 +947,68 @@ export function CertificatesSection() {
             <HeroCanvas design={heroDesign} data={previewData} className="w-full h-auto block" />
           </div>
 
-          <div className="bg-white border border-[#E5E3DC] rounded-2xl p-3.5 sm:p-5 space-y-3.5">
+          {/* Ten designs as small tiles right under the certificate */}
+          <div className="bg-white border border-[#E5E3DC] rounded-2xl p-2.5">
+            <div className="flex items-center justify-between gap-2 px-0.5 pb-1.5">
+              <span className="text-[11px] font-extrabold text-[#141413]">
+                التصاميم — {CERT_DESIGNS.length} أشكال
+              </span>
+              <span className="text-[10px] font-bold text-[#8E8B82]">اضغط للاختيار</span>
+            </div>
+            <div
+              dir="rtl"
+              className="flex gap-1.5 overflow-x-auto pb-1 scroll-smooth [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
+            >
+              {CERT_DESIGNS.map((design) => {
+                const active = design.id === heroDesignId;
+                return (
+                  <button
+                    key={design.id}
+                    type="button"
+                    onClick={() => setHeroDesignId(design.id)}
+                    aria-label={`اختيار تصميم ${design.label}`}
+                    aria-pressed={active}
+                    className={`shrink-0 w-[64px] rounded-lg overflow-hidden border-2 bg-white transition-colors ${
+                      active
+                        ? 'border-[#0F5C4D] shadow-[0_4px_10px_rgba(15,92,77,0.16)]'
+                        : 'border-[#E5E3DC] hover:border-[#0F5C4D]/40'
+                    }`}
+                  >
+                    <ThumbCanvas design={design} theme={theme} />
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="bg-white border border-[#E5E3DC] rounded-2xl p-3.5 sm:p-5 space-y-3">
             <div className="flex items-center gap-2">
               <span className="w-1.5 h-1.5 rounded-full bg-[#D4AF37]" />
               <h2 className="text-sm font-extrabold text-[#141413]">بيانات الشهادة</h2>
             </div>
 
-            <div className="grid sm:grid-cols-2 gap-3">
-            <label className="block">
-              <span className="block text-xs font-semibold text-[#141413] mb-1">اسم الطالب</span>
-              <input
-                type="text"
-                value={studentName}
-                onChange={(e) => setStudentName(e.target.value.slice(0, 60))}
-                placeholder="مثال: محمد عبدالله"
-                className="w-full px-3.5 py-2.5 bg-[#FBFAF7] border border-[#E5E3DC] rounded-xl text-sm font-bold focus:outline-none focus:border-[#0F5C4D] focus:bg-white"
-              />
-            </label>
+            <div className="grid grid-cols-2 gap-2.5">
+              <label className="block">
+                <span className="block text-[11px] font-semibold text-[#141413] mb-1">اسم الطالب</span>
+                <input
+                  type="text"
+                  value={studentName}
+                  onChange={(e) => setStudentName(e.target.value.slice(0, 60))}
+                  placeholder="محمد عبدالله"
+                  className={FIELD_CLASS + ' font-bold'}
+                />
+              </label>
 
-            <label className="block">
-              <span className="block text-xs font-semibold text-[#141413] mb-1">اسم كاتب الشهادة</span>
-              <input
-                type="text"
-                value={signerName}
-                onChange={(e) => setSignerName(e.target.value.slice(0, 60))}
-                placeholder="مثال: أ. أسامة إبراهيم"
-                className="w-full px-3.5 py-2.5 bg-[#FBFAF7] border border-[#E5E3DC] rounded-xl text-sm focus:outline-none focus:border-[#0F5C4D] focus:bg-white"
-              />
-            </label>
-
+              <label className="block">
+                <span className="block text-[11px] font-semibold text-[#141413] mb-1">اسم كاتب الشهادة</span>
+                <input
+                  type="text"
+                  value={signerName}
+                  onChange={(e) => setSignerName(e.target.value.slice(0, 60))}
+                  placeholder="أ. أسامة إبراهيم"
+                  className={FIELD_CLASS}
+                />
+              </label>
             </div>
 
             <label className="block">
@@ -984,7 +1021,7 @@ export function CertificatesSection() {
                     setOccasionId(e.target.value);
                     setCustomText('');
                   }}
-                  className="w-full appearance-none px-3.5 py-2.5 pl-9 bg-[#FBFAF7] border border-[#E5E3DC] rounded-xl text-sm font-bold text-[#141413] focus:outline-none focus:border-[#0F5C4D] focus:bg-white"
+                  className="w-full appearance-none px-3.5 py-2.5 pl-9 bg-white border border-[#D9D5C8] rounded-xl text-sm font-bold text-[#141413] shadow-[inset_0_1px_2px_rgba(20,20,19,0.06)] focus:outline-none focus:border-[#0F5C4D] focus:ring-2 focus:ring-[#0F5C4D]/15"
                 >
                   {OCCASIONS.map((o) => (
                     <option key={o.id} value={o.id}>
@@ -1005,14 +1042,14 @@ export function CertificatesSection() {
                   value={percent}
                   onChange={(e) => setPercent(e.target.value.slice(0, 6))}
                   placeholder="٩٨"
-                  className="w-full px-3.5 py-2.5 bg-[#FBFAF7] border border-[#E5E3DC] rounded-xl text-sm focus:outline-none focus:border-[#0F5C4D] focus:bg-white"
+                  className="w-full px-3.5 py-2.5 bg-white border border-[#D9D5C8] rounded-xl text-sm shadow-[inset_0_1px_2px_rgba(20,20,19,0.06)] focus:outline-none focus:border-[#0F5C4D] focus:ring-2 focus:ring-[#0F5C4D]/15"
                 />
               </label>
             )}
 
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="block text-xs font-semibold text-[#141413]">نص الشهادة (قابل للتعديل)</span>
+                <span className="block text-xs font-semibold text-[#141413]">نص الشهادة</span>
                 {customText.trim() && (
                   <button
                     type="button"
@@ -1029,7 +1066,7 @@ export function CertificatesSection() {
                   setCustomText(e.target.value.slice(0, MAX_LINES * (MAX_LINE_CHARS + 1)))
                 }
                 rows={4}
-                className="w-full px-3.5 py-2.5 bg-[#FBFAF7] border border-[#E5E3DC] rounded-xl text-sm leading-7 focus:outline-none focus:border-[#0F5C4D] focus:bg-white"
+                className="w-full px-3.5 py-2.5 bg-white border border-[#D9D5C8] rounded-xl text-sm leading-7 shadow-[inset_0_1px_2px_rgba(20,20,19,0.06)] focus:outline-none focus:border-[#0F5C4D] focus:ring-2 focus:ring-[#0F5C4D]/15"
                 placeholder="اكتب عبارة الشهادة، كل سطر يظهر في سطر مستقل."
               />
             </div>
@@ -1049,10 +1086,10 @@ export function CertificatesSection() {
               className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-sm font-extrabold rounded-xl transition-colors"
             >
               <Sparkles className="w-4 h-4" />
-              <span>افتح الاستوديو — صمّم شهادتك</span>
+              <span>صمّم شهادتك الآن</span>
             </button>
             <p className="text-[10.5px] text-[#8E8B82] text-center">
-              داخل الاستوديو: الشهادة كبيرة فوق، والتحكم تحت — تصميم، خط، حجم، ألوان، وصورة.
+              في المصمّم: الشهادة كبيرة فوق، والتحكم تحت — تصميم، خط، حجم، ألوان، وصورة.
             </p>
           </div>
         </>
