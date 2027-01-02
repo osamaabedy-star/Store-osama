@@ -1930,7 +1930,10 @@ function StorefrontApp() {
                     </div>
                   </section>
                 ) : (
-                  <CertificatesSection onStudioChange={setCertStudioOpen} />
+                  <CertificatesSection
+                    onStudioChange={setCertStudioOpen}
+                    onRequestExit={() => changeStoreSection('notes')}
+                  />
                 )
               ) : storeSection === 'quiz' || storeSection === 'speed' ? (
                 storeSection === 'quiz' && settings.isQuizClosed ? (
