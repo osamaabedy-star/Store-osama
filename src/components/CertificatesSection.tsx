@@ -539,31 +539,24 @@ export function CertificatesSection() {
     [sizeFor]
   );
 
-  const dragRef = useRef<{ x: number; y: number; slot: ImageSlot } | null>(null);
-  const startDrag = useCallback(
-    (e: React.PointerEvent<HTMLDivElement>) => {
-      const rect = e.currentTarget.getBoundingClientRect();
-      const nx = (e.clientX - rect.left) / rect.width;
-      const ny = (e.clientY - rect.top) / rect.height;
-      const slot = (['student', 'signature'] as ImageSlot[]).find((key) => {
-        const picture = pictures[key];
-        return (
-          picture && nx >= picture.x && nx <= picture.x + picture.w && ny >= picture.y && ny <= picture.y + picture.h
-        );
-      });
-      if (!slot) return;
-      dragRef.current = { x: e.clientX, y: e.clientY, slot };
-      e.currentTarget.setPointerCapture(e.pointerId);
-    },
-    [pictures]
-  );
+  const previewRef = useRef<HTMLDivElement | null>(null);
+  const dragRef = useRef<{ x: number; y: number; slot: ImageSlot; w: number; h: number } | null>(null);
+  /**
+   * Dragging starts on the picture itself, not on the whole certificate, so a
+   * finger anywhere else on the preview still scrolls the page normally.
+   */
+  const startDrag = useCallback((e: React.PointerEvent<HTMLDivElement>, slot: ImageSlot) => {
+    const rect = previewRef.current?.getBoundingClientRect();
+    if (!rect || !rect.width || !rect.height) return;
+    dragRef.current = { x: e.clientX, y: e.clientY, slot, w: rect.width, h: rect.height };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  }, []);
   const moveDrag = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
     const from = dragRef.current;
     if (!from) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const dx = (e.clientX - from.x) / rect.width;
-    const dy = (e.clientY - from.y) / rect.height;
-    dragRef.current = { x: e.clientX, y: e.clientY, slot: from.slot };
+    const dx = (e.clientX - from.x) / from.w;
+    const dy = (e.clientY - from.y) / from.h;
+    dragRef.current = { ...from, x: e.clientX, y: e.clientY };
     setPictures((prev) => {
       const picture = prev[from.slot];
       if (!picture) return prev;
@@ -612,23 +605,24 @@ export function CertificatesSection() {
 
           {/* Preview on top */}
           <div
-            className={`relative rounded-2xl overflow-hidden border border-[#E5E3DC] bg-white shadow-[0_10px_30px_rgba(20,20,19,0.07)] ${
-              pictures.student || pictures.signature ? 'touch-none' : ''
-            }`}
-            onPointerDown={startDrag}
-            onPointerMove={moveDrag}
-            onPointerUp={endDrag}
-            onPointerCancel={endDrag}
+            ref={previewRef}
+            className="relative rounded-2xl overflow-hidden border border-[#E5E3DC] bg-white shadow-[0_10px_30px_rgba(20,20,19,0.07)]"
           >
             <HeroCanvas key={`hero-${fontTick}`} design={heroDesign} data={previewData} className="w-full h-auto block" />
             {(['student', 'signature'] as ImageSlot[]).map((slot) => {
               const picture = pictures[slot];
               if (!picture) return null;
               return (
-                <span
+                <div
                   key={slot}
-                  aria-hidden="true"
-                  className={`pointer-events-none absolute border border-dashed ${
+                  role="button"
+                  tabIndex={-1}
+                  aria-label={`تحريك ${slot === 'student' ? 'صورة الطالب' : 'التوقيع'}`}
+                  onPointerDown={(e) => startDrag(e, slot)}
+                  onPointerMove={moveDrag}
+                  onPointerUp={endDrag}
+                  onPointerCancel={endDrag}
+                  className={`absolute touch-none cursor-move border border-dashed ${
                     slot === 'student' ? 'border-[#D4AF37]' : 'border-[#0F5C4D]/70'
                   } ${picture.shape === 'circle' ? 'rounded-full' : 'rounded-md'}`}
                   style={{
