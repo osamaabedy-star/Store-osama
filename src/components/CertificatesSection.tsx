@@ -921,36 +921,31 @@ export function CertificatesSection({
           )}
 
           {activePanel === 'font' && (
-            <div className="bg-white border border-[#E5E3DC] rounded-2xl p-3 sm:p-4 space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-[11px] font-extrabold text-[#141413] whitespace-nowrap">الخط والحجم</p>
-                <div className="flex items-center gap-1">
-                  {TYPO_ROWS.map((row) => {
-                    const active = typoPart === row.part;
-                    return (
-                      <button
-                        key={row.part}
-                        type="button"
-                        onClick={() => setTypoPart(row.part)}
-                        aria-pressed={active}
-                        className={`px-2 py-1 rounded-lg text-[10.5px] font-bold border whitespace-nowrap transition-colors ${
-                          active
-                            ? 'bg-[#0F5C4D] border-[#0F5C4D] text-white'
-                            : 'bg-white border-[#E5E3DC] text-[#5C5A54] hover:border-[#0F5C4D]/40'
-                        }`}
-                      >
-                        {row.short}
-                      </button>
-                    );
-                  })}
-                </div>
+            <div className="bg-white border border-[#E5E3DC] rounded-2xl p-2.5 space-y-2">
+              {/* الجزء المحدد */}
+              <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-[#F2EFE9] border border-[#E5E3DC]">
+                {TYPO_ROWS.map((row) => {
+                  const active = typoPart === row.part;
+                  return (
+                    <button
+                      key={row.part}
+                      type="button"
+                      onClick={() => setTypoPart(row.part)}
+                      aria-pressed={active}
+                      className={`py-1.5 rounded-lg text-[11px] font-extrabold transition-all ${
+                        active
+                          ? 'bg-[#0F5C4D] text-white shadow-[0_2px_6px_rgba(15,92,77,0.28)]'
+                          : 'text-[#5C5A54] hover:text-[#141413]'
+                      }`}
+                    >
+                      {row.short}
+                    </button>
+                  );
+                })}
               </div>
 
-              
-<div
-                dir="rtl"
-                className="flex gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
-              >
+              {/* الخطوط */}
+              <div className="grid grid-cols-4 gap-1.5">
                 {CERT_FONT_OPTIONS.map((font) => {
                   const active = typo[typoPart].family === font.stack;
                   return (
@@ -959,20 +954,28 @@ export function CertificatesSection({
                       type="button"
                       onClick={() => updateTypo(typoPart, { family: font.stack })}
                       aria-pressed={active}
-                      title={font.label}
-                      className={`shrink-0 px-2 pt-1 pb-1 rounded-xl border text-center transition-colors ${
+                      className={`relative rounded-xl border-2 py-2 text-center transition-all ${
                         active
-                          ? 'border-[#0F5C4D] bg-[#0F5C4D]/[0.07] text-[#0F5C4D]'
-                          : 'border-[#E5E3DC] bg-white text-[#141413] hover:border-[#0F5C4D]/40'
+                          ? 'border-[#0F5C4D] bg-[#0F5C4D]/[0.09] shadow-[0_2px_8px_rgba(15,92,77,0.18)]'
+                          : 'border-[#EDEAE3] bg-white hover:border-[#0F5C4D]/35'
                       }`}
                     >
+                      {active && (
+                        <span className="absolute -top-1.5 -left-1.5 w-4 h-4 rounded-full bg-[#0F5C4D] text-white ring-2 ring-white inline-flex items-center justify-center">
+                          <Check className="w-2.5 h-2.5" strokeWidth={3.5} />
+                        </span>
+                      )}
                       <span
-                        className="block text-[15px] leading-tight"
+                        className={`block text-[15px] leading-none ${active ? 'text-[#0F5C4D]' : 'text-[#141413]'}`}
                         style={{ fontFamily: font.stack }}
                       >
                         شهادة
                       </span>
-                      <span className="block text-[8.5px] leading-tight font-bold text-[#8E8B82] mt-0.5">
+                      <span
+                        className={`block text-[9px] leading-none font-extrabold mt-1.5 ${
+                          active ? 'text-[#0F5C4D]' : 'text-[#8E8B82]'
+                        }`}
+                      >
                         {font.label}
                       </span>
                     </button>
@@ -980,13 +983,13 @@ export function CertificatesSection({
                 })}
               </div>
 
-              
+              {/* الحجم */}
               {(() => {
                 const row = TYPO_ROWS.find((r) => r.part === typoPart) || TYPO_ROWS[0];
                 const size = typo[typoPart].size;
                 return (
-                  <div className="flex items-center gap-2">
-                    <span className="text-[11px] font-bold text-[#5C5A54] shrink-0">الحجم</span>
+                  <div className="flex items-center gap-2 pt-0.5">
+                    <span className="text-[10px] font-extrabold text-[#A8A49A] shrink-0">A</span>
                     <input
                       type="range"
                       min={row.min}
@@ -997,7 +1000,8 @@ export function CertificatesSection({
                       aria-label={`حجم ${row.label}`}
                       className="flex-1 h-1.5 accent-[#0F5C4D] cursor-pointer"
                     />
-                    <span className="w-7 text-center text-[11px] font-extrabold text-[#0F5C4D] font-mono-num shrink-0">
+                    <span className="text-[17px] font-extrabold text-[#8E8B82] shrink-0 leading-none">A</span>
+                    <span className="w-9 text-center text-[11px] font-extrabold text-[#0F5C4D] font-mono-num bg-[#0F5C4D]/[0.07] rounded-lg py-0.5 shrink-0">
                       {size}
                     </span>
                   </div>
@@ -1320,9 +1324,9 @@ export function CertificatesSection({
                 setNote('');
                 setStudioOpen(true);
               }}
-              className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-sm font-extrabold rounded-xl transition-colors"
+              className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-xs font-bold rounded-xl transition-colors"
             >
-              <Sparkles className="w-4 h-4" />
+              <Sparkles className="w-3.5 h-3.5" />
               <span>صمّم شهادتك الآن</span>
             </button>
             <p className="text-[10.5px] text-[#8E8B82] text-center">
