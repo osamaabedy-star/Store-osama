@@ -309,7 +309,12 @@ const ThumbCanvas = memo(function ThumbCanvas({
   );
 });
 
-export function CertificatesSection() {
+export function CertificatesSection({
+  onStudioChange,
+}: {
+  /** Tells the page whether the design studio is open, so it can clear the header. */
+  onStudioChange?: (open: boolean) => void;
+} = {}) {
   const [studentName, setStudentName] = useState('');
   const [occasionId, setOccasionId] = useState<string>(OCCASIONS[0].id);
   const [dateText, setDateText] = useState<string>(() => todayHijri());
@@ -412,15 +417,19 @@ export function CertificatesSection() {
     };
   }, [studioOpen]);
 
-  // The studio covers the page on a phone, so stop the page behind it scrolling.
+  // The studio sits inside the page, not over it, so the page keeps scrolling:
+  // locking the body here is what stopped a phone from reaching the rest of the
+  // controls. Only tell the page it is open, so the header can step aside.
   useEffect(() => {
-    if (!studioOpen) return;
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = previous;
-    };
-  }, [studioOpen]);
+    onStudioChange?.(studioOpen);
+  }, [onStudioChange, studioOpen]);
+
+  useEffect(
+    () => () => {
+      onStudioChange?.(false);
+    },
+    [onStudioChange]
+  );
 
 
   const showPreview = useCallback((design: CertDesign) => {
@@ -609,6 +618,26 @@ export function CertificatesSection() {
             className="relative rounded-2xl overflow-hidden border border-[#E5E3DC] bg-white shadow-[0_10px_30px_rgba(20,20,19,0.07)]"
           >
             <HeroCanvas key={`hero-${fontTick}`} design={heroDesign} data={previewData} className="w-full h-auto block" />
+            {!pictures.student && (
+              // A visible, tappable place for the student photo, so the slot is
+              // obvious before a picture is chosen. It lives on the page only and
+              // never reaches the downloaded image.
+              <button
+                type="button"
+                onClick={() => fileRefs.current.student?.click()}
+                aria-label="إضافة صورة الطالب — اضغط لاختيار صورة"
+                className="absolute flex flex-col items-center justify-center gap-0.5 rounded-md border border-dashed border-[#D4AF37] bg-white/60 text-[#A8862A] hover:bg-[#D4AF37]/10"
+                style={{
+                  left: `${PICTURE_PRESETS.student.x * 100}%`,
+                  top: `${PICTURE_PRESETS.student.y * 100}%`,
+                  width: `${PICTURE_PRESETS.student.w * 100}%`,
+                  height: `${((PICTURE_PRESETS.student.w * CERT_W * 1.25) / CERT_H) * 100}%`,
+                }}
+              >
+                <ImagePlus className="w-3.5 h-3.5 shrink-0" />
+                <span className="text-[7.5px] font-extrabold leading-none">صورة الطالب</span>
+              </button>
+            )}
             {(['student', 'signature'] as ImageSlot[]).map((slot) => {
               const picture = pictures[slot];
               if (!picture) return null;
