@@ -320,6 +320,7 @@ function buildStoreHistoryUrl(snapshot: StoreHistorySnapshot): string {
 function StorefrontApp() {
   const initialUrlFilters = useMemo(() => getInitialStoreUrlFilters(), []);
   const initialOfflineSnapshot = useMemo(() => readOfflineCatalogSnapshot(), []);
+  const [certStudioOpen, setCertStudioOpen] = useState(false);
   const [viewMode, setViewMode] = useState<'store' | 'admin'>(() =>
     isAdminRouteRequested() ? 'admin' : 'store'
   );
@@ -330,6 +331,8 @@ function StorefrontApp() {
     if (initialUrlFilters.section === 'speed' || initialUrlFilters.readingId) return 'speed';
     return initialUrlFilters.quizId || initialUrlFilters.section === 'quiz' ? 'quiz' : 'notes';
   });
+  /** Designing a certificate is a focused screen: the header steps aside and only the tabs stay. */
+  const certStudioFocused = storeSection === 'certificates' && certStudioOpen;
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
 
@@ -1658,7 +1661,8 @@ function StorefrontApp() {
         </main>
       ) : (
         <main className="flex-1">
-          {!settings.isStoreClosed &&
+          {!certStudioFocused &&
+            !settings.isStoreClosed &&
             settings.promoBannerEnabled !== false &&
             (staticAnnouncements || (settings.promoBannerText || '')).trim().length > 0 &&
             dismissedPromoText !== (staticAnnouncements || settings.promoBannerText || '').trim() && (
@@ -1692,7 +1696,9 @@ function StorefrontApp() {
             </div>
           )}
           {/* Simplified Identity Header Card */}
-          <section className="max-w-6xl mx-auto px-3 sm:px-6 pt-3 pb-3">
+          <section
+            className={`max-w-6xl mx-auto px-3 sm:px-6 pt-3 pb-3 ${certStudioFocused ? 'hidden' : ''}`}
+          >
             <div className="bg-white/95 border border-[#E5E3DC]/90 shadow-[0_1px_3px_rgba(20,20,19,0.03)] rounded-xl px-3.5 sm:px-5 py-3 flex flex-col md:flex-row md:items-center justify-between gap-2.5">
               {/* Row 1 on mobile: Brand (with emerald emblem) on right + Cart at far left */}
               <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between min-w-0">
@@ -1924,7 +1930,7 @@ function StorefrontApp() {
                     </div>
                   </section>
                 ) : (
-                  <CertificatesSection />
+                  <CertificatesSection onStudioChange={setCertStudioOpen} />
                 )
               ) : storeSection === 'quiz' || storeSection === 'speed' ? (
                 storeSection === 'quiz' && settings.isQuizClosed ? (
