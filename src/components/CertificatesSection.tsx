@@ -1,5 +1,6 @@
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, Check, ChevronDown, Download, ImagePlus, Loader2, Sparkles, X } from 'lucide-react';
+import { ArrowRight, Check, ChevronDown, Download, ImagePlus, LayoutGrid, Loader2, Palette, Sparkles, Type, X } from 'lucide-react';
+import { Image as ImageIcon } from 'lucide-react';
 import {
   CERT_DESIGNS,
   CERT_FONT_OPTIONS,
@@ -31,6 +32,32 @@ const TYPO_ROWS: Array<{
   { part: 'body', label: 'المحتوى', short: 'النص', sample: 'بمناسبة تفوّقه الدراسي', min: 18, max: 52 },
   { part: 'signature', label: 'التوقيع', short: 'التوقيع', sample: 'أ. محمد العتيبي', min: 20, max: 70 },
 ];
+
+type StudioTab = 'design' | 'color' | 'font' | 'images';
+
+/** The studio shows one panel at a time, so the page stays readable on a phone. */
+const STUDIO_TABS: Array<{ id: StudioTab; label: string }> = [
+  { id: 'design', label: 'التصميم' },
+  { id: 'color', label: 'اللون' },
+  { id: 'font', label: 'الخط' },
+  { id: 'images', label: 'الصور' },
+];
+
+/** Where the studio keeps the issuer's work on this device. */
+const CERT_STUDIO_STORAGE_KEY = 'osama_cert_studio_v1';
+
+interface SavedCertStudio {
+  studentName: string;
+  occasionId: string;
+  dateText: string;
+  percent: string;
+  signerName: string;
+  customText: string;
+  typo: CertTypography;
+  themeId: string;
+  designId: string;
+  pictures: Record<ImageSlot, CertImage | null>;
+}
 
 interface OccasionPreset {
   id: string;
@@ -311,9 +338,12 @@ const ThumbCanvas = memo(function ThumbCanvas({
 
 export function CertificatesSection({
   onStudioChange,
+  onRequestExit,
 }: {
   /** Tells the page whether the design studio is open, so it can clear the header. */
   onStudioChange?: (open: boolean) => void;
+  /** Called when the phone's back button leaves the certificates section. */
+  onRequestExit?: () => void;
 } = {}) {
   const [studentName, setStudentName] = useState('');
   const [occasionId, setOccasionId] = useState<string>(OCCASIONS[0].id);
@@ -322,6 +352,7 @@ export function CertificatesSection({
   const [signerName, setSignerName] = useState<string>('');
   const [typo, setTypo] = useState<CertTypography>(DEFAULT_TYPOGRAPHY);
   const [studioOpen, setStudioOpen] = useState(false);
+  const [openTool, setOpenTool] = useState<StudioTab | null>('design');
   const [studioDesignId, setStudioDesignId] = useState<string>(CERT_DESIGNS[0].id);
   const [heroDesignId, setHeroDesignId] = useState<string>(CERT_DESIGNS[0].id);
   const [theme, setTheme] = useState<CertTheme>(CERT_THEMES[0]);
@@ -402,6 +433,7 @@ export function CertificatesSection({
 
   const openStudio = useCallback(() => {
     setStudioDesignId((current) => openDesignId || current);
+    setOpenTool('design');
     setStudioOpen(true);
   }, [openDesignId]);
 
@@ -430,6 +462,78 @@ export function CertificatesSection({
     },
     [onStudioChange]
   );
+
+  // Bring back the last saved certificate, so closing the page or leaving the
+  // studio never loses the issuer's work.
+  const restoredRef = useRef(false);
+  useEffect(() => {
+    if (restoredRef.current || typeof window === 'undefined') return;
+    restoredRef.current = true;
+    try {
+      const raw = window.localStorage.getItem(CERT_STUDIO_STORAGE_KEY);
+      if (!raw) return;
+      const saved = JSON.parse(raw) as Partial<SavedCertStudio>;
+      if (typeof saved.studentName === 'string') setStudentName(saved.studentName);
+      if (typeof saved.occasionId === 'string' && OCCASIONS.some((o) => o.id === saved.occasionId)) {
+        setOccasionId(saved.occasionId);
+      }
+      if (typeof saved.dateText === 'string' && saved.dateText) setDateText(saved.dateText);
+      if (typeof saved.percent === 'string') setPercent(saved.percent);
+      if (typeof saved.signerName === 'string') setSignerName(saved.signerName);
+      if (typeof saved.customText === 'string') setCustomText(saved.customText);
+      if (saved.typo) setTypo(saved.typo);
+      if (saved.themeId) {
+        const match = CERT_THEMES.find((theme) => theme.id === saved.themeId);
+        if (match) setTheme(match);
+      }
+      if (saved.designId && CERT_DESIGNS.some((design) => design.id === saved.designId)) {
+        setHeroDesignId(saved.designId);
+        setStudioDesignId(saved.designId);
+      }
+      if (saved.pictures) {
+        const next = {
+          student: saved.pictures.student || null,
+          signature: saved.pictures.signature || null,
+        };
+        setPictures(next);
+        ([next.student, next.signature] as Array<CertImage | null>).forEach((picture) => {
+          if (!picture?.src) return;
+          void preloadCertImage(picture.src).then((size) => {
+            if (size) setFontTick((value) => value + 1);
+          });
+        });
+      }
+    } catch {
+      // A corrupt entry must never block the page.
+    }
+  }, []);
+
+  const studioOpenRef = useRef(studioOpen);
+  const persistRef = useRef<() => boolean>(() => true);
+  const exitRef = useRef<(() => void) | undefined>(onRequestExit);
+  useEffect(() => {
+    studioOpenRef.current = studioOpen;
+  }, [studioOpen]);
+  useEffect(() => {
+    exitRef.current = onRequestExit;
+  }, [onRequestExit]);
+
+  // The phone's back button stays inside the store: it leaves the studio (keeping
+  // the work) or steps back to the notes, instead of dropping out of the app.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    window.history.pushState({ ...(window.history.state || {}), certGuard: true }, '');
+    const onPop = () => {
+      if (studioOpenRef.current) {
+        persistRef.current();
+        setStudioOpen(false);
+        return;
+      }
+      exitRef.current?.();
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
 
 
   const showPreview = useCallback((design: CertDesign) => {
@@ -583,20 +687,83 @@ export function CertificatesSection({
     dragRef.current = null;
   }, []);
 
+  /** Which settings panel is on screen; null means only the certificate. */
+  const activePanel: StudioTab | null = openTool;
+
+  const persistStudio = useCallback(() => {
+    if (typeof window === 'undefined') return true;
+    const payload: SavedCertStudio = {
+      studentName,
+      occasionId,
+      dateText,
+      percent,
+      signerName,
+      customText,
+      typo,
+      themeId: theme.id,
+      designId: heroDesignId,
+      pictures,
+    };
+    try {
+      window.localStorage.setItem(CERT_STUDIO_STORAGE_KEY, JSON.stringify(payload));
+      return true;
+    } catch {
+      // A full-size photo can fill the device storage: keep the text and settings.
+      try {
+        window.localStorage.setItem(
+          CERT_STUDIO_STORAGE_KEY,
+          JSON.stringify({ ...payload, pictures: { student: null, signature: null } })
+        );
+      } catch {
+        // Ignore storage failures
+      }
+      return false;
+    }
+  }, [
+    customText,
+    dateText,
+    heroDesignId,
+    occasionId,
+    percent,
+    pictures,
+    signerName,
+    studentName,
+    theme.id,
+    typo,
+  ]);
+
   const saveStudio = () => {
+    const saved = persistStudio();
     setStudioOpen(false);
-    setNote('تم حفظ التنسيق على الشهادة. تقدر تحمّلها الآن أو ترجع تعدّل.');
+    setNote(
+      saved
+        ? 'تم حفظ البيانات على جهازك. تقدر ترجع وتعدّل في أي وقت.'
+        : 'حُفظت البيانات بدون الصور (مساحة التخزين ممتلئة).'
+    );
   };
+
+  useEffect(() => {
+    persistRef.current = persistStudio;
+  }, [persistStudio]);
+
+  /** Leaving the studio keeps the work, exactly like pressing save. */
+  const closeStudioWithSave = useCallback(() => {
+    persistStudio();
+    setStudioOpen(false);
+    setNote('تم حفظ التغييرات.');
+  }, [persistStudio]);
 
   return (
     <section className="max-w-6xl mx-auto px-3 sm:px-6 pb-12 space-y-3">
       {studioOpen ? (
-        <div className="space-y-3">
-          {/* Studio top bar */}
+        // A full column: preview pinned at the top, the action bar at the bottom
+        // of the screen, and one settings panel scrolling between them.
+        <div className="flex flex-col gap-2 min-h-[calc(100dvh-6.5rem)]">
+          {/* Studio top bar: back and save both keep the work */}
           <div className="flex items-center justify-between gap-1.5">
             <button
               type="button"
-              onClick={() => setStudioOpen(false)}
+              onClick={closeStudioWithSave}
               className="inline-flex items-center gap-1 px-2.5 py-2 bg-white border border-[#E5E3DC] hover:bg-[#F7F5EF] text-[#141413] text-[11px] font-bold rounded-xl transition-colors shrink-0"
             >
               <ArrowRight className="w-3.5 h-3.5" />
@@ -609,10 +776,19 @@ export function CertificatesSection({
               <span className="text-[#8E8B82] font-bold"> · {designIndex + 1}/{CERT_DESIGNS.length}</span>
             </span>
 
-            <span className="w-[58px] shrink-0" aria-hidden="true" />
+            <button
+              type="button"
+              onClick={saveStudio}
+              className="inline-flex items-center gap-1 px-2.5 py-2 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-[11px] font-bold rounded-xl transition-colors shrink-0"
+            >
+              <Check className="w-3.5 h-3.5" />
+              <span>حفظ</span>
+            </button>
           </div>
 
-          {/* Preview on top */}
+          {/* The certificate stays in view while the settings change under it */}
+          <div className="sticky top-0 z-30 rounded-2xl bg-[#F2EFE9]/70 px-2 pt-2 pb-2">
+            <div className="mx-auto" style={{ width: 'min(100%, calc(46vh * 1.4147))' }}>
           <div
             ref={previewRef}
             className="relative rounded-2xl overflow-hidden border border-[#E5E3DC] bg-white shadow-[0_10px_30px_rgba(20,20,19,0.07)]"
@@ -664,7 +840,11 @@ export function CertificatesSection({
               );
             })}
           </div>
+            </div>
+          </div>
 
+          {activePanel === 'design' && (
+            <div className="bg-white border border-[#E5E3DC] rounded-2xl p-2.5">
           {/* All ten designs as a strip you swipe through right to left */}
           <div>
             <div className="flex items-center justify-between gap-2 px-1 pb-1.5">
@@ -703,10 +883,12 @@ export function CertificatesSection({
               })}
             </div>
           </div>
+            </div>
+          )}
 
-          {/* Compact controls below */}
-          <div className="bg-white border border-[#E5E3DC] rounded-2xl p-3 sm:p-4 space-y-3">
-            <div className="flex items-center justify-between gap-2">
+          {activePanel === 'color' && (
+            <div className="bg-white border border-[#E5E3DC] rounded-2xl p-3 sm:p-4">
+<div className="flex items-center justify-between gap-2">
               <p className="text-[11px] font-extrabold text-[#141413]">
                 اللون
                 <span className="text-[#8E8B82] font-bold"> · {theme.label}</span>
@@ -734,7 +916,12 @@ export function CertificatesSection({
               </div>
             </div>
 
-            <div className="space-y-2 pt-1">
+            
+            </div>
+          )}
+
+          {activePanel === 'font' && (
+            <div className="bg-white border border-[#E5E3DC] rounded-2xl p-3 sm:p-4 space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <p className="text-[11px] font-extrabold text-[#141413] whitespace-nowrap">الخط والحجم</p>
                 <div className="flex items-center gap-1">
@@ -759,7 +946,8 @@ export function CertificatesSection({
                 </div>
               </div>
 
-              <div
+              
+<div
                 dir="rtl"
                 className="flex gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
               >
@@ -792,7 +980,38 @@ export function CertificatesSection({
                 })}
               </div>
 
-              <div className="space-y-2 pt-2 border-t border-[#EFEDE6]">
+              
+              {(() => {
+                const row = TYPO_ROWS.find((r) => r.part === typoPart) || TYPO_ROWS[0];
+                const size = typo[typoPart].size;
+                return (
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] font-bold text-[#5C5A54] shrink-0">الحجم</span>
+                    <input
+                      type="range"
+                      min={row.min}
+                      max={row.max}
+                      step={2}
+                      value={size}
+                      onChange={(e) => updateTypo(typoPart, { size: Number(e.target.value) })}
+                      aria-label={`حجم ${row.label}`}
+                      className="flex-1 h-1.5 accent-[#0F5C4D] cursor-pointer"
+                    />
+                    <span className="w-7 text-center text-[11px] font-extrabold text-[#0F5C4D] font-mono-num shrink-0">
+                      {size}
+                    </span>
+                  </div>
+                );
+              })()}
+            </div>
+          )}
+
+          {activePanel === 'images' && (
+            <div className="bg-white border border-[#E5E3DC] rounded-2xl p-3 sm:p-4">
+              <p className="text-[10.5px] font-bold text-[#8E8B82] pb-2">
+                أضف صورة الطالب أو التوقيع، ثم اسحبها على الشهادة لتحريكها.
+              </p>
+<div className="space-y-2 pt-2 border-t border-[#EFEDE6]">
                 <div className="flex items-center justify-between gap-2">
                   <p className="text-[11px] font-extrabold text-[#141413]">
                     صور
@@ -906,32 +1125,8 @@ export function CertificatesSection({
                   </div>
                 )}
               </div>
-
-              {(() => {
-                const row = TYPO_ROWS.find((r) => r.part === typoPart) || TYPO_ROWS[0];
-                const size = typo[typoPart].size;
-                return (
-                  <div className="flex items-center gap-2">
-                    <span className="text-[11px] font-bold text-[#5C5A54] shrink-0">الحجم</span>
-                    <input
-                      type="range"
-                      min={row.min}
-                      max={row.max}
-                      step={2}
-                      value={size}
-                      onChange={(e) => updateTypo(typoPart, { size: Number(e.target.value) })}
-                      aria-label={`حجم ${row.label}`}
-                      className="flex-1 h-1.5 accent-[#0F5C4D] cursor-pointer"
-                    />
-                    <span className="w-7 text-center text-[11px] font-extrabold text-[#0F5C4D] font-mono-num shrink-0">
-                      {size}
-                    </span>
-                  </div>
-                );
-              })()}
             </div>
-
-          </div>
+          )}
 
           {note && (
             <p role="status" className="text-[11px] font-semibold text-[#0F5C4D] px-1">
@@ -939,28 +1134,47 @@ export function CertificatesSection({
             </p>
           )}
 
-          <div className="grid grid-cols-[1fr_1.2fr] gap-2 rounded-2xl border border-[#E5E3DC] bg-white p-2 shadow-[0_6px_18px_rgba(20,20,19,0.06)]">
-            <button
-              type="button"
-              onClick={() => void download(heroDesign)}
-              disabled={busyId === heroDesign.id}
-              className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 bg-[#F2EFE9] hover:bg-[#E7E2D8] text-[#141413] text-[12px] font-bold rounded-xl transition-colors disabled:opacity-50"
-            >
-              {busyId === heroDesign.id ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <Download className="w-4 h-4" />
-              )}
-              <span>تحميل PNG</span>
-            </button>
-            <button
-              type="button"
-              onClick={saveStudio}
-              className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-[12px] font-bold rounded-xl transition-colors"
-            >
-              <Check className="w-4 h-4" />
-              <span>حفظ</span>
-            </button>
+          <div className="mt-auto sticky bottom-0 z-30 -mx-3 sm:mx-0 border-t border-[#E5E3DC] bg-white/95 px-3 sm:px-0 pt-1.5 pb-2 backdrop-blur-[2px]">
+            <div className="flex items-end gap-1">
+              {STUDIO_TABS.map((tool) => {
+                const active = openTool === tool.id;
+                const Icon =
+                  tool.id === 'design'
+                    ? LayoutGrid
+                    : tool.id === 'color'
+                      ? Palette
+                      : tool.id === 'font'
+                        ? Type
+                        : ImageIcon;
+                return (
+                  <button
+                    key={tool.id}
+                    type="button"
+                    onClick={() => setOpenTool(active ? null : tool.id)}
+                    aria-pressed={active}
+                    className={`flex-1 inline-flex flex-col items-center gap-0.5 py-1 rounded-xl transition-colors ${
+                      active ? 'bg-[#0F5C4D]/10 text-[#0F5C4D]' : 'text-[#5C5A54] hover:text-[#141413]'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4" />
+                    <span className="text-[10px] font-bold">{tool.label}</span>
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                onClick={() => void download(heroDesign)}
+                disabled={busyId === heroDesign.id}
+                className="inline-flex items-center gap-1 px-2.5 py-2 bg-[#0F5C4D] hover:bg-[#0A4237] text-white text-[11px] font-bold rounded-xl transition-colors disabled:opacity-50 shrink-0"
+              >
+                {busyId === heroDesign.id ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Download className="w-3.5 h-3.5" />
+                )}
+                <span>تحميل</span>
+              </button>
+            </div>
           </div>
         </div>
       ) : (
